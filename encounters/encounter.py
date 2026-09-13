@@ -34,12 +34,13 @@ variations are being compared for, so stating it once is the point, and a
 variation may still state its own.
 
 **The state a fight is walked into belongs to the variation** - `starting_fear`,
-`starting_spotlight` and `rest` are read there and nowhere else. They used to be
-shared settings a variation could override, which put three of the sharpest knobs
-in the file in the position that reads as "the experiment's constant" when they
-are exactly the sort of thing an experiment varies. A variation that states none
-of them gets the ordinary opening: no Fear banked, the party acting first, a long
-rest behind them. Writing one at the top level is now an unknown key and says so.
+`starting_spotlight`, `rest` and `session` are read there and nowhere else. They
+used to be shared settings a variation could override, which put the sharpest
+knobs in the file in the position that reads as "the experiment's constant" when
+they are exactly the sort of thing an experiment varies. A variation that states
+none of them gets the ordinary opening: no Fear banked, the party acting first, a
+long rest behind them, and the session's first fight. Writing one at the top level
+is now an unknown key and says so.
 
 Each variation becomes an `Encounter`: one runnable fight, which is what
 `combat/fight.py` and `simulation/runner.py` take. A Group names an adversary
@@ -85,6 +86,7 @@ from adversaries.registry import find_adversary
 from characters.player_character import PlayerCharacter
 from combat.common import Side
 from combat.rest import Rest
+from combat.session import Session
 from content.names import canonical
 
 CHARACTERS_DIR = Path(__file__).resolve().parent.parent / "characters"
@@ -99,7 +101,9 @@ _SHARED_KEYS = frozenset({"party"})
 # GM holding 3 Fear is a different fight - so putting them in the shared baseline
 # made them look like the experiment's constant when they are exactly the sort of
 # thing an experiment varies. Stated per variation, defaulted where omitted.
-_VARIATION_ONLY_KEYS = frozenset({"starting_fear", "starting_spotlight", "rest"})
+_VARIATION_ONLY_KEYS = frozenset(
+    {"starting_fear", "starting_spotlight", "rest", "session"}
+)
 
 _EXPERIMENT_KEYS = _SHARED_KEYS | {"name", "notes", "variations"}
 _VARIATION_KEYS = (
@@ -244,6 +248,12 @@ class Encounter:
     # how it handles one fresh fight. See combat/rest.py.
     rest: Rest = Rest.LONG
 
+    # Where in the session this fight sits. Independent of `rest`, and a coarser
+    # limit than either kind: a party can long-rest in the middle of a session, so
+    # `Session.CONTINUED` with `Rest.LONG` is an ordinary second fight of an
+    # evening and neither setting implies the other. See combat/session.py.
+    session: Session = Session.FRESH
+
     # Why this variation is set up the way it is, including whatever the
     # experiment as a whole had to say. Printed with the run's report.
     notes: str = ""
@@ -361,5 +371,8 @@ def _variation(
             source,
         ),
         rest=_parse_enum(Rest, data.get("rest", Rest.LONG.value), "rest", source),
+        session=_parse_enum(
+            Session, data.get("session", Session.FRESH.value), "session", source
+        ),
         notes=" ".join(part for part in (shared_notes, data.get("notes", "")) if part),
     )

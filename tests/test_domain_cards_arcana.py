@@ -35,6 +35,7 @@ from characters.player_character import PlayerCharacter
 from combat.fight import _take_pc_spotlight
 from combat.policy import choose_adversary_target
 from combat.rest import Rest
+from combat.session import Session
 from combat.state import FightState
 from content import (
     Status,
@@ -64,7 +65,6 @@ from domain_cards.arcana import (
     ARCANA_TOUCHED,
     ARCANE_REFLECTION,
     CASTING,
-    CHAOS_PRIMED,
     CHAOS_TOKENS,
     CLOAKING_BLAST,
     ADJUST_REALITY,
@@ -378,11 +378,27 @@ def test_an_empty_card_declines_when_the_stress_rule_says_no():
     caster.mark_stress(1)  # last slot, and the PC is healthy
     target = _make_adversary()
     state = _state([caster], [target])
-    state.set_token(caster, CHAOS_PRIMED, 1)
-    state.set_token(caster, CHAOS_TOKENS, 0)
+    # The session's free fill has been claimed, so the card is empty and only a
+    # Stress could refill it. That claim is the record now; there is no separate
+    # "primed" token to set.
+    state.use_once_per_session(caster, UNLEASH_CHAOS)
 
     assert unleash_chaos(caster, target, state) is None
     assert caster.stress_marked == 1
+    assert state.token_count(caster, CHAOS_TOKENS) == 0
+
+
+def test_a_fight_picked_up_mid_session_finds_the_card_empty():
+    """"At the beginning of a session" - and this fight is not one."""
+    random.seed(3)
+    caster = _make_level_2_pc(domain_cards_loadout=[UNLEASH_CHAOS])
+    target = _make_adversary()
+    state = _state([caster], [target], session=Session.CONTINUED)
+
+    result = unleash_chaos(caster, target, state)
+
+    assert result.damage_roll.dice_groups[0] == DiceGroup(count=3, sides=10)
+    assert caster.stress_marked == 1  # the Stress bought the first cast
 
 
 def test_a_caster_with_no_spellcast_trait_declines():

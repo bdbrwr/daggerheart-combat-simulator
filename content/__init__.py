@@ -25,6 +25,7 @@ from .registry import (
     ally_extra_armor_slot,
     ally_extra_armor_slots,
     ally_extra_damage,
+    ally_free_ability,
     ally_granted_attack_advantage,
     ally_on_damaged,
     ally_on_hit,
@@ -177,6 +178,7 @@ from .registry import (
     total_reaction_roll_bonus,
     total_roll_bonus,
     total_spellcast_bonus,
+    use_ally_free_abilities,
     use_free_abilities,
 )
 
@@ -208,6 +210,7 @@ __all__ = [
     "ally_extra_armor_slot",
     "ally_extra_armor_slots",
     "ally_extra_damage",
+    "ally_free_ability",
     "ally_granted_attack_advantage",
     "ally_on_damaged",
     "ally_on_hit",
@@ -362,5 +365,6 @@ __all__ = [
     "total_reaction_roll_bonus",
     "total_roll_bonus",
     "total_spellcast_bonus",
+    "use_ally_free_abilities",
     "use_free_abilities",
 ]

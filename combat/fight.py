@@ -67,6 +67,7 @@ def run_fight(encounter, logging: bool = False) -> FightResult:
         spotlight=encounter.starting_spotlight,
         fear=encounter.starting_fear,
         rest=encounter.rest,
+        session=encounter.session,
         logging=logging,
     )
     state.note(

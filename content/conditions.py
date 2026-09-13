@@ -393,6 +393,22 @@ TRAPPED = "Trapped"
 # is why `prevents_weapon_attack` is a field of its own next to `prevents_action`.
 WEAPON_STUCK = "Weapon Stuck"
 
+# **Distracted**, from the Bard's Hope feature *Make a Scene*: "temporarily
+# *Distract* a target within Close range, giving them a -2 penalty to their
+# Difficulty."
+#
+# The SRD names the state and prints its mechanic on the same card, which is the
+# On Fire shape - nothing had to be invented. What is unusual is *where* the
+# mechanic lives: the penalty is written onto the adversary's own Difficulty
+# through `Adversary.gain_difficulty_bonus`, so every reader of that number sees
+# it - a weapon swing, a Spellcast Roll, the area rule's `area_difficulty` and
+# `targets_beaten`, and Hold Them Off reusing a roll. A hook would have reached
+# the first of those and declared the rest as gaps.
+#
+# That is why this is the first condition to carry an `on_end`: a number it moved
+# has to be moved back when the GM pays to shake it off.
+DISTRACTED = "Distracted"
+
 # The moments a condition is announced at. A condition's `end` decides whether
 # one of them is its cue to lift, and its `effect` whether one is its cue to
 # fire. The same vocabulary serves both, so a condition that costs something at a
@@ -459,6 +475,22 @@ class Condition:
     name: str
     end: Callable[..., bool] | None = None
     effect: Callable | None = None
+
+    # What to undo when this condition comes off, as `(holder, fight) -> None`.
+    # Called by `FightState.clear_condition`, which is the one choke point every
+    # removal passes through.
+    #
+    # **Distinct from `effect` next door, which cannot say it.** That one fires at
+    # an *announced moment* and is asked on every one of them; this fires exactly
+    # once, when the condition ends, whichever route ended it. Distinct from `end`
+    # too, which only decides *whether* it is over.
+    #
+    # It exists for a condition whose effect is a number it wrote somewhere other
+    # code reads - `DISTRACTED` moves an adversary's own Difficulty, so that every
+    # reader of Difficulty is correct without knowing the condition exists. A
+    # condition whose effect is read back off its name (Vulnerable, Chained,
+    # Frenzied) needs nothing here, which is all of them but one.
+    on_end: Callable | None = None
     disadvantage_on: tuple[str, ...] = ()
     source: object | None = None
     found_by: tuple[str, int] | None = None

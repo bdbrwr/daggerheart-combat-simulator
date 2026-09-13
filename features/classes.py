@@ -15,12 +15,19 @@ implemented stays `unimplemented` and says so in the coverage report.
 
 import random
 
-from content.conditions import RESTRAINED, VULNERABLE
+from content.conditions import (
+    DISTRACTED,
+    RESTRAINED,
+    VULNERABLE,
+    Condition,
+    when_the_gm_pays,
+)
 from content.damage_types import DamageType, includes
 from content.grimoire import FeatureSet
 from content.registry import (
     Fight,
     Holder,
+    ally_free_ability,
     damage_bonus,
     force_reroll,
     immunity,
@@ -32,6 +39,209 @@ from content.registry import (
 
 # Every Hope feature in the game costs 3 Hope.
 HOPE_FEATURE_COST = 3
+
+# --- Bard --------------------------------------------------------------------
+
+BARD = FeatureSet("Bard")
+
+RALLY = "Rally"
+
+# The die itself, held as a token on whoever is carrying one. The token's *value*
+# is the number of sides rather than a count, so a PC holds one die or none and
+# zero means "none" - the same trick `Strange Patterns` uses to mean "not chosen
+# yet". That matters because the size belongs to the Bard who handed it out: a
+# level 5 Bard's dice are d8s in everybody's hands.
+RALLY_DIE = "Rally Die"
+RALLY_DIE_SMALL = 6
+RALLY_DIE_LARGE = 8
+RALLY_D8_FROM_LEVEL = 5
+
+# A PC cashes their Rally Die once this few Stress slots are still free. See
+# `spend_a_rally_die` - this is the knob, not a rule.
+RALLY_DIE_STRESS_SLOTS_LEFT = 2
+
+
+def _rally_die_size(bard: Holder) -> int:
+    """How many sides this Bard's Rally Die has - a d6 until level 5, then a d8."""
+    if bard.level >= RALLY_D8_FROM_LEVEL:
+        return RALLY_DIE_LARGE
+    return RALLY_DIE_SMALL
+
+
+@BARD.free(RALLY)
+def rally(bard: Holder, fight: Fight) -> bool:
+    """Bard class feature. Hand the whole party a Rally Die.
+
+    SRD: once per session, describe how you rally the party and give yourself and
+    each of your allies a Rally Die - a d6 at level 1, a d8 at level 5. A PC can
+    spend their Rally Die to roll it and add the result to an action roll, a
+    reaction roll or a damage roll, or to clear a number of Stress equal to the
+    result. Unspent dice are cleared at the end of the session.
+
+    **Once per session is a limit of its own**, coarser than either rest, and
+    `combat/session.py` exists because of this card. A party can long-rest inside
+    a session, so reading it as once per long rest would hand the dice out again
+    every time they camped.
+
+    No roll is involved, so it is a free ability: it can't pass the spotlight, but
+    it does spend from the spotlight budget.
+
+    SIMULATION RULE - policy, ruled. The Bard rallies **at the first opportunity**
+    rather than waiting for a moment worth it. The dice cost nothing to hold, are
+    cleared unspent at the end of the session either way, and every turn they are
+    not in the party's hands is a turn nobody can cash one - so there is no state
+    in which holding them back is better.
+
+    The per-session use is claimed **last**, per the standing contract: an ability
+    asked whether it wants to fire must not spend one unless it commits.
+    """
+    if not fight.conscious_party:
+        return False
+    if not fight.use_once_per_session(bard, RALLY):
+        return False
+
+    sides = _rally_die_size(bard)
+    for member in fight.conscious_party:
+        fight.set_token(member, RALLY_DIE, sides)
+    fight.note(f"{bard.name} rallies the party (a d{sides} each)")
+    return True
+
+
+@ally_free_ability("Bard")
+def spend_a_rally_die(bard: Holder, actor: Holder, fight: Fight) -> bool:
+    """Cash the Rally Die `actor` is holding, clearing that much Stress.
+
+    The other half of *Rally*, and it belongs to whoever holds the die rather than
+    to the Bard - the card says "**a PC** can spend their Rally Die". That is why
+    it is registered on `ally_free_ability` and not on `free`: dispatch scans the
+    acting PC's own sheet, and a Rally Die is not on it.
+
+    SIMULATION RULE - policy, ruled. The card offers four uses and a simulated PC
+    needs one rule, the way *Healing Hands* always clears HP rather than Stress.
+    The ruling is **clear Stress, once the holder is nearly out of it** -
+    `RALLY_DIE_STRESS_SLOTS_LEFT` free slots or fewer. It is the same reading the
+    stamina potion already gets: Stress is worth clearing once being out of it
+    starts to cost something, since marking the last slot makes a PC Vulnerable
+    *and* shuts off every card that costs one. Spent earlier the die would buy
+    back slots that were not scarce; spent on an attack or damage roll it would
+    buy an average of 3.5 once.
+
+    The die is taken off **before** it is rolled, so a fight cannot cash the same
+    one twice, and the roll can overshoot the Stress actually marked - `clear_stress`
+    floors at nothing, which is what "clear a number of Stress equal to the result"
+    comes to for a PC with less than that marked.
+    """
+    sides = fight.token_count(actor, RALLY_DIE)
+    if not sides:
+        return False
+    if not actor.stress_marked:
+        return False
+    if actor.stress_max - actor.stress_marked > RALLY_DIE_STRESS_SLOTS_LEFT:
+        return False
+
+    fight.set_token(actor, RALLY_DIE, 0)
+    cleared = min(random.randint(1, sides), actor.stress_marked)
+    actor.clear_stress(cleared)
+    fight.note(
+        f"{actor.name} spends their Rally Die, clearing {cleared} Stress "
+        f"(d{sides}, from {bard.name})"
+    )
+    return True
+
+
+MAKE_A_SCENE = "Make a Scene"
+
+# The penalty the card prints, as a signed change to the target's Difficulty.
+MAKE_A_SCENE_PENALTY = -2
+
+# The Bard pays the 3 Hope only while holding more than that, so a class Hope
+# feature never empties the bank outright. A knob - see `make_a_scene`.
+MAKE_A_SCENE_HOPE_FLOOR = HOPE_FEATURE_COST + 1
+
+
+@BARD.free(MAKE_A_SCENE)
+def make_a_scene(bard: Holder, fight: Fight) -> bool:
+    """Bard's Hope feature. Spend 3 Hope to Distract a target within Close range.
+
+    SRD: temporarily *Distract* a target within Close range, giving them a -2
+    penalty to their Difficulty.
+
+    **Where the -2 lands is the whole of the implementation.** It is written onto
+    the adversary's own Difficulty through `gain_difficulty_bonus`, which is the
+    ruling for a temporary bonus to a value a record carries already resolved: the
+    number is read by a weapon swing, a Spellcast Roll, the area rule's
+    `area_difficulty` and `targets_beaten`, and *Hold Them Off* measuring a reused
+    roll against a second Difficulty, and a hook would have reached one of those.
+    The `Distracted` condition carries the `on_end` that gives it back.
+
+    **Temporarily, on an adversary, means until the GM spends a Fear** - the
+    standing reading for a condition the party puts on the GM's side, and what
+    makes this cost the other side of the table something even after it lifts.
+
+    SIMULATION RULE - policy, ruled. Spent on **the adversary the party is already
+    focusing**, and only while the Bard holds more than the 3 Hope it costs.
+    Focus-fire is what makes -2 worth paying for: every roll the party makes is
+    going at the same target, so the penalty is collected several times over.
+    Never re-applied to a target that is already Distracted, per the standing rule
+    that re-applying a condition somebody already has buys nothing.
+
+    **"Within Close range" is answered by the targeting policy, not by the area
+    rule.** The standing split is that a clause *counting a group* goes through
+    `content/aoe.py`'s bands and a clause *picking a person* goes through whichever
+    targeting rule the simulator already has - and this picks one target. So the
+    party's own focus-fire rule chooses it, which is also the only reading that
+    behaves in a duel: the Close band is written never to reach the whole field, so
+    asking it about a lone adversary would answer "nobody is near you".
+    """
+    from combat.policy import choose_pc_target
+
+    if not bard.can_spend_hope(MAKE_A_SCENE_HOPE_FLOOR):
+        return False
+
+    target = choose_pc_target(fight, bard)
+    if target is None or fight.has_condition(target, DISTRACTED):
+        return False
+
+    return _distract(bard, target, fight)
+
+
+def _distract(bard: Holder, target, fight: Fight) -> bool:
+    """Put the condition on, then move the Difficulty the condition stands for.
+
+    That order is deliberate. The condition goes on first because content the
+    target carries may refuse it outright, and a refusal has to cost the Bard
+    nothing - so the Hope is spent and the Difficulty moved only once the
+    `Distracted` record is actually sitting there.
+
+    What was granted is remembered and handed back by `on_end` rather than a flat
+    2 being added later: `gain_difficulty_bonus` floors at zero, so against a
+    target with a Difficulty of 1 the penalty is worth one point and giving two
+    back would leave it harder to hit than the Bard found it.
+    """
+    moved: list[int] = []
+
+    def restore(holder, _fight) -> None:
+        for amount in moved:
+            holder.gain_difficulty_bonus(-amount)
+        moved.clear()
+
+    fight.apply_condition(
+        target,
+        Condition(
+            name=DISTRACTED, end=when_the_gm_pays, source=bard, on_end=restore
+        ),
+    )
+    if not fight.has_condition(target, DISTRACTED):
+        return False
+
+    bard.spend_hope(HOPE_FEATURE_COST)
+    moved.append(target.gain_difficulty_bonus(MAKE_A_SCENE_PENALTY))
+    fight.note(
+        f"{bard.name} makes a scene; {target.name} is Distracted "
+        f"(Difficulty {target.difficulty})"
+    )
+    return True
+
 
 GUARDIAN = FeatureSet("Guardian")
 

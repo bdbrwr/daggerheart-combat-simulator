@@ -19,7 +19,6 @@ from content import assess
 from content.conditions import ON_A_GM_TURN, ON_FIRE, WHEN_THEY_ACT
 from dice.damage import DiceGroup
 from domain_cards.arcana import (
-    CHAOS_PRIMED,
     CHAOS_TOKENS,
     WARD_SPENT,
     cinder_grasp,
@@ -224,11 +223,14 @@ def test_an_empty_card_declines_when_the_stress_rule_says_no():
     caster.mark_stress(1)  # last slot, and the PC is healthy
     target = _make_adversary()
     state = _state([caster], [target])
-    state.set_token(caster, CHAOS_PRIMED, 1)
-    state.set_token(caster, CHAOS_TOKENS, 0)
+    # The session's free fill has been claimed, so the card is empty and only a
+    # Stress could refill it. That claim is the record now; there is no separate
+    # "primed" token to set.
+    state.use_once_per_session(caster, UNLEASH_CHAOS)
 
     assert unleash_chaos(caster, target, state) is None
     assert caster.stress_marked == 1
+    assert state.token_count(caster, CHAOS_TOKENS) == 0
 
 
 def test_a_caster_with_no_spellcast_trait_declines():

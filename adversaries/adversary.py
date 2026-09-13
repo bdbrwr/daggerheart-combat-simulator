@@ -158,6 +158,23 @@ class Adversary:
     hp_marked: int = 0
     stress_marked: int = 0
 
+    # What content has added to (or taken off) this combatant's Difficulty during
+    # the fight. `difficulty` above is the *effective* number and always has been -
+    # `spawn` already resolves `Flying (X)` into it - so a bonus granted here
+    # reaches every reader of it: a weapon swing, a Spellcast Roll, the area rule's
+    # `area_difficulty` and `targets_beaten`, and Hold Them Off measuring a reused
+    # roll against a second Difficulty.
+    #
+    # This record is what keeps that honest rather than lossy, exactly as
+    # `PlayerCharacter.trait_bonuses` does for a temporary trait bonus: the stat
+    # block's own number stays recoverable by subtraction, and nothing later has to
+    # guess whether a 14 was printed or bought mid-fight. The Bard's *Make a Scene*
+    # is the first and only source, and it takes 2 *off*, so this can be negative.
+    #
+    # Not loaded from a catalogue: a stat block describes an adversary walking into
+    # a fight, and nothing has been granted yet.
+    difficulty_bonuses: int = 0
+
     @property
     def named_features(self) -> list[str]:
         """This stat block's features, namespaced so dispatch can find them.
@@ -228,6 +245,9 @@ class Adversary:
             "features": list(self.features),
             "hp_marked": 0,
             "stress_marked": 0,
+            # Per-fight state, so a fresh combatant starts with none of it, the
+            # same way its HP and Stress tracks do.
+            "difficulty_bonuses": 0,
         }
         changes.update(overrides)
         spawned = replace(self, **changes)
@@ -259,11 +279,15 @@ class Adversary:
 
         The Difficulty is copied whole rather than added to, since `into` came
         through `spawn` and has already had any `difficulty_bonus` resolved into
-        it - adding here would count the evolved form's own passives twice.
+        it - adding here would count the evolved form's own passives twice. What
+        *is* carried across is `difficulty_bonuses`, which is the fight's own
+        record rather than the stat block's: a Troll Distracted by a Bard is still
+        Distracted after it enrages, and the condition is still sitting on it
+        waiting to give the 2 back.
         """
         self.name = into.name
         self.type = into.type
-        self.difficulty = into.difficulty
+        self.difficulty = into.difficulty + self.difficulty_bonuses
         self.major_threshold = into.major_threshold
         self.severe_threshold = into.severe_threshold
         self.hp_max = into.hp_max
@@ -554,6 +578,33 @@ class Adversary:
         return AttackResult(
             attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
         )
+
+    def gain_difficulty_bonus(self, amount: int) -> int:
+        """Move this combatant's Difficulty for the length of the fight.
+
+        The GM-side twin of `PlayerCharacter.gain_trait_bonus`, and it exists for
+        the same reason: Difficulty is read in half a dozen places, and a feature
+        that changes it should reach all of them rather than one. The number moves
+        and `difficulty_bonuses` remembers by how much, so the printed value stays
+        recoverable.
+
+        `amount` may be negative - the Bard's *Make a Scene* is a -2 - and the
+        result is floored at zero, since a Difficulty below nothing is a number
+        every roll beats and the SRD prints no such thing.
+
+        **Returns what was actually granted**, which the floor can make smaller
+        than what was asked for. That return value is the only safe thing to undo
+        with: giving back a flat 2 after a floor swallowed one of them would leave
+        an adversary *harder* to hit than the Bard found it.
+
+        Additive if called twice, which is what two sources of the same penalty
+        would be. What takes a bonus away is whoever granted it calling this with
+        the opposite sign; for a condition that is its `on_end`.
+        """
+        granted = max(amount, -self.difficulty)
+        self.difficulty += granted
+        self.difficulty_bonuses += granted
+        return granted
 
     def mark_hp(self, amount: int) -> None:
         self.hp_marked = min(self.hp_marked + amount, self.hp_max)

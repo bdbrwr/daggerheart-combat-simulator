@@ -72,6 +72,7 @@ from content import (
     standard_attack_area,
     total_damage_bonus,
     total_roll_bonus,
+    use_ally_free_abilities,
     use_free_abilities,
 )
 from content.aoe import targets_in_area
@@ -296,7 +297,17 @@ def _use_free_actions(
         _drink(pc, state, STAMINA_CONSUMABLES, "Stress")
 
     budget = FREE_BUDGET_BEFORE_A_ROLL if roll_to_follow else FREE_BUDGET_ALONE
-    for name in use_free_abilities(pc, state, budget):
+    used = use_free_abilities(pc, state, budget)
+    for name in used:
+        state.note(f"{pc.name} uses {name}")
+
+    # And no-roll things **another PC handed this one** - a Rally Die the Bard gave
+    # out, which the card says its holder spends. The holder-scoped call above can
+    # never reach those: dispatch scans the acting PC's own sheet, and a Rally Die
+    # is not on it. Offered from what is left of the same budget, so cashing one
+    # costs the spotlight slot a card of the PC's own would have. Asked
+    # generically; nothing here knows what any of it is.
+    for name in use_ally_free_abilities(pc, state, budget - len(used)):
         state.note(f"{pc.name} uses {name}")
 
 

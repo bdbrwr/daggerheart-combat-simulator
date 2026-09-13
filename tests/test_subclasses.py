@@ -1,21 +1,38 @@
-"""Subclass features, and the extra-damage hook School of War needed.
+"""Subclass features: School of War's extra-damage hook, and the Bard's two.
 
 Face Your Fear is the first content keyed on *how* an attack roll came out, so
 these pin both halves: that the feature reads the outcome correctly, and that
 what it returns joins the attack's own damage roll rather than arriving as a
 second hit.
 
+The Troubadour's songs and the Wordsmith's speech are the first content anywhere
+gated on the shared "held until the party is in trouble" rule, so these pin the
+gate as much as the effect. They are run with a party of two on purpose: both
+range bands reach exactly one other PC whatever the area rule's spread roll says,
+so nothing here depends on the dice.
+
 Rolls are built by hand or patched - nothing here depends on the dice.
 """
 
 from unittest.mock import patch
 
+from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
+from combat.rest import Rest
+from combat.state import FightState
 from content import total_extra_damage
 from dice.common import AdvantageState
 from dice.damage import DamageRollResult, DiceGroup
 from dice.duality import DualityOutcome, DualityRollResult
-from features.subclasses import FACE_YOUR_FEAR_DIE, face_your_fear
+from features.subclasses import (
+    FACE_YOUR_FEAR_DIE,
+    ROUSING_SPEECH_STRESS,
+    epic_song,
+    face_your_fear,
+    heartbreaking_song,
+    relaxing_song,
+    rousing_speech,
+)
 from items.registry import find_weapon
 from items.weapons import attack_with
 
@@ -189,3 +206,172 @@ def test_no_extra_die_reaches_the_damage_roll_on_a_success_with_hope():
         attack_with(wizard, find_weapon("Greatstaff"), target)
 
     assert mock_roll_damage.call_args.kwargs["dice_groups"] == [DiceGroup(count=2, sides=6)]
+
+
+# --- The Bard's subclasses ---------------------------------------------------
+
+
+def _make_bard(subclass: str, **overrides) -> PlayerCharacter:
+    return _make_wizard(
+        name=f"Test {subclass}", character_class="Bard", subclass=subclass, **overrides
+    )
+
+
+def _make_adversary(difficulty: int = 11) -> Adversary:
+    return Adversary(
+        name="Bandit",
+        tier=1,
+        difficulty=difficulty,
+        major_threshold=5,
+        severe_threshold=10,
+        hp_max=8,
+        stress_max=3,
+        attack_modifier=1,
+    )
+
+
+def _fight(party: list[PlayerCharacter], **overrides) -> FightState:
+    return FightState(
+        encounter_name="Test",
+        party=party,
+        adversaries=[_make_adversary()],
+        **overrides,
+    )
+
+
+def _in_trouble(pc: PlayerCharacter) -> None:
+    """Put this PC on the edge - two unmarked Hit Points of six."""
+    pc.mark_hp(4)
+
+
+# --- Gifted Performer --------------------------------------------------------
+
+
+def test_a_song_is_held_while_the_party_is_healthy():
+    bard, ally = _make_bard("Troubadour"), _make_wizard()
+    ally.mark_hp(1)
+    fight = _fight([bard, ally])
+
+    assert relaxing_song(bard, fight) is False
+    assert ally.hp_marked == 1
+
+
+def test_the_relaxing_song_clears_a_hit_point_from_everybody_nearby():
+    bard, ally = _make_bard("Troubadour"), _make_wizard()
+    _in_trouble(bard)
+    ally.mark_hp(1)
+    fight = _fight([bard, ally])
+
+    assert relaxing_song(bard, fight) is True
+
+    assert bard.hp_marked == 3
+    assert ally.hp_marked == 0
+
+
+def test_the_relaxing_song_is_not_sung_to_a_party_with_nothing_to_clear():
+    """In trouble on Stress, but nobody has a Hit Point marked."""
+    bard, ally = _make_bard("Troubadour"), _make_wizard()
+    bard.mark_stress(bard.stress_max)  # Vulnerable, so the party is in trouble
+    fight = _fight([bard, ally])
+
+    assert relaxing_song(bard, fight) is False
+
+
+def test_each_song_is_once_per_long_rest():
+    bard, ally = _make_bard("Troubadour"), _make_wizard()
+    _in_trouble(bard)
+    ally.mark_hp(2)
+    fight = _fight([bard, ally])
+
+    assert relaxing_song(bard, fight) is True
+    assert relaxing_song(bard, fight) is False
+
+
+def test_a_party_that_did_not_long_rest_has_no_songs():
+    bard, ally = _make_bard("Troubadour"), _make_wizard()
+    _in_trouble(bard)
+    ally.mark_hp(2)
+    fight = _fight([bard, ally], rest=Rest.NONE)
+
+    assert relaxing_song(bard, fight) is False
+    assert bard.hp_marked == 4
+
+
+def test_the_heartbreaking_song_hands_out_a_hope_each():
+    bard, ally = _make_bard("Troubadour"), _make_wizard()
+    _in_trouble(bard)
+    fight = _fight([bard, ally])
+
+    assert heartbreaking_song(bard, fight) is True
+
+    assert bard.hope_marked == 1
+    assert ally.hope_marked == 1
+
+
+def test_the_heartbreaking_song_is_not_sung_to_a_party_at_its_hope_cap():
+    bard, ally = _make_bard("Troubadour"), _make_wizard()
+    _in_trouble(bard)
+    bard.gain_hope(bard.hope_max)
+    ally.gain_hope(ally.hope_max)
+    fight = _fight([bard, ally])
+
+    assert heartbreaking_song(bard, fight) is False
+
+
+def test_the_epic_song_makes_the_focus_target_vulnerable():
+    bard = _make_bard("Troubadour")
+    _in_trouble(bard)
+    fresh, wounded = _make_adversary(), _make_adversary()
+    wounded.hp_marked = 3
+    fight = FightState(encounter_name="Test", party=[bard], adversaries=[fresh, wounded])
+
+    assert epic_song(bard, fight) is True
+
+    assert fight.is_vulnerable(wounded)
+    assert not fight.is_vulnerable(fresh)
+
+
+def test_the_epic_song_is_not_sung_at_something_already_vulnerable():
+    bard = _make_bard("Troubadour")
+    _in_trouble(bard)
+    adversary = _make_adversary()
+    fight = FightState(encounter_name="Test", party=[bard], adversaries=[adversary])
+
+    epic_song(bard, fight)
+
+    assert epic_song(bard, fight) is False
+
+
+# --- Rousing Speech ----------------------------------------------------------
+
+
+def test_the_speech_clears_two_stress_from_allies_and_not_the_speaker():
+    wordsmith, ally = _make_bard("Wordsmith"), _make_wizard()
+    _in_trouble(ally)
+    wordsmith.mark_stress(ROUSING_SPEECH_STRESS)
+    ally.mark_stress(ROUSING_SPEECH_STRESS)
+    fight = _fight([wordsmith, ally])
+
+    assert rousing_speech(wordsmith, fight) is True
+
+    assert ally.stress_marked == 0
+    assert wordsmith.stress_marked == ROUSING_SPEECH_STRESS
+
+
+def test_the_speech_waits_for_both_of_its_stress_to_be_there():
+    wordsmith, ally = _make_bard("Wordsmith"), _make_wizard()
+    _in_trouble(ally)
+    ally.mark_stress(ROUSING_SPEECH_STRESS - 1)
+    fight = _fight([wordsmith, ally])
+
+    assert rousing_speech(wordsmith, fight) is False
+    assert ally.stress_marked == ROUSING_SPEECH_STRESS - 1
+
+
+def test_a_wordsmith_with_no_allies_has_nobody_to_rouse():
+    wordsmith = _make_bard("Wordsmith")
+    _in_trouble(wordsmith)
+    wordsmith.mark_stress(ROUSING_SPEECH_STRESS)
+    fight = _fight([wordsmith])
+
+    assert rousing_speech(wordsmith, fight) is False

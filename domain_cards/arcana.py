@@ -209,10 +209,6 @@ UNLEASH_CHAOS = "Unleash Chaos"
 
 CHAOS_TOKENS = "Unleash Chaos tokens"
 
-# Distinguishes "never filled" from "filled and then emptied", which a bare count
-# cannot: both read as zero.
-CHAOS_PRIMED = "Unleash Chaos primed"
-
 CHAOS_DIE = 10
 
 
@@ -220,10 +216,6 @@ CHAOS_DIE = 10
     UNLEASH_CHAOS,
     unmodelled=[
         "'within Far range' - no positions are tracked, so this always reaches",
-        "'At the beginning of a session' - the simulator has no sessions, so "
-        "the card fills to the Spellcast trait at the start of each fight. "
-        "Worth revisiting once encounters run in sequence, where a session "
-        "would span several of them and the tokens would carry over",
     ],
 )
 def unleash_chaos(caster: Holder, target, fight: Fight) -> AttackResult | None:
@@ -243,6 +235,13 @@ def unleash_chaos(caster: Holder, target, fight: Fight) -> AttackResult | None:
     The refill needs no threshold of its own: `will_spend_stress` already decides
     when a PC is willing to mark one, which is the same question here as
     everywhere else.
+
+    **"At the beginning of a session" is the session, not the fight.** The
+    simulator has session state now, so the free fill happens once per session and
+    a fight picked up later in one finds the card as the last fight left it -
+    which, since nothing carries between encounters yet, is the standing
+    conservative reading: empty, and the Stress is what buys the first cast. That
+    used to be a declared gap and is now the rule running.
 
     A caster whose Spellcast trait is zero or less has no tokens to place and no
     card to cast, which the SRD says outright about dice counts drawn from a
@@ -295,16 +294,16 @@ def unleash_chaos(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
 
 def _prime(caster: Holder, fight: Fight, capacity: int) -> None:
-    """Fill the card the first time it is looked at in this fight.
+    """Place the session's tokens, the first time the card is looked at.
 
-    Two tokens rather than one, because a count of zero has to mean "spent" and
-    not "never filled" - and it is the second of those that needs topping up for
-    free rather than for a Stress.
+    The per-session use *is* the record, which is why no second token is needed to
+    tell "never filled" from "filled and then emptied": both read as zero tokens,
+    and only the first of them still has the session's free fill to claim. An
+    encounter marked as continuing a session has none, so the card starts empty
+    there and the Stress buys the first cast.
     """
-    if fight.token_count(caster, CHAOS_PRIMED):
-        return
-    fight.set_token(caster, CHAOS_PRIMED, 1)
-    fight.set_token(caster, CHAOS_TOKENS, capacity)
+    if fight.use_once_per_session(caster, UNLEASH_CHAOS):
+        fight.set_token(caster, CHAOS_TOKENS, capacity)
 
 
 # --- Cinder Grasp ------------------------------------------------------------

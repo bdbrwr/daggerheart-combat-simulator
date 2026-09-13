@@ -53,11 +53,20 @@ The extra states also mean a measured decision never has to be parked in
 UNIMPLEMENTED for want of anywhere better, which would misreport it as work
 nobody has done.
 
-A MODELLED thing can still be *partly* modelled. Hooks take an `unmodelled`
-list for the parts deliberately left out - "Restrained, because no movement is
-tracked" - so a partial implementation says so in the same place it's
-registered, and the gaps reach the coverage report instead of dying in a
-docstring.
+**A MODELLED thing must work.** That is the user's standing rule, and the
+`unmodelled` list every hook takes is the clause-sized version of UNIMPLEMENTED:
+it records **work nobody has done yet**, not a decision. A clause left out on
+purpose is not a gap at all - it is one of the dismissals above, and which one is
+a judgement about the game that belongs to the user, exactly as it does for a
+whole feature.
+
+So an awkward clause gets either the machinery it needs or a ruling. Writing
+`unmodelled=["this half does not fire"]` instead is unfinished work with a label
+on it, and the label is the wrong one.
+
+**Nothing here is declared without the user's express consent** - that includes
+adding an entry to an `unmodelled` list. Ask, then write it down. See
+SIMULATION-RULES.md, "Modelled content has no declared gaps".
 
 ## One card, one place
 
@@ -282,6 +291,12 @@ class Fight(Protocol):
     def can_use_once_per_rest(self, holder, ability: str, long: bool = False) -> bool: ...
     def use_once_per_rest(self, holder, ability: str, long: bool = False) -> bool: ...
 
+    # A coarser limit than either rest, and a separate pair of methods rather than
+    # a third flag on the two above - see `combat/session.py`. The Bard's *Rally*
+    # is the only caller.
+    def can_use_once_per_session(self, holder, ability: str) -> bool: ...
+    def use_once_per_session(self, holder, ability: str) -> bool: ...
+
     @property
     def living_adversaries(self) -> list: ...
 
@@ -296,6 +311,15 @@ class Fight(Protocol):
 
     @property
     def conscious_party(self) -> list: ...
+
+    # Everybody who started the fight on the party's side, standing or not. Almost
+    # all party-wide dispatch scans `conscious_party` instead, on the reading that
+    # a caster who has gone down stops maintaining what they cast. This is here for
+    # the one hook where that reading is wrong: a Rally Die the Bard handed out
+    # before being knocked over is in somebody else's hand, and it does not
+    # evaporate because the Bard did. See `use_ally_free_abilities`.
+    @property
+    def party(self) -> list: ...
 
 
 _assessments: dict[str, Assessment] = {}
@@ -322,6 +346,7 @@ _on_rolls: dict[str, Callable] = {}
 _rerolls: dict[str, Callable] = {}
 _force_rerolls: dict[str, Callable] = {}
 _free_abilities: dict[str, Callable] = {}
+_ally_free_abilities: dict[str, Callable] = {}
 _damage_bonuses: dict[str, Callable] = {}
 _extra_damage: dict[str, Callable] = {}
 _on_hits: dict[str, Callable] = {}
@@ -1235,6 +1260,41 @@ def free(name: str, unmodelled: Iterable[str] = ()):
 
     def register(function: Callable) -> Callable:
         _claim(_free_abilities, name, function)
+        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
+        return function
+
+    return register
+
+
+def ally_free_ability(name: str, unmodelled: Iterable[str] = ()):
+    """Register party content that **another PC** spends on their own spotlight.
+
+    Signature: `(holder, actor, fight) -> bool` - whether it fired. `holder`
+    carries the content and `actor` is the PC whose spotlight it is, and the two
+    are generally different people. Like `free` next door it makes no roll, so it
+    can never pass the spotlight, and it spends from the actor's spotlight budget.
+
+    **The party-wide twin of `free`, and nothing else could say it.** That hook is
+    holder-scoped, so it only ever fires on the spotlight of the PC whose sheet
+    names the content - which is right for the Guardian's *Frontline Tank* and
+    exactly wrong for something a PC **hands to somebody else**. The Bard's *Rally*
+    is the reason it exists: the Bard gives every ally a Rally Die, and the card
+    then says "**a PC** can spend their Rally Die", so the spending belongs to
+    whoever is holding one and happens on their turn, not the Bard's.
+
+    **Scanned across the whole party rather than the conscious part of it**, which
+    is where this parts company with every other party-wide hook. The others are
+    read as a caster maintaining something and correctly lapse when their holder
+    goes down; a die already in an ally's hand is not maintained by anybody, and
+    losing it because the Bard was knocked over would be a rule nobody wrote.
+    Content that really does want the narrower reading checks its own holder.
+
+    Asked once per spotlight, after the actor's own free abilities and from the
+    same budget, so a PC cannot cash a die *and* fire two cards of their own.
+    """
+
+    def register(function: Callable) -> Callable:
+        _claim(_ally_free_abilities, name, function)
         _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
         return function
 
@@ -3190,6 +3250,47 @@ def use_free_abilities(holder: Holder, fight: Fight, limit: int) -> list[str]:
         if len(used) >= limit:
             break
         if ability(holder, fight):
+            used.append(name)
+    return used
+
+
+def use_ally_free_abilities(actor: Holder, fight: Fight, limit: int) -> list[str]:
+    """Fire up to `limit` no-roll abilities **another PC** gave this one.
+
+    The party-wide twin of `use_free_abilities`, called immediately after it with
+    whatever is left of the actor's spotlight budget - so the two share one budget
+    rather than each having their own, and a PC cashing a Rally Die has spent the
+    same slot a card of theirs would have.
+
+    **Scanned across the whole party, not the conscious part of it**, which is the
+    one way this differs from every other party-wide dispatch. See
+    `ally_free_ability` for why: what is being spent is in the actor's hand, not
+    maintained by whoever handed it over.
+
+    Shuffled when there is more than one offer, for the reason `_party_offers`
+    shuffles and skipped otherwise, so a party carrying none of this content draws
+    nothing from the global RNG and a seeded run is unchanged by its absence.
+
+    Nothing without a fight, since there is no party to scan.
+    """
+    _discover()
+    if fight is None or limit <= 0:
+        return []
+
+    candidates = [
+        (holder, name, found)
+        for holder in fight.party
+        for name in holder.named_features
+        if (found := _registered(_ally_free_abilities, name)) is not None
+    ]
+    if len(candidates) > 1:
+        random.shuffle(candidates)
+
+    used: list[str] = []
+    for holder, name, ability in candidates:
+        if len(used) >= limit:
+            break
+        if ability(holder, actor, fight):
             used.append(name)
     return used
 

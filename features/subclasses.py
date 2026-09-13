@@ -12,9 +12,17 @@ verbatim wording is in `.reference/subclasses.json`.
 A subclass gives its features in three tiers: **foundation** from level 1,
 **specialization** from level 5, and **mastery** from level 8. Only the
 foundation tier is implemented, because that's the tier the current party
-actually has. The others are declared as gaps rather than left silent, so a
-level 5 party would show them as missing instead of quietly running without
-them.
+actually has.
+
+The other two are **not declared anywhere**, which is the user's ruling and
+worth understanding rather than reading as an oversight. A specialization
+feature is its own named piece of content, not a clause of the foundation one -
+so a sheet that names *Maestro* reports *Maestro* as unimplemented all by
+itself, which is exactly the state that means "work not done". Listing them in
+the foundation feature's `unmodelled` said the same thing in the one place the
+project reserves for something else: subject matter the simulation cannot
+represent at all. See SIMULATION-RULES.md, "Modelled content has no declared
+gaps".
 
 ## Features the sheet has already applied
 
@@ -31,7 +39,11 @@ not ruled on and not implemented stays `unimplemented`.
 """
 
 from combat.results import AttackResult
+from content.aoe import Range, targets_in_area
+from content.conditions import VULNERABLE, Condition, when_the_gm_pays
 from content.damage_types import DamageType, includes
+from content.grimoire import FeatureSet
+from content.party import in_trouble
 from content.registry import (
     Fight,
     Holder,
@@ -52,19 +64,216 @@ from dice.common import AdvantageState
 from dice.damage import DiceGroup, roll_damage
 from dice.duality import DualityOutcome, roll_duality
 
-# --- Stalwart (Guardian) -----------------------------------------------------
+# --- Troubadour (Bard) -------------------------------------------------------
+#
+# Three songs under one name, played once each per long rest, and none of them
+# needs a roll - so this is the FeatureSet shape a Grimoire has, with three free
+# abilities rather than one. The card's name is *Gifted Performer*; the name a
+# sheet writes is "Troubadour", which is what the registry keys on.
+#
+# All four of the Bard's party-wide songs and speeches follow one rule for *when*
+# they are played, and it lives in `content/party.py` rather than here: a
+# once-per-long-rest buff aimed at everybody is held until the party is in
+# trouble. See `in_trouble` for what that means and why it is one rule rather than
+# four thresholds.
 
-STALWART_GAPS = [
-    "Unrelenting and Partners-in-Arms (specialization, level 5) and Undaunted "
-    "and Loyal Protector (mastery, level 8)",
-]
+TROUBADOUR = FeatureSet("Troubadour")
+
+RELAXING_SONG = "Relaxing Song"
+EPIC_SONG = "Epic Song"
+HEARTBREAKING_SONG = "Heartbreaking Song"
+
+def _audience(bard: Holder, fight: Fight) -> list:
+    """The Bard and whichever allies are inside Close range of them.
+
+    "You and all allies within Close range" counts a **group**, so it goes through
+    the area rule rather than through the targeting policy - the standing split.
+    The band is measured over the rest of the party, since that is who it has to
+    reach, and the Bard is added back unconditionally: they are the one person
+    guaranteed to be standing where they are singing.
+
+    Most wounded first, which is `targets_in_area`'s own order and the right one
+    here - when the band falls short, the ally it reaches should be the one who
+    most needs the Hit Point.
+    """
+    others = [member for member in fight.conscious_party if member is not bard]
+    return [bard, *targets_in_area(Range.CLOSE, others)]
+
+
+@TROUBADOUR.free(RELAXING_SONG)
+def relaxing_song(bard: Holder, fight: Fight) -> bool:
+    """Troubadour's *Gifted Performer*, first song. Everyone nearby clears a HP.
+
+    SRD: you and all allies within Close range clear a Hit Point. Once per long
+    rest, as each of the three songs is.
+
+    SIMULATION RULE - policy. Held until the party is in trouble, per the shared
+    rule in `content/party.py`, and never played into nothing: if nobody the song
+    reaches has a Hit Point marked there is nothing to clear, and the one use
+    would be gone. That second guard is the standing rule for any feature whose
+    effect is clearing something.
+    """
+    if not in_trouble(fight):
+        return False
+
+    audience = [member for member in _audience(bard, fight) if member.hp_marked]
+    if not audience:
+        return False
+    if not fight.use_once_per_rest(bard, RELAXING_SONG, long=True):
+        return False
+
+    for member in audience:
+        member.clear_hp(1)
+    fight.note(
+        f"{bard.name} plays a relaxing song; "
+        + ", ".join(member.name for member in audience)
+        + " each clear a Hit Point"
+    )
+    return True
+
+
+@TROUBADOUR.free(HEARTBREAKING_SONG)
+def heartbreaking_song(bard: Holder, fight: Fight) -> bool:
+    """Troubadour's *Gifted Performer*, third song. Everyone nearby gains a Hope.
+
+    SRD: you and all allies within Close range gain a Hope.
+
+    SIMULATION RULE - policy. The shared "held until the party is in trouble"
+    rule, and the same never-into-nothing guard the other two songs get: a PC
+    already at their Hope cap cannot bank another, so the song waits until at
+    least one of the people it reaches has room for it.
+    """
+    if not in_trouble(fight):
+        return False
+
+    audience = [
+        member for member in _audience(bard, fight) if member.hope_marked < member.hope_max
+    ]
+    if not audience:
+        return False
+    if not fight.use_once_per_rest(bard, HEARTBREAKING_SONG, long=True):
+        return False
+
+    for member in audience:
+        member.gain_hope(1)
+    fight.note(
+        f"{bard.name} plays a heartbreaking song; "
+        + ", ".join(member.name for member in audience)
+        + " each gain a Hope"
+    )
+    return True
+
+
+@TROUBADOUR.free(EPIC_SONG)
+def epic_song(bard: Holder, fight: Fight) -> bool:
+    """Troubadour's *Gifted Performer*, second song. One adversary goes Vulnerable.
+
+    SRD: make a target within Close range temporarily *Vulnerable*.
+
+    The odd one out of the three - it points across the table rather than at the
+    party - but it is played on the same terms, so it follows the same rule for
+    when. Vulnerable hands every roll the party makes against that adversary
+    Advantage, which is worth most when the party is concentrating on one target
+    and worst spent on something already Vulnerable.
+
+    **"Within Close range" picks a person**, so the party's own focus-fire rule
+    chooses the target rather than the area rule - the same split *Make a Scene*
+    is written to, and for the same reason.
+
+    **Temporarily, on an adversary, is until the GM spends a Fear**, the standing
+    reading for a condition the party puts on the GM's side.
+    """
+    from combat.policy import choose_pc_target
+
+    if not in_trouble(fight):
+        return False
+
+    target = choose_pc_target(fight, bard)
+    if target is None or fight.is_vulnerable(target):
+        return False
+    if not fight.use_once_per_rest(bard, EPIC_SONG, long=True):
+        return False
+
+    fight.apply_condition(
+        target, Condition(name=VULNERABLE, end=when_the_gm_pays, source=bard)
+    )
+    fight.note(f"{bard.name} plays an epic song; {target.name} is Vulnerable")
+    return True
+
+
+# *Maestro* (specialization) and *Virtuoso* (mastery) are deliberately not
+# declared here - see the module docstring.
+
+
+# --- Wordsmith (Bard) --------------------------------------------------------
+
+WORDSMITH = FeatureSet("Wordsmith")
+
+ROUSING_SPEECH = "Rousing Speech"
+
+# What the speech clears, which is also what has to be marked for it to be worth
+# playing - see the standing clears-in-full rule.
+ROUSING_SPEECH_STRESS = 2
+
+
+@WORDSMITH.free(ROUSING_SPEECH)
+def rousing_speech(wordsmith: Holder, fight: Fight) -> bool:
+    """Wordsmith's *Rousing Speech*. Once per long rest, allies clear 2 Stress.
+
+    SRD: once per long rest, you can give a heartfelt, inspiring speech. All
+    allies within Far range clear 2 Stress.
+
+    **Allies, and not the speaker.** The card says "all allies", where both of the
+    Troubadour's party-wide songs say "you and all allies" - so a Wordsmith alone
+    in a party of one has nobody to rouse, and the feature correctly declines.
+
+    Far is a wide band and reaches nearly the whole field, which is what the area
+    rule already says about it; it is asked rather than assumed because a Far
+    effect that always reached everybody would be worth its ceiling every time.
+
+    SIMULATION RULE - policy. The shared "held until the party is in trouble" rule,
+    plus the standing rule for a feature that clears a fixed quantity: it waits
+    until somebody it reaches has all **2** Stress marked to clear. Firing it for
+    one Stress would spend the only use there is on half of what it does.
+    """
+    if not in_trouble(fight):
+        return False
+
+    allies = [member for member in fight.conscious_party if member is not wordsmith]
+    reached = [
+        member
+        for member in targets_in_area(Range.FAR, allies)
+        if member.stress_marked >= ROUSING_SPEECH_STRESS
+    ]
+    if not reached:
+        return False
+    if not fight.use_once_per_rest(wordsmith, ROUSING_SPEECH, long=True):
+        return False
+
+    for member in reached:
+        member.clear_stress(ROUSING_SPEECH_STRESS)
+    fight.note(
+        f"{wordsmith.name} gives a rousing speech; "
+        + ", ".join(member.name for member in reached)
+        + f" each clear {ROUSING_SPEECH_STRESS} Stress"
+    )
+    return True
+
+
+# *Heart of a Poet* is the Wordsmith's other foundation feature and is declared at
+# the bottom of this module, under its own name, rather than as a gap here: it was
+# assessed rather than left undone. *Eloquent* and *Epic Poetry* are the
+# higher tiers and are deliberately not declared - see the module docstring.
+
+
+# --- Stalwart (Guardian) -----------------------------------------------------
 
 # An extra Armor Slot is worth spending on a hit this big or bigger. Below it,
 # the slot is worth more later than the single HP is now.
 IRON_WILL_WORTH_A_SLOT = 2
 
 
-@severity_response("Stalwart", unmodelled=STALWART_GAPS)
+@severity_response("Stalwart")
 def iron_will(
     guardian: Holder, amount: int, hp_to_mark: int, fight=None, damage_type=None
 ) -> int:
@@ -107,8 +316,6 @@ def iron_will(
 SCHOOL_OF_KNOWLEDGE_GAPS = [
     "Adept: which Experience applies is a fiction call, so the best one is "
     "assumed to apply - the same assumption combat/policy.py already makes",
-    "Brilliant and Honed Expertise (mastery, level 8) and Accomplished and "
-    "Perfect Recall (specialization, level 5)",
 ]
 
 
@@ -185,8 +392,6 @@ BEASTBOUND_GAPS = [
     "Armored, Bonded and the rest) - the companion is run at its level 1 sheet",
     "Companion: the follow-up swing after a success with Hope doesn't spend a "
     "Hope on an Experience, where an ordinary weapon attack would",
-    "Expert Training and Battle-Bonded (specialization, level 5) and Advanced "
-    "Training and Loyal Friend (mastery, level 8)",
 ]
 
 
@@ -327,8 +532,6 @@ SCHOOL_OF_WAR_GAPS = [
     "damage roll so that it is measured against thresholds once - and one roll "
     "carries one type, which is the weapon's. Against a magic-resistant target "
     "the 1d10 is therefore unresisted where the SRD would halve it",
-    "Thrive in Chaos and Have No Fear (mastery, level 8) and Conjure Shield "
-    "and Fueled by Fear (specialization, level 5)",
 ]
 
 
@@ -366,6 +569,20 @@ def face_your_fear(wizard: Holder, target, roll, fight=None) -> list[DiceGroup]:
             count=FACE_YOUR_FEAR_DICE, sides=FACE_YOUR_FEAR_DIE, discardable=False
         )
     ]
+
+
+# --- Assessed, with nothing here for it to touch -----------------------------
+
+no_combat_effect(
+    "Heart of a Poet",
+    "The Wordsmith's other foundation feature: spend a Hope to add a d4 to an "
+    "action roll made to impress, persuade or offend somebody. The d4 is perfectly "
+    "representable - the trigger is not. This simulator makes attack rolls and "
+    "Spellcast Rolls and no social roll of any kind, so there is nothing for the "
+    "feature to attach to. At a table it genuinely does fire mid-fight, on the "
+    "Bard talking somebody down; that half of it is what this simulation has no "
+    "representation of, rather than the card being small.",
+)
 
 
 # --- Already resolved on the character sheet ---------------------------------

@@ -14,6 +14,7 @@ import pytest
 
 from combat.common import Side
 from combat.rest import Rest
+from combat.session import Session
 from encounters import registry
 from encounters.encounter import CHARACTERS_DIR, Encounter, Experiment
 
@@ -101,6 +102,7 @@ def test_a_variation_that_states_no_starting_state_gets_the_ordinary_opening(tmp
     assert variation.starting_fear == 0
     assert variation.starting_spotlight is Side.PCS
     assert variation.rest is Rest.LONG
+    assert variation.session is Session.FRESH
 
 
 def test_a_variation_states_its_own_starting_state(tmp_path):
@@ -110,11 +112,23 @@ def test_a_variation_states_its_own_starting_state(tmp_path):
         starting_fear=3,
         starting_spotlight="gm",
         rest="none",
+        session="continued",
     )
 
     assert variation.starting_fear == 3
     assert variation.starting_spotlight is Side.GM
     assert variation.rest is Rest.NONE
+    assert variation.session is Session.CONTINUED
+
+
+def test_a_rest_and_a_session_are_independent(tmp_path):
+    """A party can long-rest in the middle of a session; neither implies the other."""
+    variation = _one_variation(
+        tmp_path / "fight.json", rest="long", session="continued"
+    )
+
+    assert variation.rest is Rest.LONG
+    assert variation.session is Session.CONTINUED
 
 
 def test_the_starting_state_is_not_a_shared_setting(tmp_path):
@@ -128,6 +142,7 @@ def test_the_starting_state_is_not_a_shared_setting(tmp_path):
         ("starting_fear", 3),
         ("starting_spotlight", "gm"),
         ("rest", "none"),
+        ("session", "continued"),
     ):
         with pytest.raises(ValueError, match=key):
             Experiment.from_json(_write(tmp_path / "fight.json", **{key: value}))

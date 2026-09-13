@@ -13,6 +13,7 @@ from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
 from combat.common import Side
 from combat.rest import Rest
+from combat.session import Session
 from content.conditions import UNNERVED, UNSEEN, Condition
 from content.names import canonical
 from content.registry import refuses_condition
@@ -55,6 +56,14 @@ class FightState:
     # Keyed by (id(holder), ability name) because PlayerCharacter is unhashable.
     rest: Rest = Rest.LONG
     spent_per_rest: set[tuple[int, str]] = field(default_factory=set)
+
+    # And where in the session this fight sits, which is a coarser limit than any
+    # rest - see `combat/session.py`. Kept in its own set rather than sharing
+    # `spent_per_rest`, because the two answer different questions and a name
+    # could honestly appear in both: nothing stops a stat block carrying a
+    # once-per-rest and a once-per-session ability under one feature name.
+    session: Session = Session.FRESH
+    spent_per_session: set[tuple[int, str]] = field(default_factory=set)
 
     # Tokens content places on itself during a fight - Know the Tide's, and the
     # several domain cards built the same way. Generic rather than per-feature,
@@ -265,6 +274,28 @@ class FightState:
         self.spent_per_rest.discard(entry)
         return True
 
+    def can_use_once_per_session(self, holder, ability: str) -> bool:
+        """Whether `holder` still has their once-per-session use of `ability`.
+
+        The session's answer to `can_use_once_per_rest`, and deliberately not a
+        third flag on it: a session is a coarser limit than either rest, so an
+        ability limited to one a session is available in strictly fewer fights
+        than one limited to a long rest. The Bard's *Rally* is the first.
+
+        A continued session assumes the use was already spent, exactly as
+        `Rest.NONE` assumes every per-rest ability was.
+        """
+        if not self.session.refreshes:
+            return False
+        return (id(holder), ability) not in self.spent_per_session
+
+    def use_once_per_session(self, holder, ability: str) -> bool:
+        """Spend `holder`'s once-per-session use of `ability`; return whether it was there."""
+        if not self.can_use_once_per_session(holder, ability):
+            return False
+        self.spent_per_session.add((id(holder), ability))
+        return True
+
     def grant_activation(self, holder, free: bool = False) -> None:
         """Let `holder` be spotlighted once more this GM turn.
 
@@ -453,6 +484,11 @@ class FightState:
         ):
             self.note(f"{holder.name} shrugs off {condition.name}")
             return
+        # A replacement goes through `clear_condition` rather than overwriting the
+        # entry, so a condition that changed a number gets to put it back before
+        # the new one changes it again - see `Condition.on_end`. Nothing without an
+        # `on_end` behaves any differently, which is every condition but one.
+        self.clear_condition(holder, condition.name)
         self.conditions[(id(holder), condition.name)] = condition
 
     def has_condition(self, holder, name: str) -> bool:
@@ -469,7 +505,23 @@ class FightState:
         return self.conditions.get((id(holder), name))
 
     def clear_condition(self, holder, name: str) -> None:
-        self.conditions.pop((id(holder), name), None)
+        """Take a condition off, letting it undo anything it did on the way.
+
+        **The one choke point every removal passes through** - `expire_conditions`,
+        `release_conditions_from`, a card clearing one by name, and a replacement
+        in `apply_condition` all come here - which is why `Condition.on_end` is
+        called from this method and nowhere else.
+
+        Most conditions have no `on_end` and nothing changes for them. It exists
+        for a condition whose effect is a *number it moved* rather than a state
+        other code reads back: the Bard's *Make a Scene* takes 2 off an adversary's
+        Difficulty, recorded on the stat block itself so every reader of Difficulty
+        sees it, and something has to put it back when the GM shakes the condition
+        off. Nothing here knows what any of that is.
+        """
+        ending = self.conditions.pop((id(holder), name), None)
+        if ending is not None and ending.on_end is not None:
+            ending.on_end(holder, self)
 
     def conditions_on(self, holder) -> list[Condition]:
         """Every condition sitting on `holder` right now, in no meaningful order.

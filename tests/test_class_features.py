@@ -1,9 +1,10 @@
 """Class features that ride on a roll or on an attack that landed.
 
 The Guardian's Unstoppable has its own module; this covers the Wizard's Strange
-Patterns and the Ranger's two riders. Every roll here is built by hand, and the
-one piece of randomness - the number Strange Patterns watches for - is patched,
-so nothing depends on the dice.
+Patterns, the Ranger's two riders, and the Bard's Rally and Make a Scene. Every
+roll here is built by hand, and the two pieces of randomness - the number Strange
+Patterns watches for and the Rally Die - are patched, so nothing depends on the
+dice.
 """
 
 from unittest.mock import patch
@@ -11,14 +12,22 @@ from unittest.mock import patch
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
 from combat.results import AttackResult
+from combat.session import Session
 from combat.state import FightState
+from content.conditions import DISTRACTED, ON_A_GM_TURN
 from dice.common import AdvantageState
 from dice.damage import DamageRollResult, DiceGroup
 from dice.duality import DualityRollResult
 from features.classes import (
+    RALLY_DIE,
+    RALLY_DIE_LARGE,
+    RALLY_DIE_SMALL,
     RANGERS_FOCUS,
     STRANGE_PATTERNS,
+    make_a_scene,
+    rally,
     ranger_riders,
+    spend_a_rally_die,
     strange_patterns,
 )
 
@@ -278,3 +287,169 @@ def test_hold_them_off_is_not_paid_for_without_the_full_three_hope():
 
     assert all(adversary.hp_marked == 0 for adversary in others)
     assert ranger.hope_marked == 1  # the Focus only
+
+
+# --- Rally -------------------------------------------------------------------
+
+
+def _party(party: list[PlayerCharacter], **overrides) -> FightState:
+    """A fight with more than one PC, which the songs and the Rally Die need."""
+    return FightState(
+        encounter_name="Test",
+        party=party,
+        adversaries=[_make_adversary()],
+        **overrides,
+    )
+
+
+def test_rally_hands_a_die_to_everybody_including_the_bard():
+    bard, ally = _make_pc("Bard"), _make_pc("Ranger")
+    fight = _party([bard, ally])
+
+    assert rally(bard, fight) is True
+    assert fight.token_count(bard, RALLY_DIE) == RALLY_DIE_SMALL
+    assert fight.token_count(ally, RALLY_DIE) == RALLY_DIE_SMALL
+
+
+def test_rally_happens_once_a_session():
+    bard = _make_pc("Bard")
+    fight = _party([bard])
+
+    assert rally(bard, fight) is True
+    assert rally(bard, fight) is False
+
+
+def test_rally_is_gone_in_a_session_already_under_way():
+    """The conservative reading, exactly as a no-rest encounter takes it."""
+    bard = _make_pc("Bard")
+    fight = _party([bard], session=Session.CONTINUED)
+
+    assert rally(bard, fight) is False
+    assert fight.token_count(bard, RALLY_DIE) == 0
+
+
+def test_the_rally_die_grows_at_level_five():
+    bard = _make_pc("Bard", level=5)
+    fight = _party([bard])
+
+    rally(bard, fight)
+
+    assert fight.token_count(bard, RALLY_DIE) == RALLY_DIE_LARGE
+
+
+# --- Spending a Rally Die ----------------------------------------------------
+
+
+def test_a_rally_die_clears_stress_once_its_holder_is_nearly_out():
+    bard = _make_pc("Bard")
+    fight = _party([bard])
+    fight.set_token(bard, RALLY_DIE, RALLY_DIE_SMALL)
+    bard.mark_stress(5)  # one free slot of six
+
+    with patch("features.classes.random.randint", return_value=4):
+        assert spend_a_rally_die(bard, bard, fight) is True
+
+    assert bard.stress_marked == 1
+    assert fight.token_count(bard, RALLY_DIE) == 0
+
+
+def test_a_rally_die_is_held_while_stress_is_plentiful():
+    bard = _make_pc("Bard")
+    fight = _party([bard])
+    fight.set_token(bard, RALLY_DIE, RALLY_DIE_SMALL)
+    bard.mark_stress(1)
+
+    assert spend_a_rally_die(bard, bard, fight) is False
+    assert fight.token_count(bard, RALLY_DIE) == RALLY_DIE_SMALL
+
+
+def test_an_ally_spends_the_die_the_bard_gave_them():
+    """The whole point of the hook: the holder cashes it, not the Bard."""
+    bard, ally = _make_pc("Bard"), _make_pc("Ranger")
+    fight = _party([bard, ally])
+    rally(bard, fight)
+    ally.mark_stress(5)
+
+    with patch("features.classes.random.randint", return_value=6):
+        assert spend_a_rally_die(bard, ally, fight) is True
+
+    assert ally.stress_marked == 0  # the roll overshoots and is floored
+    assert bard.stress_marked == 0
+
+
+def test_nobody_cashes_a_die_they_were_never_given():
+    bard = _make_pc("Bard")
+    fight = _party([bard])
+    bard.mark_stress(5)
+
+    assert spend_a_rally_die(bard, bard, fight) is False
+
+
+# --- Make a Scene ------------------------------------------------------------
+
+
+def test_make_a_scene_distracts_the_target_the_party_is_focusing():
+    bard = _make_pc("Bard", hope_marked=4)
+    fresh, wounded = _make_adversary("Fresh"), _make_adversary("Wounded")
+    wounded.hp_marked = 3
+    fight = FightState(encounter_name="Test", party=[bard], adversaries=[fresh, wounded])
+    printed = wounded.difficulty
+
+    assert make_a_scene(bard, fight) is True
+
+    assert fight.has_condition(wounded, DISTRACTED)
+    assert wounded.difficulty == printed - 2
+    assert fresh.difficulty == printed
+    assert bard.hope_marked == 1
+
+
+def test_make_a_scene_keeps_a_hope_back():
+    bard = _make_pc("Bard", hope_marked=3)
+    fight = _party([bard])
+
+    assert make_a_scene(bard, fight) is False
+    assert bard.hope_marked == 3
+
+
+def test_a_target_is_not_distracted_twice():
+    """Hope well clear of the floor, so it is the target that declines this."""
+    bard = _make_pc("Bard", hope_max=10, hope_marked=10)
+    adversary = _make_adversary()
+    fight = FightState(encounter_name="Test", party=[bard], adversaries=[adversary])
+    printed = adversary.difficulty
+
+    make_a_scene(bard, fight)
+
+    assert make_a_scene(bard, fight) is False
+    assert bard.hope_marked == 7  # the one cast, and nothing more
+    assert adversary.difficulty == printed - 2
+
+
+def test_the_gm_paying_a_fear_gives_the_difficulty_back():
+    bard = _make_pc("Bard", hope_marked=6)
+    adversary = _make_adversary()
+    fight = FightState(encounter_name="Test", party=[bard], adversaries=[adversary])
+    fight.fear = 1
+    printed = adversary.difficulty
+
+    make_a_scene(bard, fight)
+    ended = fight.expire_conditions(adversary, ON_A_GM_TURN)
+
+    assert ended == [DISTRACTED]
+    assert adversary.difficulty == printed
+    assert adversary.difficulty_bonuses == 0
+    assert fight.fear == 0
+
+
+def test_a_distract_never_pushes_a_difficulty_below_nothing():
+    """The floor is why the restore uses what was granted, not a flat 2."""
+    bard = _make_pc("Bard", hope_marked=6)
+    adversary = _make_adversary(difficulty=1)
+    fight = FightState(encounter_name="Test", party=[bard], adversaries=[adversary])
+    fight.fear = 1
+
+    make_a_scene(bard, fight)
+    assert adversary.difficulty == 0
+
+    fight.expire_conditions(adversary, ON_A_GM_TURN)
+    assert adversary.difficulty == 1
