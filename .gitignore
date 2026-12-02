@@ -148,8 +148,20 @@ activemq-data/
 *.sage.py
 
 # Environments
-.env
-.envrc
+# Dotenv and direnv files, including named, override, and backup variants.
+*.env
+*.env.*
+*.env-*
+*.env~
+*.envrc
+*.envrc.*
+*.envrc-*
+*.envrc~
+.direnv/
+# Keep explicitly named, credential-free dotenv examples trackable.
+!*.env.example
+!*.env.*.example
+!*.env-*.example
 .venv
 env/
 venv/
