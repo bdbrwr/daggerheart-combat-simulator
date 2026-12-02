@@ -1,38 +1,20 @@
 # SRD domain cards: what's ported
 
-**SRD 2.0 prints 210 domain cards** - **ten** domains of 21 each, three at level 1
-and two at every level from 2 to 10. SRD 1.0 printed 189 across nine domains;
-2.0 adds **Dread**, whose 21 cards are the whole of what is outstanding here. This
-file tracks which of them the simulator runs, for the reason
-`adversaries/PORTED.md` exists: without a list there is no way to tell a card
-nobody has got to from a card that isn't in the book.
+## Current status
 
-**It matters more here than it does for adversaries.** A card only reaches the
-coverage block if some character sheet names it, because coverage answers "how
-much of *this character* do we run?". A card no PC carries is not reported as a
-gap anywhere - it is simply absent. This file is the only place that gap is
-visible.
+**All 210 SRD 2.0 domain cards are accounted for.** That includes the 189 cards
+across the original nine domains and all 21 [Dread](#dread) cards, which are
+modelled. Complete coverage of the list does not mean every card runs: some were
+assessed as out of combat, as having no combat effect, or as having an
+insignificant combat effect. Modelled cards can have declared gaps.
 
-## Scope
+The [coverage report](../simulation/coverage.py) only shows cards named on the
+party's character sheets. This ledger tracks the full roster; the batch notes
+record what was checked or decided at the time, not the current backlog.
 
-**All ten levels of the nine SRD 1.0 domains** - 189 cards, complete. Every card a
-party of any level and any class combination could hold *out of those nine* is
-either running or assessed, and none of them is in the *unimplemented* state.
-
-**What is outstanding is the whole Dread domain**, 21 cards across all ten levels,
-new in SRD 2.0 and not started. Until it lands, a loadout naming a Dread card
-names something nobody has written - and Dread is reachable by the **Warlock** and
-**Witch** classes, both also new in 2.0, so it is a real gap for any party built
-from the current book rather than a theoretical one.
-
-The scope grew from levels 1-2, then to 3, then to 4, then to 5, then to 6, then
-to 7, then to 8, then to 9, then to 10, each time the previous one was finished.
-Cards are ported
-**by level** rather than by domain: a level is the slice a party actually
-occupies, and finishing one means no loadout at that level can name a card nobody
-has written. **Dread breaks that shape** - it is one domain across every level at
-once, so it is the first thing here that is a *domain* batch rather than a level
-one, the way the very first batches were.
+The original nine domains were ported by level so each completed level covered
+every loadout at that level. Dread was added in SRD 2.0 and ported as a single
+domain across all ten levels, in batches 33–35.
 
 ## How porting works
 
@@ -46,12 +28,9 @@ The same process the adversary port settled on, and for the same reasons:
   against the printed page** in `.reference/DH_SRD_2_2026_08_25.pdf` before the
   batch lands. Both were refreshed for SRD 2.0 - see
   `adversaries/PORTED.md` → *The reference files were refreshed for SRD 2.0*.
-- **Every page number in a batch section below is an SRD 1.0 number.** Batches 1
-  through 32 were all read against 1.0, and each one records the page it checked
-  ("Verified against the printed page (SRD p. 119)"). Those lines are kept as the
-  record of what was verified when, and they are **not** usable as directions to a
-  page today: 2.0 repaginated the whole book. The only current page numbers in this
-  file are the ones in the two bullets immediately below.
+- **Check the edition before using a batch's page number.** Batches 1–32 cite
+  SRD 1.0 and preserve the original verification record. SRD 2.0 repaginated
+  the book; the Dread batches (33–35) and the reference pointers below use 2.0.
 - **Printed page *p* is PDF page *p*.** SRD 2.0 renders one printed page per PDF
   page, so `Read`'s `pages=` argument takes the printed number directly. SRD 1.0
   rendered two printed pages per sheet and needed `(p + 2) / 2`; **that formula is
@@ -328,12 +307,10 @@ Sage, Splendor, Valor**, 14 cards - so every card landing was a loadout the
 current party could actually swap to. Then the four that had no module at all:
 **Arcana, Bone, Grace, Midnight**.
 
-### What's next
+### Level 8 handoff (historical)
 
-**Levels 1 to 8 are complete across all nine domains** - 153 cards, so every card
-a level 8 party of any class combination could hold is either running or assessed.
-What remains of the SRD is **levels 9 and 10**, thirty-six cards, and both sit on
-the pages every batch has already read.
+At this point, levels 1 to 8 were complete across the original nine domains
+(153 cards). Levels 9 and 10 were the 36 cards still to port in SRD 1.0.
 
 Worth knowing before picking them up, from a read of those pages during batch 24:
 level 9 and 10 print the domains' capstones, and several are shaped like
@@ -380,9 +357,9 @@ effect.
 
 **14 modelled, 4 no effect, 0 outstanding.**
 
-**Levels 1 to 9 are complete across all nine domains** - 171 cards. Batches 27
-(Arcana, Blade, Bone), 28 (Codex, Grace, Midnight) and 29 (Sage, Splendor, Valor)
-cover the eighteen. What is left of the SRD is **level 10**, eighteen cards.
+Batches 27 (Arcana, Blade, Bone), 28 (Codex, Grace, Midnight) and 29 (Sage,
+Splendor, Valor) closed level 9. That brought the SRD 1.0 total to 171 cards and
+left 18 level 10 cards for the next batches.
 
 **Level 9 cost three new hooks**, which is more than any level since 7, and all
 three fill corners of the same table: `Range.VERY_FAR` (the area rule's outermost
@@ -523,7 +500,7 @@ gaps on the cards.
 
 **17 modelled, 1 dismissed, 0 outstanding.**
 
-## Dread — complete
+## Dread
 
 New in SRD 2.0. Printed pp. **213-214**, read in full when the domain was logged:
 
@@ -539,9 +516,6 @@ New in SRD 2.0. Printed pp. **213-214**, read in full when the domain was logged
 | 8 | ✅ Dark Army · ✅ Eldritch Flesh |
 | 9 | ✅ Damnation · ✅ Savor the Anguish |
 | 10 | ✅ Avatar of Terror · ✅ Invoke Torment |
-
-**21 modelled, 0 dismissed, 0 outstanding.** The domain is complete, and with it
-every card SRD 2.0 prints.
 
 > **One rule for both walls, and it reached back into Codex.** Wall of Hunger
 > catches through the area rule at the **Close** band with a floor of two, and the
@@ -697,13 +671,11 @@ shapes this project has not built:
 Both are readings off the printed text, not proposals - what any of it comes to
 here is the user's call, batch by batch, as every domain's has been.
 
-## The nine SRD 1.0 domains are complete
+## Closing out SRD 1.0
 
-**All 189 of them, ten levels, nine domains.** Batches 30 (Arcana, Blade,
-Bone), 31 (Codex, Grace, Midnight) and 32 (Sage, Splendor, Valor) closed level 10,
-and with it SRD 1.0. Every card a party of any level and any class combination
-could hold **out of those nine** is either running or assessed, and none of them is
-in the *unimplemented* state.
+Batches 30 (Arcana, Blade, Bone), 31 (Codex, Grace, Midnight) and 32 (Sage,
+Splendor, Valor) closed level 10 and with it the original SRD 1.0 roster: 189
+cards across nine domains.
 
 **Level 10 dismissed one card of eighteen** - Grace's *Notorious* - plus one spell
 inside a Grimoire. That is the lowest of any level: the capstones are mechanical,

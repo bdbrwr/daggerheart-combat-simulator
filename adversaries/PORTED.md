@@ -1,15 +1,17 @@
 # SRD adversaries: what's ported
 
-**The expected SRD update landed.** Everything below was ported against SRD 1.0,
-which listed **129 adversaries**; the source of truth is now
-`.reference/DH_SRD_2_2026_08_25.pdf` — **System Reference Document 2.0** — whose
-"Adversaries by Tier" index (printed p. 95-96) lists **264**. This file tracks
-which of them are in `srd.json` and which are still outstanding, which is exactly
-the job it was created for: without a list there is no way to tell a new adversary
-from one we simply hadn't got to.
+## Current status
 
-**Tier 1 is no longer complete.** It was, against 1.0; SRD 2.0 adds thirty-five
-tier 1 stat blocks to it. See *Outstanding* below.
+The SRD 2.0 **Adversaries by Tier** index (printed pp. 95–96) lists 264 stat
+blocks. This ledger tracks which ones are in [srd.json](srd.json).
+
+**Tier 1 is complete.** Of the 86 indexed stat blocks, 82 are ported and four are
+Socials skipped by rule: Courtier, Petty Noble, Merchant, and Yufo. The catalogue
+has one extra entry, Enraged Mountain Troll, an Evolution that is not listed in
+the index. [Tiers 2–4](#outstanding) have not been started.
+
+The batch notes below record what was checked or decided at the time, not the
+current backlog.
 
 ## How porting works
 
@@ -77,11 +79,9 @@ The refreshed set is bigger than the 1.0 one. As of this writing `.reference/`
 holds `abilities.json`, `adversaries.json`, `ancestries.json`, `armor.json`,
 `beastforms.json`, `classes.json`, `communities.json`, `consumables.json`,
 `domains.json`, `environments.json`, `items.json`, `subclasses.json`,
-`transformations.json` and `weapons.json`. Three of those have no counterpart in
-anything ported so far and are worth knowing about: **`domains.json`** now carries
-Dread, **`transformations.json`** is a 2.0 section with nothing behind it here, and
-**`environments.json`** is a whole side of the book this simulator does not model
-at all.
+`transformations.json` and `weapons.json`. `domains.json` includes Dread; its
+cards are tracked in [the domain card ledger](../domain_cards/PORTED.md).
+`transformations.json` and `environments.json` are separate sections of the SRD.
 
 The PDF is a complete substitute where the JSON is missing something: SRD 2.0
 prints every domain card in full in its *Domain Card Reference* appendix
@@ -119,9 +119,10 @@ fully simulated one until its features are ticked off below.
 
 ### Tier 1
 
-Feature states are the four in `CLAUDE.md`: **implemented**, **no combat
-effect** (nothing here for it to touch), **irrelevant** (represented, but too
-small to change an outcome), **not implemented** (work still to do).
+Some rows use older labels: *implemented* means *modelled*, and *irrelevant*
+means *insignificant combat effect*. See [the registry](../content/registry.py)
+for the current assessment states and [the coverage report](../simulation/coverage.py)
+for how they are displayed.
 
 | Adversary | Type | Batch | Features |
 |---|---|---|---|
@@ -209,27 +210,19 @@ small to change an outcome), **not implemented** (work still to do).
 | Shambling Zombie | Standard | 10 | Too Many to Handle, Horrifying *implemented* |
 | Zombie Pack | Horde (2/HP) | 10 | Horde (1d4+2), Overwhelm *implemented* |
 
-**Tier 1 was complete against SRD 1.0.** Forty-nine of that book's 129 adversaries
-are in — every tier 1 stat block it printed except the two Socials, which are
-skipped by rule — and the table above has no *not implemented* rows.
+### Tier 1 porting history
 
-**Against SRD 2.0 it is not.** The forty-nine ported against 1.0 are still tier 1
-and still run; 2.0 prints thirty-five more beside them. **Batch 11** took the first
-four (Ahuizotl, Atotoll, Bugboar, Common Ruffian), **batch 12** the four Darkweaves,
-**batch 13** the five Redcaps, **batch 14** the Elk, Falcon, Grimmling Warband,
-Harpy and Kelpie, **batch 15** the Masque Muerte, Mechanorb, Mountain Troll,
-Octopus and Panther, **batch 16** the Phantom, Poltergeist, Rabble Mawb,
-Rugaru and Sawtoothed Gillbeast, and **batch 17** the last five, so **tier 1 is
-complete again**: eighty-two of the eighty-six are in and four (Courtier, Petty
-Noble, Merchant, Yufo) are Socials skipped by rule.
+The SRD 1.0 port covered all 49 Tier 1 combat stat blocks and skipped the two
+Socials. SRD 2.0 added 35 Tier 1 index entries. Batches 11–17 worked through
+those additions.
 
-**Yufo is the fourth Social**, confirmed on printed p. 112. This file had been
-carrying three; the index does not give types, so it only came to light when its
-page was read for the final batch.
+The index does not give types. Merchant was confirmed as the third Social on
+printed p. 104, and the final batch confirmed Yufo as the fourth on p. 112.
+Check the printed stat block before deciding whether to skip an adversary.
 
-The Enraged Mountain Troll is a **sixteenth** catalogue entry that is not one of
-the eighty-six: the SRD prints it as an Evolution under the Mountain Troll rather
-than as a roster entry, and the tier index does not list it.
+Check unusual names against their stat blocks, too. Ahuizotl and Atotoll were
+confirmed on p. 97, and Bugboar on p. 98; the index's typeface makes the latter
+easy to misread as “Bugbear.”
 
 Four of the forty-nine were spot-checked against SRD 2.0 while this file was being
 updated — Acid Burrower, Bear, Cave Ogre and Construct (2.0 pp. 97-98) — and every
@@ -240,6 +233,13 @@ re-verified is the user's call, and the feature *text* is a separate question fr
 the numbers — the Cave Ogre's `Ramp Up` reads "You must **spend a Fear** to
 spotlight the Ogre" in 2.0, and nobody has checked that against how we implemented
 it.
+
+> **The `X/HP` in a Horde's type is flavour**, ruled by the user: it is
+> information for the table and has no bearing on the simulation. The number that
+> *does* matter is the one in the `Horde (X)` **feature**, which is a separate
+> thing and is checked against the page like every other stat. The case that
+> prompted it was `.reference/adversaries.json` writing the Swarm of Rats as
+> `"Horde (/HP)"` where the page printed `Horde (10/HP)`.
 
 ### Batch 9 — Weaponmaster, Young Dryad, and the first three Zombies
 
@@ -709,52 +709,8 @@ Rulings worth carrying forward:
 
 ## Outstanding
 
-All counts below are read off SRD 2.0's **"Adversaries by Tier" index, printed
-pp. 95-96**, which lists every stat block in the book by name under its tier. It
-is the one place the whole roster is enumerated, so it is what this section is
-kept against.
-
-### Tier 1 — done
-
-2.0's tier 1 runs to **86 stat blocks**: **82 are ported** and four are Socials
-skipped by rule (Courtier, Petty Noble, Merchant, Yufo). Nothing is outstanding,
-and no ported feature is left partly implemented.
-
-The Enraged Mountain Troll is an eighty-third catalogue entry that is not one of
-the 86 — the SRD prints it as an Evolution under the Mountain Troll rather than as
-a roster entry, and the tier index does not list it.
-
-**Merchant is a Social and is skipped**, confirmed on printed p. 104 — the third
-after Courtier and Petty Noble, and the question this list had been carrying.
-
-**One correction this section was carrying.** It had the Sawtoothed Gillbeast at
-3 Stress; the printed page says **2**, and the catalogue entry uses the page. Read
-a stat off its own stat block rather than off a note made while hunting for
-something else.
-
-**Types are not in the index**, so which of these are Socials — and therefore
-skipped — is not yet known. `Merchant` is the obvious candidate to check first,
-sitting where `Courtier` and `Petty Noble` already do. Read each one's type off
-its stat block when its batch comes up, exactly as the ported table's types were.
-
-Names are transcribed from the index. Three were confirmed against their own stat
-blocks while this was written — **Ahuizotl** and **Atotoll** (p. 97) and
-**Bugboar** (p. 98, which the index sets in a face that reads easily as
-"Bugbear"). The rest are as the index prints them; `Rabble Mawb`, `Masque Muerte`
-and `Yufo` are unusual enough to be worth a second look against their stat blocks
-before they are written into `srd.json`.
-
-> **The `X/HP` in a Horde's type is flavour**, ruled by the user: it is
-> information for the table and has no bearing on the simulation. The number that
-> *does* matter is the one in the `Horde (X)` **feature**, which is a separate
-> thing and is checked against the page like every other stat. The case that
-> prompted it was `.reference/adversaries.json` writing the Swarm of Rats as
-> `"Horde (/HP)"` where the page printed `Horde (10/HP)` — worth re-reading in the
-> refreshed JSON, but the ruling stands however that particular entry now reads.
-
-### Tiers 2-4
-
-Not started. Counted from the same index:
+Counts for tiers 2–4 come from the SRD 2.0 **Adversaries by Tier** index
+(printed pp. 95–96):
 
 | Tier | Levels | Stat blocks | Index runs |
 |---|---|---|---|
