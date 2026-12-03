@@ -1,0 +1,4 @@
+# Let OpenCode discover reference files while keeping them ignored by Git.
+!/.reference/
+!/.reference/**
+!/characters/

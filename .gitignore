@@ -147,6 +147,9 @@ activemq-data/
 # SageMath parsed files
 *.sage.py
 
+# JavaScript dependencies
+node_modules/
+
 # Environments
 # Dotenv and direnv files, including named, override, and backup variants.
 *.env
