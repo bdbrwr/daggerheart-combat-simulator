@@ -64,6 +64,7 @@ from content.registry import (
     ally_damage_reduction,
     hope_die_for,
     move_rescind,
+    movement_effect,
     no_combat_effect,
     on_roll,
     reroll,
@@ -1680,7 +1681,7 @@ no_combat_effect(
     "between encounters is scouting rather than any resource a later fight starts "
     "with.",
 )
-no_combat_effect(
+movement_effect(
     "Rift Walker",
     "A Spellcast Roll (15) plants an arcane marking where the caster stands; the "
     "next successful cast opens a rift back to it, and the rift stays open until "
@@ -1690,7 +1691,7 @@ no_combat_effect(
     "Flight and Teleport already have. At a table it is an escape route prepared "
     "in advance, which is most of what an Arcana caster spends level 6 on.",
 )
-no_combat_effect(
+movement_effect(
     "Blink Out",
     "A Spellcast Roll (12), then a Hope teleports the caster to a point within "
     "Close range - and an additional Hope per willing creature brought along. Its "
@@ -1700,7 +1701,7 @@ no_combat_effect(
     "and up to several Hope to buy nothing here. At a table it is an escape, and "
     "taking the whole party with you is most of the point.",
 )
-no_combat_effect(
+movement_effect(
     "Flight",
     "A Spellcast Roll (15) places tokens equal to the caster's Agility, one "
     "spent per action roll while airborne, and the caster comes down when the "
@@ -1710,7 +1711,7 @@ no_combat_effect(
     "make a party *worse*, since the cast spends a whole action roll to buy "
     "nothing, which is a second reason not to run it.",
 )
-no_combat_effect(
+movement_effect(
     "Wall Walk",
     "A Hope lets a creature climb walls and ceilings as easily as level ground. "
     "Movement, and no positions are tracked - the standing answer for content "

@@ -1242,7 +1242,7 @@ def test_the_later_cards_are_modelled():
 
 def test_the_level_nine_pair_are_assessed():
     assert assess(FANE_OF_THE_WILDS).status is Status.MODELLED
-    assert assess("Plant Dominion").status is Status.NO_COMBAT_EFFECT
+    assert assess("Plant Dominion").status is Status.MOVEMENT
     assert assess("Plant Dominion").reason
 
 

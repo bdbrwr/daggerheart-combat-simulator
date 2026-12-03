@@ -36,7 +36,6 @@ from content.aoe import Range, chance_within
 from content.registry import (
     Fight,
     Holder,
-    insignificant_combat_effect,
     no_combat_effect,
     reroll,
 )
@@ -55,7 +54,7 @@ LUCKBENDER_COST = 3
 LUCKBENDER_HOPE_FLOOR = 6
 
 FAERIE_GAPS = [
-    "Wings, ruled as an insignificant combat effect and declared as such under "
+    "Wings, ruled as having no effect and declared as such under "
     "its own name - a player can't know what a roll needs to beat, so there is "
     "no honest policy for when to mark the Stress",
     "Luckbender: 'once per session' is gated as once per long rest, the longest "
@@ -126,7 +125,7 @@ def luckbender(faerie: Holder, roller: Holder, roll, remake, fight: Fight):
     return replacement
 
 
-insignificant_combat_effect(
+no_combat_effect(
     "Wings",
     "Mark a Stress after an adversary attacks you to gain +2 Evasion against "
     "that attack. Used with perfect knowledge it would turn roughly one "

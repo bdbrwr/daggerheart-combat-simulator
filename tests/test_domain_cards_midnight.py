@@ -1078,7 +1078,7 @@ def test_the_two_social_cards_are_declared_rather_than_absent(card):
 
 def test_the_level_eight_pair_are_assessed():
     assert assess(SPELLCHARGE).status is Status.MODELLED
-    assert assess("Shadowhunter").status is Status.NO_COMBAT_EFFECT
+    assert assess("Shadowhunter").status is Status.INSIGNIFICANT_COMBAT_EFFECT
 
 
 def test_the_level_nine_pair_are_modelled():

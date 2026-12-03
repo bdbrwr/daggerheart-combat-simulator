@@ -187,7 +187,7 @@ for how they are displayed.
 | Pirate Captain | Leader | 6 | Swashbuckler, Reinforcements, No Quarter, Momentum *implemented* |
 | Pirate Raiders | Horde (3/HP) | 6 | Horde (1d4+1), Swashbuckler *implemented* — needed no new code of its own |
 | Pirate Tough | Bruiser | 6 | Swashbuckler, Clear the Decks *implemented* |
-| Redcap Biters | Horde (3/HP) | 13 | Horde (1d4+2) *implemented* · Ankle Weights *irrelevant* |
+| Redcap Biters | Horde (3/HP) | 13 | Horde (1d4+2) *implemented* · Ankle Weights *No effect*: movement isn't tracked |
 | Redcap Breaker | Bruiser | 13 | Backbreaker, Kneecapper *implemented* |
 | Redcap Butcher | Standard | 13 | Chop Happy, Knife Thrower *implemented* |
 | Redcap Candlemaker | Leader | 13 | Hand of Glory, Torchbearer, Dance in the Flames *implemented* — Torchbearer is the first feature to buff another adversary's damage |
@@ -388,7 +388,7 @@ what the other four are worth having near.
 
 | Adversary | Type | What it needed |
 |---|---|---|
-| **Redcap Biters** | Horde (3/HP) | Nothing — Horde (1d4+2) was already generic, and Ankle Weights is ruled *insignificant* |
+| **Redcap Biters** | Horde (3/HP) | Nothing — Horde (1d4+2) was already generic. Ankle Weights is *No effect*: without movement nobody disengages to trigger the Stress cost. |
 | **Redcap Breaker** | Bruiser | Backbreaker, Kneecapper |
 | **Redcap Butcher** | Standard | Chop Happy, Knife Thrower |
 | **Redcap Candlemaker** | Leader | Hand of Glory, Torchbearer, Dance in the Flames |

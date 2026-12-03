@@ -330,5 +330,5 @@ def test_a_gm_with_no_fear_watches_it_burn():
 
 
 def test_the_two_utility_spells_are_declared_rather_than_absent():
-    assert assess("Wall Walk").status.value == "no combat effect"
+    assert assess("Wall Walk").status.value == "movement"
     assert assess("Floating Eye").status.value == "no combat effect"

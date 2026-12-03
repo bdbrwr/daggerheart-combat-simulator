@@ -164,6 +164,7 @@ def _for_combatant(name, assessments, excluded, detail, width) -> list[str]:
     """One combatant's tally, then the detail worth naming."""
     modelled = _with_status(assessments, Status.MODELLED)
     dismissed = _with_status(assessments, Status.NO_COMBAT_EFFECT)
+    movement = _with_status(assessments, Status.MOVEMENT)
     minor = _with_status(assessments, Status.INSIGNIFICANT_COMBAT_EFFECT)
     between = _with_status(assessments, Status.OUT_OF_COMBAT)
     missing = _with_status(assessments, Status.UNIMPLEMENTED)
@@ -172,10 +173,10 @@ def _for_combatant(name, assessments, excluded, detail, width) -> list[str]:
     # only appears at FULL. The rest are the point of the summary.
     counted = f"{len(modelled)} modelled  " if detail is CoverageDetail.FULL else ""
 
-    # Appended rather than always present, because a fixed sixth column would
-    # push the line past WIDTH for the sake of a zero on almost every combatant.
-    # It goes last so the columns before it still line up across the block.
+    # Optional counts go last so the preceding columns still line up.
     also = f"  {len(between)} out of combat" if between else ""
+    if movement:
+        also += f"  {len(movement)} movement"
     lines = [
         f"    {name:<{width}}{counted}"
         f"{len(dismissed)} no effect  {len(minor)} insignificant  "
@@ -193,6 +194,8 @@ def _for_combatant(name, assessments, excluded, detail, width) -> list[str]:
     # stays a plain list of names.
     for assessment in dismissed:
         lines.append(_detail("no effect", _described(assessment)))
+    for assessment in movement:
+        lines.append(_detail("movement", _described(assessment)))
     for assessment in minor:
         lines.append(_detail("insignificant", _described(assessment)))
 

@@ -81,6 +81,7 @@ from content.registry import (
     hope_die,
     hope_die_for,
     insignificant_combat_effect,
+    movement_effect,
     no_combat_effect,
     on_hit,
     on_roll,
@@ -1418,7 +1419,7 @@ def swift_step(holder: Holder, attacker, roll, fight: Fight = None) -> None:
 
 # --- Assessed and dismissed --------------------------------------------------
 
-no_combat_effect(
+movement_effect(
     "Wrangle",
     "An Agility Roll against all targets within Close range, then a Hope moves "
     "every target it beat - and any willing allies in the band - to another point "

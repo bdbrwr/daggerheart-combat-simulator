@@ -42,6 +42,16 @@
       "resource": "uv run --offline --no-sync --no-python-downloads pytest *",
       "effect": "allow"
     },
+    {
+      "action": "shell",
+      "resource": "gh issue list *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh repo view *",
+      "effect": "allow"
+    },
     // Hard-block common destructive commands and dotenv reads.
     {
       "action": "shell",

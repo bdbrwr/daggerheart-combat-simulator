@@ -912,7 +912,7 @@ def test_the_two_measured_dismissals_say_how_much_they_are_worth(card):
 
 def test_breaking_blow_is_modelled_and_wrangle_is_dismissed():
     assert assess(BREAKING_BLOW).status is Status.MODELLED
-    assert assess("Wrangle").status is Status.NO_COMBAT_EFFECT
+    assert assess("Wrangle").status is Status.MOVEMENT
 
 
 def test_the_level_nine_pair_are_modelled():

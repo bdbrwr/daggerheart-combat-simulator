@@ -102,6 +102,7 @@ class Status(Enum):
 
     MODELLED = "modelled"
     NO_COMBAT_EFFECT = "no combat effect"
+    MOVEMENT = "movement"
     INSIGNIFICANT_COMBAT_EFFECT = "insignificant combat effect"
     OUT_OF_COMBAT = "out of combat"
     UNIMPLEMENTED = "unimplemented"
@@ -2928,16 +2929,18 @@ def no_combat_effect(name: str, reason: str) -> None:
     has looked at it yet; this means someone did, and here's why it was left
     out. Both end up in the coverage report, labelled differently.
 
-    Use this when the content's effect has **nothing to touch here** - the whole
-    of it lands outside what the simulator represents. A knockback is the
-    standard case: it moves a combatant, no position is tracked, and so it can
-    change nothing. Say both halves in the reason, because such a feature is
-    usually not inert at a table - this is a statement about the simulation.
+    If the effect is omitted because it depends on position, movement, or
+    terrain, use `movement_effect` instead.
 
     If the effect *is* represented and is merely small, that's
     `insignificant_combat_effect` - a different claim, recorded separately.
     """
     _assess(name, Status.NO_COMBAT_EFFECT, _calling_module(), reason=reason)
+
+
+def movement_effect(name: str, reason: str) -> None:
+    """Assess content omitted because it depends on untracked positions."""
+    _assess(name, Status.MOVEMENT, _calling_module(), reason=reason)
 
 
 def insignificant_combat_effect(name: str, reason: str) -> None:

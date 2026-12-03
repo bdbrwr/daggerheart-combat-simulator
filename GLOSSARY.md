@@ -82,27 +82,31 @@ a choice the rule leaves to a player or GM.
 
 **Coverage**:
 The account of what named content the simulator represents or leaves out for
-the party and the opposition.
+the party and the opposition. Different effects of the same ability can have
+different **Coverage** statuses.
 
 **Modelled**:
-A **Coverage** status for content whose effects are represented in a **Fight**,
-possibly with a **Declared gap**.
-
-**Declared gap**:
-A known omission within otherwise **Modelled** content.
+A **Coverage** status for content whose effects are represented in a **Fight**.
 
 **No effect**:
-A **Coverage** status for content assessed and omitted because it cannot change
-a **Fight**.
+A **Coverage** status for an effect assessed as changing neither what happens
+in a **Fight** nor the starting state of the next **Fight** in a sequence.
+Use **Movement** for omitted positioning effects themselves.
+_Avoid_: Declared Gap
+
+**Movement**:
+A **Coverage** status for an effect omitted because the simulator does not
+track the positions, movement, or terrain the effect depends on.
 
 **Insignificant**:
 A **Coverage** status for content assessed and omitted because its effect on a
 **Fight** was judged too small to model.
+_Avoid_: Declared Gap
 
 **Out of combat**:
-A **Coverage** status for content assessed as taking effect outside a **Fight**,
-even if it could influence a later one.
+A **Coverage** status for an effect that takes place between **Fights** and can
+change the starting state of the next **Fight** in the sequence.
 
-**Unimplemented**:
-A **Coverage** status for named content with no declared assessment. It does
-not imply the content is harmless or outside combat.
+**Character Sheet**:
+A **Coverage** status for an effect represented directly on the character sheet
+rather than applied again during a **Fight**.

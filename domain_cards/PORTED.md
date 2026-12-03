@@ -2,15 +2,20 @@
 
 ## Current status
 
-**All 210 SRD 2.0 domain cards are accounted for.** That includes the 189 cards
-across the original nine domains and all 21 [Dread](#dread) cards, which are
-modelled. Complete coverage of the list does not mean every card runs: some were
-assessed as out of combat, as having no combat effect, or as having an
-insignificant combat effect. Modelled cards can have declared gaps.
+**The ledger lists all 210 SRD 2.0 domain cards:** 189 across the original nine
+domains and 21 [Dread](#dread) cards. That is roster coverage, not a claim that
+every effect runs or has a settled assessment.
 
 The [coverage report](../simulation/coverage.py) only shows cards named on the
-party's character sheets. This ledger tracks the full roster; the batch notes
-record what was checked or decided at the time, not the current backlog.
+party's character sheets and still uses the registry's older labels. This ledger
+uses the [glossary's coverage statuses](../GLOSSARY.md#simulation-scope).
+A card can have effects in different statuses. The level tables count each card
+once under its main entry; the [effect notes](#cards-with-more-than-one-status)
+call out clear splits. The runtime can report Movement for separately registered
+names; displaying distinct effects on the same name is tracked in
+[#25](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/25).
+The batch notes preserve the rulings made at the time; the tables above them
+use the current assessments.
 
 The original nine domains were ported by level so each completed level covered
 every loadout at that level. Dread was added in SRD 2.0 and ported as a single
@@ -53,9 +58,10 @@ The same process the adversary port settled on, and for the same reasons:
   before the code is written, never invented and quietly recorded as settled.
   Until a ruling, the placeholder is "fires whenever its cost can be paid", and
   it is labelled `USAGE POLICY - awaiting a ruling` in the docstring.
-- **Dismissals are the user's call too.** A card with no combat effect and a card
-  nobody has written are different states (see `content/registry.py`), and only
-  the user decides which one a card is in.
+- **Assess each effect and ask before dismissing it.** *No effect* is a decision
+  about what can change a fight, not a label for work that has not been done.
+  Record the reason when an effect is judged *No effect* or *Insignificant*.
+  A missing assessment is not a coverage status.
 - **Check for tests that used the batch's cards as examples of *unimplemented*.**
   Porting a card turns any such test red, and it has happened twice - Rune Ward
   was standing in for "nobody has written this" in both `tests/test_coverage.py`
@@ -68,26 +74,25 @@ measuring. Expect a longer ruling table per batch than the adversary batches had
 
 ## Levels 1-2
 
-✅ modelled · 🚫 no combat effect · ➖ insignificant · ⏸ out of combat ·
-⬜ not implemented
+✅ Modelled · 🚫 No effect · ↔ Movement · ➖ Insignificant · ⏸ Out of combat · 📋 Character Sheet
 
 | Domain | Level 1 | Level 2 |
 |---|---|---|
-| **Arcana** | ✅ Rune Ward · ✅ Unleash Chaos · 🚫 Wall Walk | ✅ Cinder Grasp · 🚫 Floating Eye |
+| **Arcana** | ✅ Rune Ward · ✅ Unleash Chaos · ↔ Wall Walk | ✅ Cinder Grasp · 🚫 Floating Eye |
 | **Blade** | ✅ Get Back Up · ✅ Not Good Enough · ✅ Whirlwind | ⏸ A Soldier's Bond · ✅ Reckless |
-| **Bone** | ➖ Deft Maneuvers · ➖ I See It Coming · 🚫 Untouchable | ✅ Ferocity · ✅ Strategic Approach |
+| **Bone** | ➖ Deft Maneuvers · ➖ I See It Coming · 📋 Untouchable | ✅ Ferocity · ✅ Strategic Approach |
 | **Codex** | ✅ Book of Ava · ✅ Book of Illiat · ✅ Book of Tyfar | ✅ Book of Sitil · 🚫 Book of Vagras |
 | **Grace** | 🚫 Deft Deceiver · ✅ Enrapture · ⏸ Inspirational Words | 🚫 Tell No Lies · ✅ Troublemaker |
 | **Midnight** | 🚫 Pick and Pull · ✅ Rain of Blades · 🚫 Uncanny Disguise | ✅ Midnight Spirit · ✅ Shadowbind |
 | **Sage** | 🚫 Gifted Tracker · 🚫 Nature's Tongue · ✅ Vicious Entangle | ✅ Conjure Swarm · ✅ Natural Familiar |
 | **Splendor** | ✅ Bolt Beacon · ⏸ Mending Touch · ✅ Reassurance | 🚫 Final Words · ✅ Healing Hands |
-| **Valor** | 🚫 Bare Bones · ✅ Forceful Push · ✅ I Am Your Shield | ✅ Body Basher · ✅ Bold Presence |
+| **Valor** | 📋 Bare Bones · ✅ Forceful Push · ✅ I Am Your Shield | ✅ Body Basher · ✅ Bold Presence |
 
-**31 modelled, 13 no effect, 2 insignificant, 3 out of combat, 0 outstanding.**
+**28 Modelled, 9 No effect, 1 Movement, 2 Insignificant, 3 Out of combat,
+2 Character Sheet.**
 
 **Levels 1 and 2 are complete across all nine domains.** Every card a level 2
-party of any class combination could hold is either running or assessed, and
-nothing in the slice is in the *unimplemented* state.
+party of any class combination could hold has an entry.
 
 The card counts hide how much is in a Codex card: the five books hold fifteen
 spells between them, of which six change a fight. A book counts once in the
@@ -97,7 +102,7 @@ table above and its spells are declared individually.
 
 | Domain | Level 3 |
 |---|---|
-| **Arcana** | ✅ Counterspell · 🚫 Flight |
+| **Arcana** | ✅ Counterspell · ↔ Flight |
 | **Blade** | ✅ Scramble · ✅ Versatile Fighter |
 | **Bone** | ✅ Brace · ✅ Tactician |
 | **Codex** | ✅ Book of Korvax · ✅ Book of Norai |
@@ -107,11 +112,10 @@ table above and its spells are declared individually.
 | **Splendor** | ✅ Second Wind · ✅ Voice of Reason |
 | **Valor** | ✅ Critical Inspiration · ✅ Lean on Me |
 
-**17 modelled, 1 no effect, 0 outstanding.**
+**17 Modelled, 1 Movement.**
 
 **Levels 1 to 3 are complete across all nine domains.** Every card a level 3
-party of any class combination could hold is either running or assessed, and
-nothing in the slice is in the *unimplemented* state. Batches 7 (Arcana, Blade,
+party of any class combination could hold has an entry. Batches 7 (Arcana, Blade,
 Bone), 8 (Valor, Splendor, Sage) and 9 (Codex, Grace, Midnight) between them
 cover eighteen cards - twenty-one things, since the two level 3 Codex entries are
 Grimoires holding five spells between them.
@@ -120,8 +124,8 @@ Grimoires holding five spells between them.
 
 | Domain | Level 4 |
 |---|---|
-| **Arcana** | 🚫 Blink Out · ✅ Preservation Blast |
-| **Blade** | ✅ Deadly Focus · 🚫 Fortified Armor |
+| **Arcana** | ↔ Blink Out · ✅ Preservation Blast |
+| **Blade** | ✅ Deadly Focus · 📋 Fortified Armor |
 | **Bone** | ✅ Boost · ✅ Redirect |
 | **Codex** | ✅ Book of Grynn · ✅ Book of Exota |
 | **Grace** | ⏸ Soothing Speech · 🚫 Through Your Eyes |
@@ -130,11 +134,10 @@ Grimoires holding five spells between them.
 | **Splendor** | 🚫 Divination · ✅ Life Ward |
 | **Valor** | ✅ Goad Them On · ✅ Support Tank |
 
-**12 modelled, 5 no effect, 1 out of combat, 0 outstanding.**
+**12 Modelled, 3 No effect, 1 Movement, 1 Out of combat, 1 Character Sheet.**
 
 **Levels 1 to 4 are complete across all nine domains** - 81 cards. Every card a
-level 4 party of any class combination could hold is either running or assessed,
-and nothing in the slice is in the *unimplemented* state. Batches 10 (Arcana,
+level 4 party of any class combination could hold has an entry. Batches 10 (Arcana,
 Blade, Bone, Codex), 11 (Grace, Midnight), 12 (Sage) and 13 (Splendor, Valor)
 cover the eighteen, and the batch size shrank as it went because the rulings per
 card grew.
@@ -149,34 +152,31 @@ scouting. Filing the first as *no combat effect* would have lost the difference.
 | Domain | Level 5 |
 |---|---|
 | **Arcana** | ✅ Chain Lightning · ✅ Premonition |
-| **Blade** | ✅ Champion's Edge · 🚫 Vitality |
+| **Blade** | ✅ Champion's Edge · 📋 Vitality |
 | **Bone** | 🚫 Know Thy Enemy · ✅ Signature Move |
-| **Codex** | 🚫 Manifest Wall · 🚫 Teleport |
+| **Codex** | ↔ Manifest Wall · ↔ Teleport |
 | **Grace** | ✅ Words of Discord · 🚫 Thought Delver |
-| **Midnight** | ✅ Hush · 🚫 Phantom Retreat |
+| **Midnight** | ✅ Hush · ↔ Phantom Retreat |
 | **Sage** | ✅ Thorn Skin · ✅ Wild Fortress |
 | **Splendor** | ✅ Smite · 🚫 Shape Material |
 | **Valor** | ✅ Rousing Strike · ⏸ Armorer |
 
-**11 modelled, 7 no effect, 1 out of combat, 0 outstanding.**
+**10 Modelled, 3 No effect, 3 Movement, 1 Out of combat, 1 Character Sheet.**
 
 **Levels 1 to 5 are complete across all nine domains** - 99 cards. Every card a
-level 5 party of any class combination could hold is either running or assessed,
-and nothing in the slice is in the *unimplemented* state. Batches 14 (Arcana,
+level 5 party of any class combination could hold has an entry. Batches 14 (Arcana,
 Blade), 15 (Bone, Codex), 16 (Grace, Midnight) and 17 (Sage, Splendor, Valor)
 cover the eighteen.
 
-**Level 5 dismisses more than any level below it.** Seven of the eighteen reach no
-fight, where levels 1 to 4 together dismissed nineteen out of eighty-one. Nearly
-all of them are repositioning or information, which is the same pair of reasons
-that has always driven dismissals - what is new is only how many of them one level
-holds.
+The level separates repositioning (**Movement**) from information and utility
+that do not change the simulation (**No effect**). Vitality reaches the fight
+through the sheet.
 
 ## Level 6
 
 | Domain | Level 6 |
 |---|---|
-| **Arcana** | 🚫 Rift Walker · ✅ Telekinesis |
+| **Arcana** | ↔ Rift Walker · ✅ Telekinesis |
 | **Blade** | ✅ Battle-Hardened · ✅ Rage Up |
 | **Bone** | ✅ Rapid Riposte · ⏸ Recovery |
 | **Codex** | ✅ Sigil of Retribution · ✅ Banish |
@@ -186,7 +186,7 @@ holds.
 | **Splendor** | ✅ Restoration · ✅ Zone of Protection |
 | **Valor** | ✅ Inevitable · ✅ Rise Up |
 
-**12 modelled, 3 no effect, 3 out of combat, 0 outstanding.**
+**12 Modelled, 2 No effect, 1 Movement, 3 Out of combat.**
 
 **Levels 1 to 6 are complete across all nine domains** - 117 cards. Batches 18
 (Arcana, Blade, Bone), 19 (Codex, Grace, Midnight) and 20 (Sage, Splendor, Valor)
@@ -209,14 +209,14 @@ cards in that state, which is more than any other level.
 | **Arcana** | ✅ Arcana-Touched · ✅ Cloaking Blast |
 | **Blade** | ✅ Blade-Touched · ✅ Glancing Blow |
 | **Bone** | ✅ Bone-Touched · ✅ Cruel Precision |
-| **Codex** | ✅ Codex-Touched · 🚫 Book of Homet |
+| **Codex** | ✅ Codex-Touched · ↔ Book of Homet |
 | **Grace** | ✅ Grace-Touched · 🚫 Endless Charisma |
 | **Midnight** | ✅ Midnight-Touched · ✅ Vanishing Dodge |
 | **Sage** | ✅ Sage-Touched · ✅ Wild Surge |
 | **Splendor** | ✅ Splendor-Touched · ✅ Healing Strike |
 | **Valor** | ✅ Valor-Touched · ✅ Shrug It Off |
 
-**16 modelled, 2 no effect, 0 outstanding.**
+**16 Modelled, 1 No effect, 1 Movement.**
 
 **Levels 1 to 7 are complete across all nine domains** - 135 cards. Batches 21
 (Arcana, Blade, Bone), 22 (Codex, Grace, Midnight) and 23 (Sage, Splendor, Valor)
@@ -246,10 +246,9 @@ the same question. The user ruled that carrying the card is taken as proof of th
 loadout rather than counting it (SIMULATION-RULES.md §1), which means the
 remaining three domains inherit an answer rather than each needing one.
 
-**Six of the six Touched cards so far are partial**, and always for the same
-reason: each prints a list of bonuses, and at least one entry in every list is a
-number a character sheet already carries. Blade's Severe threshold, Bone's
-Agility, Codex's vault swap - the pattern is the level's, not any one card's.
+Some Touched cards combine a Modelled effect with a Character Sheet bonus, such
+as Blade's Severe threshold and Bone's Agility. Codex's vault swap is not a
+sheet-resolved bonus; the batch notes record it separately.
 
 ## Level 8
 
@@ -257,15 +256,15 @@ Agility, Codex's vault swap - the pattern is the level's, not any one card's.
 |---|---|
 | **Arcana** | ✅ Arcane Reflection · ✅ Confusing Aura |
 | **Blade** | ✅ Battle Cry · ✅ Frenzy |
-| **Bone** | ✅ Breaking Blow · 🚫 Wrangle |
-| **Codex** | 🚫 Book of Vyola · ⏸ Safe Haven |
+| **Bone** | ✅ Breaking Blow · ↔ Wrangle |
+| **Codex** | ➖ Book of Vyola · ⏸ Safe Haven |
 | **Grace** | 🚫 Astral Projection · ✅ Mass Enrapture |
-| **Midnight** | 🚫 Shadowhunter · ✅ Spellcharge |
+| **Midnight** | ➖ Shadowhunter · ✅ Spellcharge |
 | **Sage** | ✅ Forest Sprites · ✅ Rejuvenation Barrier |
 | **Splendor** | ✅ Shield Aura · ✅ Stunning Sunlight |
 | **Valor** | ✅ Full Surge · ✅ Ground Pound |
 
-**13 modelled, 4 no effect, 1 out of combat, 0 outstanding.**
+**13 Modelled, 1 No effect, 1 Movement, 2 Insignificant, 1 Out of combat.**
 
 **Levels 1 to 8 are complete across all nine domains** - 153 cards. Batches 24
 (Arcana, Blade, Bone), 25 (Codex, Grace, Midnight) and 26 (Sage, Splendor, Valor)
@@ -332,14 +331,31 @@ exist in the simulator**, so *Paired* and dual wielding contribute nothing to
 anybody's damage. The gap is now written out in `SIMULATION-RULES.md` §3, and
 Rapid Riposte is built so the bonus reaches it for free when it lands.
 
-### What the modelled ones cover
+### Cards with more than one status
 
-Every ✅ above is registered with a hook and runs. Several are partial and
-declare their gaps where they're registered (`unmodelled=[...]`), which reaches
-the coverage report - Whirlwind's range band, I Am Your Shield's armor slots,
-Healing Hands' Stress option. The two Grimoires carry three spells each;
-Telepathy inside the Book of Illiat is separately dismissed as having no combat
-effect.
+A ✅ means at least one effect runs. The registry still stores clause notes in
+`unmodelled`; that field mixes assumptions, assessed omissions, and real missing
+mechanics. For example, Whirlwind's range uses the Modelled area proxy, Healing
+Hands' HP-only choice is a simulation policy, and I Am Your Shield's choice to
+mark any number of Armor Slots is not implemented. Those are different things.
+
+| Card | Effect-level assessment |
+|---|---|
+| **Armorer** | **Character Sheet**: +1 Armor Score. **Out of combat**: restore allies' Armor Slots during downtime. |
+| **Rise Up** | **Character Sheet**: Severe threshold bonus. **Modelled**: the card's recovery effect. |
+| **Blade-Touched**, **Bone-Touched**, **Splendor-Touched**, **Valor-Touched** | **Character Sheet** for the fixed Severe threshold, Agility, Severe threshold, and Armor Score bonuses respectively. Their triggered effects have Modelled components. |
+| **Bold Presence** | **Modelled**: refuse a condition. **Insignificant**: spend Hope to add Strength to a Presence Roll, as ruled in batch 1. |
+| **Death Grip**, **Shadowbind**, **Vicious Entangle**, **Voice of Dread** | **Modelled**: applying Restrained can make the GM spend Fear to clear it. **No effect**: Restrained's own movement restriction, under the existing ruling. |
+| **Book of Illiat** | **Modelled**: Slumber and Arcane Barrage. **No effect**: Telepathy, which changes no tracked outcome. Assess Grimoire spells individually rather than inheriting the book's marker. |
+| **Book of Tyfar**, **Book of Sitil**, **Book of Vagras**, **Book of Korvax** | **Movement**: Mysterious Mist, Illusion, Arcane Door, and Levitation respectively. Other spells keep their own assessments. |
+| **Deft Maneuvers** | **Movement**: sprint. **Insignificant**: +1 on a single attack roll per rest. |
+| **Forceful Push**, **Death Grip**, **Ground Pound**, **Vanishing Dodge**, **Terrify**, **Jump Scare** | **Movement**: knockback, pull, or teleport. The other card effects are assessed separately; Jump Scare's magic-only trigger is tracked in [#30](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/30). |
+| **Spectral Mist**, **Specter of the Dark**, **Tempest**, **Hold the Line** | **Movement**: passing through solid objects, Hurricane's movement restriction, and Hold the Line's pull and movement-based expiry. This does not classify the immunity, damage, restraint, or other expiry clauses as Movement. |
+| **Rune Circle**, **Wall of Flame**, **Wall of Hunger** | **Modelled**: the initial sweep. Later entrants are intentionally excluded under the one-sweep ruling, not an outstanding implementation. |
+| **Codex-Touched** | **Modelled**: Spellcast bonus. **Insignificant**: free vault swap, once per rest. The four-card rule is assumed satisfied when the card is in the loadout. |
+| **Transcendent Union** | **Modelled**: HP transfer. **Insignificant**: Stress transfer, which changes who marks Stress, not how much is marked. |
+| **Conjured Steeds** | **Out of combat**: conjuring. **Movement**: travel. **Insignificant**: the rider's −2 attack/+2 damage trade. |
+| **Natural Familiar** | **Modelled**: damage rider. **No effect**: scouting. Summoning was ruled **Out of combat**, but still runs during a fight today; see [#28](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/28). |
 
 ## Level 9
 
@@ -349,13 +365,13 @@ effect.
 | **Blade** | ✅ Gore and Glory · ✅ Reaper's Strike |
 | **Bone** | ✅ On the Brink · ✅ Splintering Strike |
 | **Codex** | ✅ Book of Ronin · ✅ Disintegration Wave |
-| **Grace** | 🚫 Copycat · 🚫 Master of the Craft |
+| **Grace** | 📋 Copycat · 📋 Master of the Craft |
 | **Midnight** | ✅ Night Terror · ✅ Twilight Toll |
-| **Sage** | ✅ Fane of the Wilds · 🚫 Plant Dominion |
+| **Sage** | ✅ Fane of the Wilds · ↔ Plant Dominion |
 | **Splendor** | ✅ Overwhelming Aura · ✅ Salvation Beam |
 | **Valor** | ✅ Hold the Line · ✅ Lead by Example |
 
-**14 modelled, 4 no effect, 0 outstanding.**
+**14 Modelled, 1 No effect, 1 Movement, 2 Character Sheet.**
 
 Batches 27 (Arcana, Blade, Bone), 28 (Codex, Grace, Midnight) and 29 (Sage,
 Splendor, Valor) closed level 9. That brought the SRD 1.0 total to 171 cards and
@@ -383,8 +399,8 @@ sheet carries resolved, and Copycat's price is a card level nothing records.
 | **Disintegration Wave** (Cx 9) | Modelled. A Spellcast Roll against a flat 18, then a Stress each to unmake adversaries in Far range whose Difficulty is 18 or lower - killed outright, with no roll against them and no damage |
 | **Night Terror** (Mid 9) | Modelled. No roll of its own: everything the Very Close band reaches saves against 16 or is *Horrified*, and the Fear stolen for them comes back as d6s of damage |
 | **Twilight Toll** (Mid 9) | Modelled. One creature marked; every action roll that succeeds against them without rolling damage banks a d12 for whenever damage does land |
-| **Copycat** (Gr 9) | No combat effect - what it copies is another player's card, and the printed price is a card *level* nothing in the project records |
-| **Master of the Craft** (Gr 9) | No combat effect - Experiences carry their modifiers already resolved on the sheet, the Vitality case |
+| **Copycat** (Gr 9) | Character Sheet — author the copied card in the character's available domain cards; no runtime copying |
+| **Master of the Craft** (Gr 9) | Character Sheet - Experiences carry their modifiers already resolved on the sheet, the Vitality case |
 
 One piece of shared machinery, plus one condition:
 
@@ -498,7 +514,7 @@ gaps on the cards.
 | **Splendor** | ✅ Invigoration · ✅ Resurrection |
 | **Valor** | ✅ Unbreakable · ✅ Unyielding Armor |
 
-**17 modelled, 1 dismissed, 0 outstanding.**
+**17 Modelled, 1 No effect.**
 
 ## Dread
 
@@ -796,7 +812,7 @@ Both domains finished. Five rulings came back; the policies are in
 | **Reckless** (Blade 2) | `attack_advantage` | Marks the Stress whenever the shared last-slot rule allows |
 | **A Soldier's Bond** (Blade 2) | — | **Out of combat.** Used between encounters, not during one |
 | **Forceful Push** (Valor 1) | `action` + `extra_damage` | Spends its Hope on every successful hit, skipping a target already Vulnerable or one the hit just killed |
-| **Bold Presence** (Valor 2) | `condition_refusal` | The condition dodge is modelled; the Hope-for-Strength clause is declared a gap, ruled an insignificant effect |
+| **Bold Presence** (Valor 2) | `condition_refusal` | The condition dodge is Modelled; the Hope-for-Strength clause was ruled Insignificant |
 
 Four pieces of shared machinery came out of it:
 
@@ -923,7 +939,7 @@ batch. **Verified against the printed page** (SRD p. 122).
 |---|---|
 | **Ferocity** (2) | Modelled. 2 Hope after a landed hit buys Evasion equal to the HP it marked, spent on the next attack that comes in |
 | **Strategic Approach** (2) | Modelled. A token per adversary, always buying the d8; empty if the party took no long rest |
-| **Untouchable** (1) | No combat effect - a sheet carries Evasion resolved, so running it would count it twice |
+| **Untouchable** (1) | Character Sheet - a sheet carries Evasion resolved, so running it would count it twice |
 | **Deft Maneuvers** (1) | Insignificant - +1 on one attack roll, once per rest |
 | **I See It Coming** (1) | Insignificant - the Wings ruling, and it is the **larger** of the two |
 
@@ -1141,7 +1157,7 @@ which is a re-read of pages every earlier batch has already used.
 | **Book of Grynn** (Cx 4) | Modelled, partial. *Arcane Deflection* negates a hit outright once per **long** rest; *Wall of Flame* burns the Far band for 4d10+3. *Time Lock* is dismissed |
 | **Book of Exota** (Cx 4) | Modelled. *Repudiate* is Counterspell without the vault; *Create Construct* puts a 1 HP combatant into the party |
 | **Blink Out** (Ar 4) | No combat effect - a teleport, and no positions are tracked |
-| **Fortified Armor** (Bl 4) | No combat effect - a sheet carries its thresholds resolved, so running it would count the +2 twice |
+| **Fortified Armor** (Bl 4) | Character Sheet - a sheet carries its thresholds resolved, so running it would count the +2 twice |
 
 **Create Construct is the largest thing in the batch, and it is not a spell so
 much as a combatant.** The user's ruling is that the construct becomes a
@@ -1317,7 +1333,7 @@ sits at the foot of p. 119 and Premonition at the head of p. 120.
 | **Chain Lightning** (Ar 5) | Modelled. 2 Stress, one Spellcast Roll over the Close band, and a flat-d20 reaction roll against that roll's own total for everyone it beat - then the same again, wave after wave, until a wave catches nobody |
 | **Premonition** (Ar 5) | Modelled, partial. Once per long rest, a move that failed is taken back and the whole spotlight is chosen again |
 | **Champion's Edge** (Bl 5) | Modelled. Up to 3 Hope cashed in on a critical, one for each of the card's three options that would actually do something |
-| **Vitality** (Bl 5) | No combat effect - two of a Stress slot, an HP slot and +2 thresholds, all of them values a sheet carries resolved. The card then vaults itself permanently, so it does not even hold a loadout slot |
+| **Vitality** (Bl 5) | Character Sheet - two of a Stress slot, an HP slot and +2 thresholds, all values a sheet carries resolved. The card then vaults itself permanently, so it does not even hold a loadout slot |
 
 One piece of shared machinery, and it is the batch:
 
@@ -1450,7 +1466,7 @@ The last of level 5, and three domains rather than two at the user's request.
 | **Smite** (Sp 5) | Modelled, partial. 3 Hope charges a weapon blow that lands **doubled**, and as magic |
 | **Rousing Strike** (V 5) | Modelled, partial. Once per rest, a critical clears a Hit Point on every conscious PC, or 1d4 Stress for anyone at full HP |
 | **Shape Material** (Sp 5) | No combat effect - craft, and there are no objects here to shape |
-| **Armorer** (V 5) | Out of combat - its +1 Armor Score is already in the sheet, and what remains is a downtime move that restores an Armor Slot on **every ally** |
+| **Armorer** (V 5) | Character Sheet for +1 Armor Score; Out of combat for the downtime move that restores an Armor Slot on **every ally** |
 
 Three pieces of shared machinery, and this is the batch that cost the most since
 batch 13:

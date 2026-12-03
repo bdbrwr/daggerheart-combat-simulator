@@ -9902,18 +9902,12 @@ no_combat_effect(
 )
 
 
-insignificant_combat_effect(
+no_combat_effect(
     qualified(ADVERSARY, "Ankle Weights"),
-    "A PC must mark a Stress to move out of the Redcap Biters' Melee range. The "
-    "size, which is what this state has to state: **one Stress per disengagement, "
-    "and a simulated fight contains zero disengagements** - nothing here moves, so "
-    "the toll is never charged and the expected cost across a high-N run is 0.0 "
-    "Stress. Ruled into this state by the user rather than into *no combat "
-    "effect*; the distinction being drawn is that Stress is a resource the "
-    "simulator represents completely, so the effect has something to touch even "
-    "though its trigger never arrives. Worth knowing that it leaves the Biters "
-    "with only their Horde passive, and that it would become real the moment "
-    "positions were tracked.",
+    "A PC must mark a Stress to move out of the Redcap Biters' Melee range. "
+    "The simulator does not track movement, so nobody disengages and this "
+    "Stress toll is never charged. "
+    "The user assessed it as No effect.",
 )
 
 

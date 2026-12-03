@@ -89,6 +89,7 @@ from content.registry import (
     damage_bonus,
     extra_damage,
     free,
+    movement_effect,
     no_combat_effect,
     on_hit,
     out_of_combat_ability,
@@ -527,7 +528,7 @@ def fane_of_the_wilds(
     return lifted
 
 
-no_combat_effect(
+movement_effect(
     "Plant Dominion",
     "A Spellcast Roll (18), then once per long rest on a success the caster "
     "reshapes the plant life anywhere within Far range - growing trees instantly, "

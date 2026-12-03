@@ -7703,11 +7703,11 @@ def test_shallow_cuts_never_rewrites_the_roll():
         assert shallow_cuts(pack[0], roller, _duality(succeeds=False), fight) is None
 
 
-def test_ankle_weights_is_insignificant_rather_than_dismissed():
+def test_ankle_weights_has_no_effect_without_movement():
     assessment = assess(qualified(ADVERSARY, "Ankle Weights"))
 
-    assert assessment.status is Status.INSIGNIFICANT_COMBAT_EFFECT
-    assert assessment.reason
+    assert assessment.status is Status.NO_COMBAT_EFFECT
+    assert "movement" in assessment.reason
 
 
 def test_every_redcap_feature_is_modelled():

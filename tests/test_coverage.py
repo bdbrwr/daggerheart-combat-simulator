@@ -184,6 +184,21 @@ def test_the_block_names_what_is_unimplemented():
     assert "Unwritten Subclass" in block
 
 
+def test_the_block_reports_movement_separately_from_no_effect():
+    party = [
+        _make_character(
+            name="Kael", domain_cards_loadout=["Wall Walk", "Floating Eye"], **NOWHERE
+        )
+    ]
+
+    block = format_coverage(party)
+
+    assert "1 movement" in _counts_for(block, "Kael")
+    assert "3 no effect" in _counts_for(block, "Kael")  # Floating Eye, community, armor
+    assert any("movement" in line and "Wall Walk" in line for line in block.splitlines())
+    assert any("no effect" in line and "Floating Eye" in line for line in block.splitlines())
+
+
 def test_the_block_spells_out_a_partial_implementation():
     party = [_make_character(name="Kael", domain_cards_loadout=["I Am Your Shield"])]
 

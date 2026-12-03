@@ -496,19 +496,19 @@ def test_nothing_moves_without_a_union():
 
 
 def test_the_book_of_homet_is_declared_with_a_reason():
-    assert assess(BOOK_OF_HOMET).status.value == "no combat effect"
+    assert assess(BOOK_OF_HOMET).status is Status.MOVEMENT
     assert assess(BOOK_OF_HOMET).reason
 
 
 def test_the_book_is_declared_as_well_as_its_spells():
     """A Grimoire with no spell registered would report as unimplemented."""
     for name in (BOOK_OF_HOMET, "Pass Through", "Plane Gate"):
-        assert assess(name).status.value == "no combat effect"
+        assert assess(name).status is Status.MOVEMENT
 
 
 def test_the_book_of_vyola_is_declared_as_well_as_its_spells():
     for name in (BOOK_OF_VYOLA, "Memory Delve", "Shared Clarity"):
-        assert assess(name).status is Status.NO_COMBAT_EFFECT
+        assert assess(name).status is Status.INSIGNIFICANT_COMBAT_EFFECT
 
 
 def test_safe_haven_waits_for_sequenced_encounters():

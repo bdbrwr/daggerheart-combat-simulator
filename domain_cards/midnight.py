@@ -100,6 +100,8 @@ from content.registry import (
     extra_damage,
     fear_conversion,
     free,
+    insignificant_combat_effect,
+    movement_effect,
     no_combat_effect,
     on_damaged,
     on_effect_landed,
@@ -1595,19 +1597,12 @@ def specter_holds(
 
 # --- Assessed and dismissed --------------------------------------------------
 
-no_combat_effect(
+insignificant_combat_effect(
     "Shadowhunter",
     "While shrouded in low light or darkness, +1 to Evasion and attack rolls made "
-    "with advantage. **Dismissed on its trigger, not on the size of its effect** - "
-    "which is the Gifted Tracker reading, and worth being plain about because the "
-    "effect is one of the largest in the domain. Advantage on every attack roll "
-    "would be enormous; what has no representation here is *when* it applies. "
-    "Nothing records how a fight is lit, exactly as nothing records what the party "
-    "tracked, and the simulator holds no fact about where an encounter happens. "
-    "Reading it as always on - the ruling Sage-Touched's natural-environment "
-    "clause got - was offered and declined, as was gating it on the holder being "
-    "Hidden. If an encounter ever grows a 'this fight is in darkness' field, this "
-    "is the card waiting for it.",
+    "with advantage. The user judged its effect too small to model under the "
+    "current encounter assumptions, which do not track lighting. Treating the "
+    "conditional benefits as always on or substituting Hidden was declined.",
 )
 no_combat_effect(
     "Stealth Expertise",
@@ -1620,7 +1615,7 @@ no_combat_effect(
     "never rolls to move unnoticed through anywhere. Dismissed on the trigger, "
     "the way Gifted Tracker was, and not on the size of the effect.",
 )
-no_combat_effect(
+movement_effect(
     "Phantom Retreat",
     "A Hope activates the spell where the caster is standing, and another Hope at "
     "any time before their next rest makes them disappear and reappear on that "

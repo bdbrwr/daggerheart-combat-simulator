@@ -96,6 +96,8 @@ from content.registry import (
     free,
     hope_die_for,
     hp_transfer,
+    insignificant_combat_effect,
+    movement_effect,
     no_combat_effect,
     out_of_combat_ability,
     spellcast_bonus,
@@ -380,7 +382,7 @@ def wild_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
 
 TYFAR.note_gap("Magic Hand", "no combat effect - a conjured hand")
-TYFAR.note_gap("Mysterious Mist", "no combat effect - fog over a place")
+TYFAR.note_gap("Mysterious Mist", "movement - fog over a place")
 
 no_combat_effect(
     "Magic Hand",
@@ -388,7 +390,7 @@ no_combat_effect(
     "It carries and manipulates; it makes no attack and the card gives it no "
     "damage. Nothing in a fight for it to touch.",
 )
-no_combat_effect(
+movement_effect(
     "Mysterious Mist",
     "A thick fog in a stationary area within Very Close range, heavily obscuring "
     "everything in it. The fog is terrain: it sits in a place, and no positions "
@@ -509,14 +511,14 @@ def parallela_doubles(
 
 
 SITIL.note_gap("Adjust Appearance", "no combat effect - a disguise")
-SITIL.note_gap("Illusion", "no combat effect - a visual decoy")
+SITIL.note_gap("Illusion", "movement - a decoy with a position")
 
 no_combat_effect(
     "Adjust Appearance",
     "Shifts the caster's appearance and clothing to avoid recognition. Nothing "
     "about a fight already under way changes.",
 )
-no_combat_effect(
+movement_effect(
     "Illusion",
     "A visual illusion no larger than the caster, which holds up to scrutiny "
     "only until an observer is within Melee range. A decoy works by being "
@@ -545,7 +547,7 @@ no_combat_effect(
     "Runic Lock",
     "Locks an object that can close. There are no objects in a simulated fight.",
 )
-no_combat_effect(
+movement_effect(
     "Arcane Door",
     "A portal from where the caster is to a point within Far range, castable "
     "only with no adversary in Melee. Its whole effect is moving somebody "
@@ -629,10 +631,10 @@ def rune_circle(caster: Holder, fight: Fight) -> bool:
     return True
 
 
-KORVAX.note_gap("Levitation", "no combat effect - lifting and repositioning")
+KORVAX.note_gap("Levitation", "movement - lifting and repositioning")
 KORVAX.note_gap("Recant", "no combat effect - erasing a conversation")
 
-no_combat_effect(
+movement_effect(
     "Levitation",
     "Temporarily lifts a target the caster can see into the air and moves them "
     "within Close range of where they were. Its whole effect is where somebody "
@@ -1578,7 +1580,7 @@ def banish_weakens(caster: Holder, roller, roll, fight: Fight) -> None:
 # these two are cards in their own right rather than entries inside a book -
 # which is why they are declared here rather than beside one.
 
-no_combat_effect(
+movement_effect(
     "Manifest Wall",
     "A Spellcast Roll (15), then once per rest a Hope raises a temporary magical "
     "wall between two points within Far range at any angle; creatures and objects "
@@ -1590,7 +1592,7 @@ no_combat_effect(
     "was damage to place. This wall deals nothing, so there is nothing to place.",
 )
 
-no_combat_effect(
+movement_effect(
     "Teleport",
     "Once per long rest, a Spellcast Roll (16) puts the caster and any number of "
     "willing targets within Close range at a place they have been before, with the "
@@ -1676,7 +1678,7 @@ def codex_touched(caster: Holder, target, fight: Fight = None) -> int:
 # under its own name as well. A Grimoire with no spell registered would report the
 # card as unimplemented, which is the wrong answer for something read and assessed.
 
-no_combat_effect(
+movement_effect(
     "Book of Homet",
     "Both spells are passage. Pass Through is a Spellcast Roll (13) that carries "
     "the party through a wall or door within Close range, ending once everyone is "
@@ -1686,14 +1688,14 @@ no_combat_effect(
     "attack - the standing answer for content whose whole effect is where somebody "
     "is standing, which the domain has already given Arcane Door and Teleport.",
 )
-no_combat_effect(
+movement_effect(
     "Pass Through",
     "A Spellcast Roll (13) moves the party through a wall or door within Close "
     "range. There are no walls in a simulated fight and no positions are tracked, "
     "so there is nothing to pass through and nowhere to arrive. At a table it is "
     "how a party gets somewhere the fight was not.",
 )
-no_combat_effect(
+movement_effect(
     "Plane Gate",
     "A Spellcast Roll (14) opens a gateway to a location on another plane the "
     "caster has visited, lasting until their next rest. Travel, at the longest "
@@ -1713,38 +1715,25 @@ no_combat_effect(
 # Worth recording that its two spells are dismissed for **different** reasons, and
 # that the second was a real decision rather than an obvious one.
 
-no_combat_effect(
+insignificant_combat_effect(
     "Book of Vyola",
-    "Neither spell reaches a fight. Memory Delve buys information about a target's "
-    "past; Shared Clarity pairs two willing creatures so either can take a Stress "
-    "the other would mark, which is a real and fully represented effect that the "
-    "user ruled makes no difference across a high-N run. Declared under the book's "
-    "own name as well as per spell, so the card never reads as work nobody has "
-    "done.",
+    "Memory Delve answers one question about a target's past; Shared Clarity "
+    "redistributes Stress between two creatures without reducing the total. "
+    "Both effects were judged too small to model.",
 )
-no_combat_effect(
+insignificant_combat_effect(
     "Memory Delve",
     "A Spellcast Roll against a target within Far range; on a success the caster "
     "peers into their mind and the GM describes any memories pertaining to a "
-    "question asked. Information about a target's past, which is the Telepathy, "
-    "Recant and Divination case - nothing about a fight's outcome turns on what an "
-    "adversary remembers, and the spell makes no attack and moves no number.",
+    "question asked. The user judged the value of that single answer too small "
+    "to model; it does not directly deal damage or change a resource.",
 )
-no_combat_effect(
+insignificant_combat_effect(
     "Shared Clarity",
     "Once per long rest, a Hope pairs two willing creatures until their next rest; "
     "when one of them would mark Stress, the pair choose between them who marks "
-    "it. Stress is tracked closely here, so the dismissal is not about the "
-    "resource being invisible: it is that the effect is **symmetrical**, and so "
-    "has nothing in an outcome to touch. The pair mark the same total Stress "
-    "either way, and all the card decides is which of the two tracks fills first. "
-    "That is the user's ruling, in their words - it does nothing across a high-N "
-    "run. Worth naming what was declined "
-    "alongside it, since the machinery was costed: `PlayerCharacter.spend_stress` "
-    "is called from dozens of places with no fight in hand, so the partner cannot "
-    "be found from there, and both ways of fixing that - an optional `fight` "
-    "threaded through the Stress path, and a required one - were offered and "
-    "declined.",
+    "it. The pair mark the same total Stress either way. Which track fills "
+    "first can matter, but the user judged the effect too small to model.",
 )
 
 

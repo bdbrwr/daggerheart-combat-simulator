@@ -179,19 +179,23 @@ in the coverage block.
   first. `--full-coverage` adds the modelled half and the gaps declared on it;
   `--no-coverage` drops the block entirely.
 
-Coverage separates four states, and the difference between the dismissals and the
-last one is the whole point:
+The report distinguishes assessed content from content with no assessment:
 
 - **modelled** — code runs it (possibly with declared gaps)
 - **no effect** — assessed and dismissed: it *cannot* change a fight
+- **movement** — omitted because the effect depends on untracked positions,
+  movement, or terrain
 - **insignificant** — assessed and dismissed: it could, but by too little to be
   worth modelling, and the recorded reason says by how much
-- **unimplemented** — nobody has looked at it yet
+- **out of combat** — can change the starting state of the next fight in a
+  sequence, rather than taking effect during a fight
+- **unimplemented** — the report has no assessment for the name
 
-Only the last one is a gap. The two dismissals cost the results nothing, because
-somebody looked and wrote down what they found.
+The [glossary](GLOSSARY.md#simulation-scope) defines coverage per effect. The
+current runtime report still records one status per name and does not have a
+separate **Character Sheet** label.
 
-The default prints the three states that mean something isn't running. Modelled
+The default prints the entries that aren't running. Modelled
 content is left out, and so are the **gaps** declared on partial implementations
 — a modelled feature saying which parts of itself it doesn't do. Those are real,
 but in a full party they run to twenty-odd lines and bury the handful of entries
