@@ -42,3 +42,6 @@ Use the default triage labels. See [triage-labels.md](docs/agents/triage-labels.
 ### Domain docs
 
 This is a single-context repo. See [domain.md](docs/agents/domain.md) for when to read the glossary and ADRs.
+
+### Commands 
+Use pure shell commands / tools as needed, avoid examples as `gh ls` or `git ls`
