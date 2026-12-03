@@ -136,14 +136,16 @@ def test_a_run_compares_the_variations_in_the_file(capsys):
     assert ENCOUNTER in printed
 
 
-def test_a_run_reports_what_is_missing_from_the_party(capsys):
+def test_a_run_reports_coverage_for_both_sides(capsys):
     """Coverage is on by default - it's context the win rate needs."""
-    main([ENCOUNTER, "--runs", "3", "--seed", "1"])
+    assert main([ENCOUNTER, "--runs", "3", "--seed", "1"]) == 0
 
     printed = capsys.readouterr().out
-    assert "COVERAGE" in printed
-    assert "Kael Ashgrove" in printed
-    assert "unimplemented" in printed
+    coverage = printed.split("\nCOVERAGE  ", 1)[1].split("\n\n", 1)[0]
+    assert "Kael Ashgrove" in coverage
+    assert "armor:Flexible" in coverage
+    assert "Jagged Knife Bandit" in coverage
+    assert "adversary:From Above" in coverage
 
 
 def test_coverage_is_not_repeated_for_every_variation_sharing_a_party(capsys):
@@ -245,9 +247,9 @@ def test_saving_writes_exactly_what_was_printed(capsys, tmp_path):
     printed = capsys.readouterr().out
     saved = list(tmp_path.glob("*.txt"))
     assert len(saved) == 1
-    # The report, minus the trailing "Saved to ..." line the file can't contain.
-    assert saved[0].read_text(encoding="utf-8").strip() in printed
-    assert "OUTCOMES" in saved[0].read_text(encoding="utf-8")
+    report = saved[0].read_text(encoding="utf-8")
+    assert "OUTCOMES" in report
+    assert printed == f"{report}\nSaved to {saved[0]}\n"
 
 
 def test_a_saved_file_is_named_for_the_experiment(tmp_path):

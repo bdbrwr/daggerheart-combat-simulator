@@ -1,28 +1,21 @@
 import random
+from unittest.mock import call, patch
+
+import pytest
 
 from dice import roll_d20, AdvantageState
 
 
-def test_one_die_when_no_advantage():
-    result = roll_d20(advantage_state=AdvantageState.NONE)
-    assert len(result.die_results) == 1
+@pytest.mark.parametrize(
+    ("state", "count"),
+    [(AdvantageState.NONE, 1), (AdvantageState.ADVANTAGE, 2), (AdvantageState.DISADVANTAGE, 2)],
+)
+def test_advantage_state_determines_the_number_of_d20s(state, count):
+    with patch("random.randint", side_effect=lambda low, high: high) as randint:
+        result = roll_d20(advantage_state=state)
 
-
-def test_two_dice_when_advantage():
-    result = roll_d20(advantage_state=AdvantageState.ADVANTAGE)
-    assert len(result.die_results) == 2
-
-
-def test_two_dice_when_disadvantage():
-    result = roll_d20(advantage_state=AdvantageState.DISADVANTAGE)
-    assert len(result.die_results) == 2
-
-
-def test_all_dice_within_bounds():
-    for _ in range(50):
-        for state in (AdvantageState.NONE, AdvantageState.ADVANTAGE, AdvantageState.DISADVANTAGE):
-            result = roll_d20(advantage_state=state)
-            assert all(1 <= d <= 20 for d in result.die_results)
+    assert randint.call_args_list == [call(1, 20)] * count
+    assert result.die_results == [20] * count
 
 
 def test_modifier_and_evasion_pass_through_unchanged():

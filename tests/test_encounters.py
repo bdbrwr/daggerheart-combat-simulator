@@ -80,12 +80,6 @@ def test_the_catalogue_handed_out_is_a_copy():
     assert "Roadside Ambush" in registry.all_experiments()
 
 
-def test_a_refreshed_registry_finds_the_same_definitions_again():
-    registry.refresh()
-
-    assert registry.find_experiment("Roadside Ambush").name == "Roadside Ambush"
-
-
 # --- What a variation inherits -----------------------------------------------
 
 

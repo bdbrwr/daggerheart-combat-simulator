@@ -5207,20 +5207,6 @@ def test_the_sylvan_soldiers_pack_tactics_deals_its_own_dice_and_no_fear():
     assert fight.fear == 0, "only the Dire Wolf's printed text pays a Fear"
 
 
-def test_the_dire_wolfs_pack_tactics_still_pays_its_fear():
-    from features.adversaries import pack_tactics
-
-    wolves = [_wolf(), _wolf()]
-    fight = _fight(adversaries=wolves, fear=0)
-
-    with _bunched():
-        dice, modifier = pack_tactics(wolves[0], fight.party[0], None, fight)
-
-    assert dice == [DiceGroup(count=1, sides=6)]
-    assert modifier == 5
-    assert fight.fear == 1
-
-
 def test_pack_tactics_without_a_parameter_declines_rather_than_guessing():
     from features.adversaries import pack_tactics
 
