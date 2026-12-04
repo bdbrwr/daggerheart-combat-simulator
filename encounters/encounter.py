@@ -81,7 +81,7 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 from adversaries.adversary import Adversary
-from adversaries.catalogue import parse_dice, parse_range
+from adversaries.catalogue import parse_stat_values
 from adversaries.registry import find_adversary
 from characters.player_character import PlayerCharacter
 from combat.common import Side
@@ -174,12 +174,8 @@ class Group:
         misspelled knob fails while the file is being read rather than at spawn
         time - by which point a run is already under way.
 
-        Two overrides aren't bare numbers and go through the catalogue's own
-        parsers, so an encounter writes them exactly the way a stat block does:
-        `damage_dice` as `"2d6"` or `"2d6+1d4"`, and `range` as a printed band.
-        Both are validated here rather than at spawn, because a band nobody
-        recognises would otherwise surface mid-run, from whichever feature first
-        asked how far the standard attack sweeps.
+        Supplied values use the same parsers as catalogue entries. Omitted
+        overrides inherit from the baseline stat block.
         """
         _reject_unknown_keys(data, _GROUP_KEYS, "a group", source)
         if "adversary" not in data:
@@ -194,14 +190,7 @@ class Group:
                 "doesn't have."
             )
 
-        if "damage_dice" in overrides:
-            overrides["damage_dice"] = parse_dice(
-                overrides["damage_dice"], source, data["adversary"]
-            )
-        if "range" in overrides:
-            overrides["range"] = parse_range(
-                overrides["range"], source, data["adversary"]
-            )
+        overrides = parse_stat_values(overrides, source, data["adversary"])
 
         try:
             return cls(data["adversary"], count=data.get("count", 1), **overrides)

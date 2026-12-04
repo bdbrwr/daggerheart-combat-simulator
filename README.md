@@ -117,7 +117,9 @@ block — that keeps `adversaries/srd.json` checkable against the printed page, 
 lets the same adversary appear at different settings in different variations. The
 keys you may override are exactly the keys the catalogue uses, in the same
 notation — so `"damage_dice": "2d6"`, `"2d6+1d4"` or `["2d6", "1d4"]`, with any
-flat bonus going in `damage_modifier` rather than into the dice string.
+flat bonus going in `damage_modifier` rather than into the dice string. As in
+the catalogue, `null` or `"None"` means no threshold. Omit a key to inherit its
+value from the stat block.
 
 ### Adding an adversary
 
