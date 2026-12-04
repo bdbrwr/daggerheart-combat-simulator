@@ -91,7 +91,6 @@ _DIE = re.compile(r"^(\d*)d(\d+)$", re.IGNORECASE)
 NO_THRESHOLD = 9999
 
 _UNPRINTED_THRESHOLD = frozenset({"none", ""})
-_THRESHOLDS = ("major_threshold", "severe_threshold")
 
 
 def parse_threshold(value, source: str, entry: str) -> int:
@@ -106,13 +105,16 @@ def parse_threshold(value, source: str, entry: str) -> int:
         return NO_THRESHOLD
 
     try:
-        return int(value)
-    except (TypeError, ValueError):
-        raise ValueError(
-            f"{source}: {entry!r} has a threshold of {value!r}, which is neither a "
-            "number nor 'None'. The book prints 'None' for adversaries with too "
-            "few HP for the threshold to matter; anything else has to be a number."
-        ) from None
+        threshold = int(value)
+    except (TypeError, ValueError, OverflowError):
+        pass
+    else:
+        if not isinstance(value, bool) and (isinstance(value, str) or threshold == value):
+            return threshold
+    raise ValueError(
+        f"{source}: {entry!r} has a threshold of {value!r}. "
+        "Expected a whole number or 'None'."
+    )
 
 
 def parse_range(value, source: str, entry: str) -> str:
@@ -191,6 +193,38 @@ def parse_dice(spec, source: str, entry: str) -> list[DiceGroup]:
     return groups
 
 
+def _parse_features(value, source: str, entry: str) -> list[str]:
+    if not isinstance(value, list) or any(not isinstance(f, str) for f in value):
+        raise ValueError(
+            f"{source}: {entry!r} has 'features' that isn't a list of names. "
+            'Write them as strings - ["Relentless", "Horde"] - and implement '
+            "them in features/adversaries.py."
+        )
+    return list(value)
+
+
+_STAT_PARSERS = {
+    "major_threshold": parse_threshold,
+    "severe_threshold": parse_threshold,
+    "range": parse_range,
+    "damage_type": parse_damage_type,
+    "damage_dice": parse_dice,
+    "features": _parse_features,
+}
+
+
+def parse_stat_values(data: dict, source: str, entry: str) -> dict:
+    """Parse supplied stat values only; each caller checks its own allowed keys."""
+    stats = dict(data)
+    for field, parse in _STAT_PARSERS.items():
+        if field in stats:
+            try:
+                stats[field] = parse(stats[field], source, entry)
+            except ValueError as error:
+                raise ValueError(f"{error} (Field: {field!r}.)") from None
+    return stats
+
+
 def adversary_from_data(data: dict, publication: str, source: str) -> Adversary:
     """One catalogue entry as an Adversary definition, validated eagerly."""
     if "name" not in data:
@@ -220,21 +254,9 @@ def adversary_from_data(data: dict, publication: str, source: str) -> Adversary:
             "stated - defaulting one would quietly simulate a different fight."
         )
 
-    features = data.get("features", [])
-    if not isinstance(features, list) or any(not isinstance(f, str) for f in features):
-        raise ValueError(
-            f"{source}: {entry!r} has 'features' that isn't a list of names. "
-            'Write them as strings - ["Relentless", "Horde"] - and implement '
-            "them in features/adversaries.py."
-        )
-
-    stats = {key: data[key] for key in _STATS if key in data}
-    for threshold in _THRESHOLDS:
-        stats[threshold] = parse_threshold(data[threshold], source, entry)
-    stats["range"] = parse_range(data["range"], source, entry)
-    stats["damage_type"] = parse_damage_type(data.get("damage_type"), source, entry)
-    stats["damage_dice"] = parse_dice(data.get("damage_dice"), source, entry)
-    stats["features"] = list(features)
+    stats = parse_stat_values(
+        {key: data[key] for key in _STATS if key in data}, source, entry
+    )
     # The file says which book it is once, rather than every entry repeating it.
     stats["publication"] = data.get("publication", publication)
 

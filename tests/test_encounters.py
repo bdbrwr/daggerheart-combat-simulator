@@ -12,6 +12,7 @@ import json
 
 import pytest
 
+from adversaries.catalogue import NO_THRESHOLD
 from combat.common import Side
 from combat.rest import Rest
 from combat.session import Session
@@ -184,7 +185,6 @@ def test_overrides_reach_the_spawned_adversaries(tmp_path):
 
 
 def test_damage_dice_are_overridden_in_the_notation_a_stat_block_uses(tmp_path):
-    """The one override that isn't a bare number, so it needs parsing like the catalogue's."""
     variation = _one_variation(
         tmp_path / "fight.json",
         groups=[
@@ -199,6 +199,48 @@ def test_damage_dice_are_overridden_in_the_notation_a_stat_block_uses(tmp_path):
     spawned = variation.spawn_adversaries()
 
     assert [(g.count, g.sides) for g in spawned[0].damage_dice] == [(2, 6)]
+
+
+@pytest.mark.parametrize(
+    ("threshold", "expected"), [(None, NO_THRESHOLD), ("None", NO_THRESHOLD), ("20", 20)]
+)
+def test_partial_overrides_use_catalogue_notation_without_changing_the_baseline(
+    tmp_path, threshold, expected
+):
+    variation = _one_variation(
+        tmp_path / "experiment.json",
+        groups=[
+            {
+                "adversary": "Jagged Knife Bandit",
+                "overrides": {"severe_threshold": threshold, "damage_type": "phy/mag"},
+            },
+            {"adversary": "Jagged Knife Bandit"},
+        ],
+    )
+
+    tuned, untuned = variation.spawn_adversaries()
+
+    assert tuned.severe_threshold == expected
+    assert tuned.damage_type == "magic/physical"
+    assert tuned.major_threshold == untuned.major_threshold == 8
+    assert tuned.range == untuned.range == "Melee"
+    assert untuned.severe_threshold == 14
+    assert untuned.damage_type == "physical"
+
+
+def test_a_null_major_threshold_override_can_resolve_damage(tmp_path):
+    variation = _one_variation(
+        tmp_path / "experiment.json",
+        groups=[
+            {
+                "adversary": "Jagged Knife Bandit",
+                "overrides": {"major_threshold": None},
+            },
+        ],
+    )
+    adversary, = variation.spawn_adversaries()
+
+    assert adversary.take_damage(8) == 1
 
 
 def test_a_mixed_damage_pool_can_be_written_with_a_plus(tmp_path):
@@ -299,6 +341,31 @@ def test_an_override_of_a_stat_adversaries_do_not_have_is_refused(tmp_path):
             tmp_path / "fight.json",
             groups=[{"adversary": "Jagged Knife Bandit", "overrides": {"evasion": 12}}],
         )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("major_threshold", "shallow"),
+        ("major_threshold", True),
+        ("severe_threshold", []),
+        ("severe_threshold", 14.9),
+        ("severe_threshold", float("inf")),
+        ("damage_type", "fire"),
+        ("features", "Flying (2)"),
+    ],
+)
+def test_an_invalid_override_names_the_file_and_field_during_loading(
+    tmp_path, field, value
+):
+    with pytest.raises(ValueError) as raised:
+        _one_variation(
+            tmp_path / "bad_override.json",
+            groups=[{"adversary": "Jagged Knife Bandit", "overrides": {field: value}}],
+        )
+
+    assert "bad_override.json" in str(raised.value)
+    assert field in str(raised.value)
 
 
 def test_an_unparseable_rest_says_what_was_expected(tmp_path):

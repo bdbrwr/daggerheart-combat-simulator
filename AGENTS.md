@@ -17,11 +17,8 @@ Read [README.md](README.md) for what the simulator does and how to run it. This 
 ## Git workflow
 
 - Leave changes unstaged for the user to review. Never stage or commit changes unless the user asks.
-- When the user asks you to commit and push, use the current feature branch or create a new feature branch if you are not on one. Do not push to `main`.
-- Before pushing, rebase the feature branch onto `main` unless the user asks for a different base or workflow.
-- After rebasing, inspect `git log`. If the feature branch has `wip` or `fixup` commits, squash them into the most relevant commit before pushing and keep the message that best describes the combined change.
 - Use short, single-sentence Conventional Commit messages.
-- Never create a pull request unless the user asks.
+
 
 ## OpenCode workflow
 
