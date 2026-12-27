@@ -16,9 +16,12 @@ Read [README.md](README.md) for what the simulator does and how to run it. This 
 
 ## Git workflow
 
-- Leave changes unstaged for the user to review. Never stage or commit changes unless the user asks.
-- Use short, single-sentence Conventional Commit messages.
-
+1. Start from a GitHub issue. If the spec is incomplete, clarify it with the user. Confirm which issue to work on before starting implementation.
+2. Create and switch to a new branch before making any changes. Never commit directly to `main`.
+3. Build and verify the agreed changes. Leave them unstaged for the user to review.
+4. After the user's review, wait for explicit approval to stage and commit. Use a short, single-sentence Conventional Commit message.
+5. Wait for separate, explicit approval before pushing the branch or opening a pull request.
+6. Leave pull request approval to the user on GitHub.
 
 ## OpenCode workflow
 
