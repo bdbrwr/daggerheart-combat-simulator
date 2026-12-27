@@ -40,6 +40,7 @@ from unittest.mock import patch
 
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
+from combat.policy import take_pc_turn
 from combat.rest import Rest
 from combat.state import FightState
 from combat.results import AttackResult
@@ -69,7 +70,7 @@ from content.conditions import (
     RESTRAINED,
     VULNERABLE,
 )
-from content.damage_types import DamageType
+from content.damage_types import BOTH, DamageType
 from dice.common import AdvantageState
 from dice.d20 import D20RollResult
 from dice.damage import DamageRollResult, DiceGroup
@@ -119,7 +120,6 @@ from domain_cards.dread import (
     darkfire,
     dire_strike,
     hideous_retribution,
-    jump_scare,
     shared_trauma,
     siphon_essence,
     spectral_mist,
@@ -129,6 +129,7 @@ from domain_cards.dread import (
     voice_of_dread,
     wall_of_hunger,
 )
+from domain_cards.midnight import RAIN_OF_BLADES
 
 
 def _make_pc(**overrides) -> PlayerCharacter:
@@ -922,9 +923,12 @@ def test_the_horror_declines_over_an_empty_field():
 # --- Dire Strike -------------------------------------------------------------
 
 
-def _a_landed_hit(hp_marked: int = 1) -> AttackResult:
+def _a_landed_hit(hp_marked: int = 1, *, damage_type=None) -> AttackResult:
     return AttackResult(
-        attack_roll=WITH_HOPE, damage_roll=_damage(6), hp_marked=hp_marked
+        attack_roll=WITH_HOPE,
+        damage_roll=_damage(6),
+        hp_marked=hp_marked,
+        damage_type=damage_type,
     )
 
 
@@ -1082,18 +1086,70 @@ def _scaring(**overrides):
     return holder, target, _rested_state([holder], [target])
 
 
-def test_the_scare_costs_a_stress_and_leaves_them_vulnerable():
-    holder, target, fight = _scaring()
+def test_a_physical_weapon_hit_does_not_trigger_jump_scare():
+    holder, target, fight = _scaring(primary_weapon="Broadsword")
 
-    apply_on_hit(holder, target, _a_landed_hit(), fight)
+    take_pc_turn(holder, fight)
 
+    assert target.hp_marked > 0
+    assert holder.stress_marked == 0
+    assert not fight.has_condition(target, VULNERABLE)
+
+
+def test_a_magic_weapon_hit_costs_a_stress_and_leaves_them_vulnerable():
+    holder, target, fight = _scaring(primary_weapon="Greatstaff")
+
+    take_pc_turn(holder, fight)
+
+    assert target.hp_marked > 0
     assert holder.stress_marked == 1
     assert fight.has_condition(target, VULNERABLE) is True
 
 
+def test_a_magic_spell_triggers_jump_scare_without_a_weapon():
+    holder, target, fight = _scaring(primary_weapon="")
+    holder.domain_cards_loadout.append(BLIGHTING_STRIKE)
+
+    with _casting(WITH_HOPE):
+        take_pc_turn(holder, fight)
+
+    assert target.hp_marked > 0
+    assert holder.stress_marked == 1
+    assert fight.has_condition(target, VULNERABLE)
+
+
+def test_a_magic_sweep_that_misses_the_original_target_does_not_scare_it():
+    holder = _make_pc(
+        primary_weapon="", domain_cards_loadout=[JUMP_SCARE, RAIN_OF_BLADES]
+    )
+    target = _make_adversary(name="Focus", difficulty=30, hp_marked=1)
+    other = _make_adversary(name="Bystander")
+    fight = _rested_state([holder], [target, other])
+
+    with (
+        _casting(WITH_HOPE),
+        patch("domain_cards.midnight.targets_in_area", return_value=[target, other]),
+    ):
+        take_pc_turn(holder, fight)
+
+    assert other.hp_marked > 0
+    assert target.hp_marked == 1
+    assert holder.stress_marked == 0
+    assert not fight.has_condition(target, VULNERABLE)
+
+
+def test_dual_type_damage_counts_as_magic_for_jump_scare():
+    holder, target, fight = _scaring()
+
+    apply_on_hit(holder, target, _a_landed_hit(damage_type=BOTH), fight)
+
+    assert holder.stress_marked == 1
+    assert fight.has_condition(target, VULNERABLE)
+
+
 def test_the_vulnerable_lasts_until_they_mark_a_hit_point():
     holder, target, fight = _scaring()
-    apply_on_hit(holder, target, _a_landed_hit(), fight)
+    apply_on_hit(holder, target, _a_landed_hit(damage_type=DamageType.MAGIC), fight)
 
     # Nothing has hit them since, so it holds - and costs the GM no Fear.
     assert fight.expire_conditions(target, ON_A_GM_TURN) == []
@@ -1105,9 +1161,10 @@ def test_the_vulnerable_lasts_until_they_mark_a_hit_point():
 
 def test_the_scare_declines_against_something_already_vulnerable():
     holder, target, fight = _scaring()
-    apply_on_hit(holder, target, _a_landed_hit(), fight)
+    hit = _a_landed_hit(damage_type=DamageType.MAGIC)
+    apply_on_hit(holder, target, hit, fight)
 
-    apply_on_hit(holder, target, _a_landed_hit(), fight)
+    apply_on_hit(holder, target, hit, fight)
 
     assert holder.stress_marked == 1
 
@@ -1116,7 +1173,7 @@ def test_the_scare_declines_against_a_target_the_hit_finished():
     holder, target, fight = _scaring()
     target.hp_marked = target.hp_max
 
-    apply_on_hit(holder, target, _a_landed_hit(), fight)
+    apply_on_hit(holder, target, _a_landed_hit(damage_type=DamageType.MAGIC), fight)
 
     assert holder.stress_marked == 0
 

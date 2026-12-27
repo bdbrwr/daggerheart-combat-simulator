@@ -220,7 +220,8 @@ def blighting_strike(caster: Holder, target, fight: Fight) -> AttackResult | Non
         f"(d{sides} on a roll with {attack_roll.outcome.value})"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC,
     )
 
 
@@ -620,7 +621,8 @@ def siphon_essence(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"taking back {marked} Hit Point{'s' if marked != 1 else ''}"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC,
     )
 
 
@@ -1314,11 +1316,8 @@ def _until_they_mark_hp(already: int):
 @on_hit(
     JUMP_SCARE,
     unmodelled=[
-        "'when you deal **magic** damage' - `on_hit` is told a landed attack and "
-        "its damage roll, and **not** what type it was, so this fires on any "
-        "landed attack that dealt damage. It errs generous, and it is the one gap "
-        "in this batch that shared machinery could close: `on_damaged` already "
-        "carries a `damage_type` for Spellcharge, and `on_hit` does not",
+        "Only the action's original target reaches `on_hit`; secondary targets "
+        "and magic damage outside this hook do not trigger the rider",
         "'teleport within Melee range with them' - pure repositioning, and no "
         "positions are tracked. What is modelled is the Vulnerable it arrives with",
     ],
@@ -1344,6 +1343,8 @@ def jump_scare(attacker: Holder, target, result, fight: Fight) -> None:
     finished - a condition on a creature that is off the field is worth nothing.
     """
     if fight is None or target.is_defeated:
+        return
+    if DamageType.MAGIC not in types_in(result.damage_type):
         return
     if fight.has_condition(target, VULNERABLE):
         return
@@ -1743,7 +1744,8 @@ def damnation(caster: Holder, target, fight: Fight) -> AttackResult | None:
             fight.note(f"{len(witnesses)} of the field feel {target.name} go")
 
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC,
     )
 
 

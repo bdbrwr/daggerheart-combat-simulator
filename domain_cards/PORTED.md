@@ -349,7 +349,7 @@ mark any number of Armor Slots is not implemented. Those are different things.
 | **Book of Illiat** | **Modelled**: Slumber and Arcane Barrage. **No effect**: Telepathy, which changes no tracked outcome. Assess Grimoire spells individually rather than inheriting the book's marker. |
 | **Book of Tyfar**, **Book of Sitil**, **Book of Vagras**, **Book of Korvax** | **Movement**: Mysterious Mist, Illusion, Arcane Door, and Levitation respectively. Other spells keep their own assessments. |
 | **Deft Maneuvers** | **Movement**: sprint. **Insignificant**: +1 on a single attack roll per rest. |
-| **Forceful Push**, **Death Grip**, **Ground Pound**, **Vanishing Dodge**, **Terrify**, **Jump Scare** | **Movement**: knockback, pull, or teleport. The other card effects are assessed separately; Jump Scare's magic-only trigger is tracked in [#30](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/30). |
+| **Forceful Push**, **Death Grip**, **Ground Pound**, **Vanishing Dodge**, **Terrify**, **Jump Scare** | **Movement**: knockback, pull, or teleport. The other card effects are assessed separately. |
 | **Spectral Mist**, **Specter of the Dark**, **Tempest**, **Hold the Line** | **Movement**: passing through solid objects, Hurricane's movement restriction, and Hold the Line's pull and movement-based expiry. This does not classify the immunity, damage, restraint, or other expiry clauses as Movement. |
 | **Rune Circle**, **Wall of Flame**, **Wall of Hunger** | **Modelled**: the initial sweep. Later entrants are intentionally excluded under the one-sweep ruling, not an outstanding implementation. |
 | **Codex-Touched** | **Modelled**: Spellcast bonus. **Insignificant**: free vault swap, once per rest. The four-card rule is assumed satisfied when the card is in the loadout. |
@@ -626,13 +626,10 @@ Three firsts worth knowing before these are run:
   target marks a Hit Point - so it is the only party-applied condition that ends
   itself on the party doing what the condition was helping them do.
 
-**One gap that shared machinery could close**, recorded rather than acted on:
-Jump Scare's trigger is "when you deal **magic** damage", and `on_hit` is handed
-the landed attack and its damage roll but **not** the type. So it currently fires
-on any landed attack that dealt damage, which errs generous. `on_damaged` already
-carries a `damage_type` (added for Spellcharge); `on_hit` does not. Adding one
-would be a change to shared machinery affecting every registrant, so it is a
-question rather than a change.
+**Follow-up [#30](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/30):**
+Jump Scare reads the damage type from the landed attack and only triggers on
+magic damage. Secondary targets and damage outside `on_hit` still do not trigger
+it, and the teleport remains Movement.
 
 ### Batch 33 — Dread at levels 1-3 (7 cards)
 

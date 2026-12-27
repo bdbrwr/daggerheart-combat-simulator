@@ -358,7 +358,8 @@ def tempest(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"for {damage_roll.total}"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC if any(foe is target for foe in beaten) else None,
     )
 
 
@@ -789,7 +790,8 @@ def fire_flies(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"for {damage_roll.total} each"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
     )
 
 
@@ -943,7 +945,8 @@ def corrosive_projectile(caster: Holder, target, fight: Fight) -> AttackResult |
 
     _corrode(caster, target, fight)
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC,
     )
 
 

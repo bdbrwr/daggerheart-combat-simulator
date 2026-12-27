@@ -211,7 +211,8 @@ def rain_of_blades(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"for {damage_roll.total} each"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
     )
 
 
@@ -281,7 +282,8 @@ def midnight_spirit(caster: Holder, target, fight: Fight) -> AttackResult | None
         f"{caster.name}'s spirit strikes {target.name} for {damage_roll.total}"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC,
     )
 
 

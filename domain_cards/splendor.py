@@ -582,7 +582,8 @@ def bolt_beacon(caster: Holder, target, fight: Fight) -> AttackResult | None:
         "(Vulnerable)"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC,
     )
 
 
@@ -1630,7 +1631,8 @@ def stunning_sunlight(caster: Holder, target, fight: Fight) -> AttackResult | No
         f"{stunned} are Stunned"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=struck, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=struck, hp_marked=marked,
+        damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
     )
 
 
