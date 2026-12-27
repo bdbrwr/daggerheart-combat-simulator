@@ -108,7 +108,7 @@ def targets_beaten(roll, targets: list) -> list:
     ]
 
 
-def targets_hit(roll, targets: list) -> list:
+def targets_hit(roll, targets: list, evasions: dict[int, int]) -> list:
     """The PCs in an area that an adversary's roll actually hit.
 
     The mirror of `targets_beaten`, and separate from it for the reason
@@ -118,7 +118,9 @@ def targets_hit(roll, targets: list) -> list:
     to exist would be the kind of cleverness that hides a mismatch.
     """
     return [
-        target for target in targets if roll.is_critical or roll.total >= target.evasion
+        target
+        for target in targets
+        if roll.is_critical or roll.total >= evasions[id(target)]
     ]
 
 

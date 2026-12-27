@@ -23,6 +23,7 @@ import pytest
 
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
+from combat.policy import take_pc_turn
 from combat.rest import Rest
 from combat.results import AttackResult
 from combat.state import FightState
@@ -281,6 +282,149 @@ def test_ferocity_needs_two_hope():
 
     assert pc.hope_marked == 1
     assert state.token_count(pc, FEROCITY_BONUS) == 0
+
+
+def test_an_area_attack_can_hit_an_ally_but_miss_the_ferocity_holder():
+    pc = _make_level_2_pc(domain_cards_loadout=[FEROCITY])
+    ally = _make_level_2_pc(name="Ally")
+    adversary = _make_adversary()
+    state = _state([pc, ally], [adversary])
+    state.set_token(pc, FEROCITY_BONUS, 2)
+
+    with patch("dice.d20.random.randint", return_value=12):
+        result, struck = adversary.area_attack([pc, ally], fight=state)
+        _, struck_again = adversary.area_attack([pc, ally], fight=state)
+
+    assert result.attack_roll.is_success
+    assert struck == [ally]
+    assert struck_again == [pc, ally]
+
+
+def test_ferocity_expires_on_a_hit_but_not_when_the_holder_is_outside_the_area():
+    pc = _make_level_2_pc(domain_cards_loadout=[FEROCITY])
+    ally = _make_level_2_pc(name="Ally")
+    adversary = _make_adversary()
+    state = _state([pc, ally], [adversary])
+    state.set_token(pc, FEROCITY_BONUS, 2)
+
+    with patch("dice.d20.random.randint", return_value=13):
+        adversary.area_attack([ally], fight=state)
+        attack, struck = adversary.area_attack([pc], fight=state)
+        next_attack, _ = adversary.area_attack([pc], fight=state)
+
+    assert attack.attack_roll.evasion == 13
+    assert struck == [pc]
+    assert next_attack.attack_roll.evasion == 11
+
+
+def test_a_forced_area_reroll_keeps_the_same_ferocity_bonus():
+    pc = _make_level_2_pc(domain_cards_loadout=[FEROCITY])
+    wizard = _make_level_2_pc(name="Wizard", character_class="Wizard", hope_marked=3)
+    adversary = _make_adversary()
+    state = _state([pc, wizard], [adversary])
+    state.set_token(pc, FEROCITY_BONUS, 2)
+
+    with patch("dice.d20.random.randint", side_effect=[20, 12]):
+        attack, struck = adversary.area_attack([pc], fight=state)
+
+    assert wizard.hope_marked == 0
+    assert attack.attack_roll.total == 12
+    assert attack.attack_roll.evasion == 13
+    assert not attack.hit
+    assert not struck
+
+
+def test_an_area_miss_on_a_near_death_ferocity_holder_does_not_prompt_a_reroll():
+    pc = _make_level_2_pc(domain_cards_loadout=[FEROCITY])
+    pc.mark_hp(6)
+    wizard = _make_level_2_pc(name="Wizard", character_class="Wizard", hope_marked=3)
+    adversary = _make_adversary()
+    state = _state([pc, wizard], [adversary])
+    state.set_token(pc, FEROCITY_BONUS, 2)
+
+    with patch("dice.d20.random.randint", return_value=12):
+        _, struck = adversary.area_attack([pc, wizard], fight=state)
+
+    assert struck == [wizard]
+    assert wizard.hope_marked == 3
+
+
+def _take_area_attack_turn(pc, state, *, spread=0.0):
+    with (
+        patch("content.aoe.random.random", return_value=spread),
+        patch("combat.policy.random.shuffle"),
+        patch("content.spellcast.roll_duality", return_value=_roll(5, 6, difficulty=0)),
+        patch("dice.damage.random.randint", return_value=4),
+    ):
+        take_pc_turn(pc, state)
+
+
+def test_ferocity_buys_the_hp_an_area_attack_actually_marked_for_two_hope():
+    pc = _make_level_8_pc(
+        domain_cards_loadout=[SPLINTERING_STRIKE, FEROCITY],
+        primary_weapon="Shortbow",
+        hope_marked=6,
+    )
+    nearly_defeated = _make_adversary(
+        name="Nearly defeated", major_threshold=4, hp_max=1
+    )
+    other = _make_adversary(name="Other", major_threshold=4)
+    missed = _make_adversary(name="Missed", difficulty=40)
+    state = _rested_state([pc], [nearly_defeated, other, missed])
+
+    _take_area_attack_turn(pc, state, spread=0.9)  # Far reaches all three.
+
+    assert (nearly_defeated.hp_marked, other.hp_marked, missed.hp_marked) == (1, 2, 0)
+    assert pc.hope_marked == 3  # One for Splintering Strike, two for Ferocity.
+    with patch("dice.d20.random.randint", return_value=14):
+        boosted, _ = other.area_attack([pc], fight=state)
+        ordinary, _ = other.area_attack([pc], fight=state)
+    assert boosted.attack_roll.evasion == 15
+    assert not boosted.hit
+    assert ordinary.hit
+
+
+def test_ferocity_counts_the_hp_wild_flame_marks_via_stress_overflow():
+    pc = _make_level_8_pc(domain_cards_loadout=["Book of Tyfar", FEROCITY])
+    full_stress = _make_adversary(name="Full Stress", stress_marked=3)
+    other = _make_adversary(name="Other")
+    state = _rested_state([pc], [full_stress, other])
+
+    _take_area_attack_turn(pc, state)
+
+    assert (full_stress.hp_marked, other.hp_marked) == (2, 1)
+    assert pc.hope_marked == 4
+    with patch("dice.d20.random.randint", return_value=14):
+        attack, _ = other.area_attack([pc], fight=state)
+    assert not attack.hit
+    assert attack.attack_roll.evasion == 15
+
+
+@pytest.mark.parametrize(
+    "starting_hope, convert_to_stress, expected_hp",
+    [(6, True, 0), (2, False, 2)],
+    ids=["no-hp-marked", "insufficient-hope"],
+)
+def test_ferocity_does_not_buy_a_bonus_without_hp_marked_and_two_hope(
+    starting_hope, convert_to_stress, expected_hp
+):
+    cards = [SPLINTERING_STRIKE, FEROCITY]
+    if convert_to_stress:
+        cards.append("Grace-Touched")
+    pc = _make_level_8_pc(domain_cards_loadout=cards, hope_marked=starting_hope)
+    field = [
+        _make_adversary(name=name, major_threshold=4)
+        for name in ("First", "Second")
+    ]
+    state = _rested_state([pc], field)
+
+    _take_area_attack_turn(pc, state)
+
+    assert sum(foe.hp_marked for foe in field) == expected_hp
+    assert pc.hope_marked == starting_hope - 1
+    with patch("dice.d20.random.randint", return_value=12):
+        attack, _ = field[0].area_attack([pc], fight=state)
+    assert attack.attack_roll.evasion == 12
 
 
 def test_the_bonus_reaches_the_number_an_adversary_rolls_against():

@@ -45,7 +45,7 @@ handful: each Stress is a whole 1d20+2, so a full track empties into one cast.
 import random
 from dataclasses import replace
 
-from combat.results import AttackResult
+from combat.results import AreaDamage, AttackResult
 from content.aoe import Range, area_difficulty, targets_beaten, targets_in_area
 from content.conditions import (
     CLOAKED,
@@ -591,18 +591,16 @@ def preservation_blast(caster: Holder, target, fight: Fight) -> AttackResult | N
         is_critical=attack_roll.is_critical,
     )
 
-    marked = 0
+    damage = AreaDamage()
     for adversary in caught:
-        marked += adversary.take_damage(
-            damage_roll.total, fight, damage_type=DamageType.MAGIC
-        )
+        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.MAGIC)
 
     fight.note(
         f"{caster.name} looses a preservation blast, catching {len(caught)} "
         f"for {damage_roll.total} each"
     )
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+    return damage.result(
+        attack_roll, damage_roll,
         damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
     )
 
@@ -705,9 +703,9 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
     # one stat block compare equal and a membership test on the objects would drop
     # the second of a pair from the chain.
     reached = {id(adversary) for adversary in area}
-    struck = _shocked(beaten, attack_roll.total, damage_roll.total, fight)
-    marked = sum(hit for _, hit in struck)
-    hit_target = any(foe is target for foe, _ in struck)
+    damage = AreaDamage()
+    struck = _shocked(beaten, attack_roll.total, damage_roll.total, fight, damage)
+    hit_target = any(foe is target for foe in struck)
     fight.note(
         f"{caster.name} looses chain lightning, catching {len(struck)} "
         f"for {damage_roll.total} each"
@@ -723,38 +721,35 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
             break
         wave = targets_in_area(Range.CLOSE, onward)
         reached.update(id(adversary) for adversary in wave)
-        struck = _shocked(wave, attack_roll.total, damage_roll.total, fight)
-        marked += sum(hit for _, hit in struck)
-        hit_target = hit_target or any(foe is target for foe, _ in struck)
+        struck = _shocked(wave, attack_roll.total, damage_roll.total, fight, damage)
+        hit_target = hit_target or any(foe is target for foe in struck)
         if struck:
             fight.note(f"The lightning arcs onward into {len(struck)} more")
 
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+    return damage.result(
+        attack_roll, damage_roll,
         damage_type=DamageType.MAGIC if hit_target else None,
     )
 
 
-def _shocked(targets: list, difficulty: int, damage: int, fight: Fight) -> list:
-    """Which of `targets` fail the reaction roll, and what the lightning cost them.
+def _shocked(
+    targets: list, difficulty: int, amount: int, fight: Fight, damage: AreaDamage
+) -> list:
+    """Damage the targets that fail their Reaction Roll and return them.
 
     A flat d20 against `difficulty` per adversary - no modifier, since adversaries
     have no traits to roll and the SRD's reaction rolls for them are exactly that.
     The Difficulty is passed as `evasion` on purpose; see `dice/d20.py`, which
     keeps that name for the number a d20 has to beat whatever it is called on the
     other side of the table.
-
-    Returns pairs rather than bare adversaries because the caller needs the HP the
-    chain marked in total, and asking each target again afterwards would not say.
     """
     caught = []
     for adversary in targets:
         if roll_d20(evasion=difficulty).is_success:
             fight.note(f"{adversary.name} shrugs off the lightning")
             continue
-        caught.append(
-            (adversary, adversary.take_damage(damage, fight, damage_type=DamageType.MAGIC))
-        )
+        damage.deal(adversary, amount, fight, damage_type=DamageType.MAGIC)
+        caught.append(adversary)
     return caught
 
 
@@ -1494,18 +1489,14 @@ def earthquake(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"for {damage_roll.total}"
     )
 
-    marked = 0
+    damage = AreaDamage()
     for adversary in area:
         if roll_d20(evasion=EARTHQUAKE_REACTION).is_success:
-            marked += adversary.take_damage(
-                halved, fight, damage_type=DamageType.PHYSICAL
-            )
+            damage.deal(adversary, halved, fight, damage_type=DamageType.PHYSICAL)
             fight.note(f"{adversary.name} rides it out, taking {halved}")
             continue
 
-        marked += adversary.take_damage(
-            damage_roll.total, fight, damage_type=DamageType.PHYSICAL
-        )
+        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.PHYSICAL)
         if not adversary.is_defeated:
             fight.apply_condition(
                 adversary,
@@ -1513,9 +1504,7 @@ def earthquake(caster: Holder, target, fight: Fight) -> AttackResult | None:
             )
             fight.note(f"{adversary.name} is thrown down and left Vulnerable")
 
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
-    )
+    return damage.result(attack_roll, damage_roll)
 
 
 # --- Adjust Reality --------------------------------------------------------------
@@ -1657,18 +1646,16 @@ def falling_sky(caster: Holder, target, fight: Fight) -> AttackResult | None:
         is_critical=attack_roll.is_critical,
     )
 
-    marked = 0
+    damage = AreaDamage()
     for adversary in beaten:
-        marked += adversary.take_damage(
-            damage_roll.total, fight, damage_type=DamageType.MAGIC
-        )
+        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.MAGIC)
 
     fight.note(
         f"{caster.name} marks {shards} Stress and brings the sky down on "
         f"{len(beaten)} for {damage_roll.total}"
     )
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+    return damage.result(
+        attack_roll, damage_roll,
         damage_type=DamageType.MAGIC if any(foe is target for foe in beaten) else None,
     )
 

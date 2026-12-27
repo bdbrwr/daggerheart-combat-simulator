@@ -68,7 +68,7 @@ Hit Point pooling is not.
 
 import random
 
-from combat.results import AttackResult
+from combat.results import AreaDamage, AttackResult
 from content.aoe import (
     Range,
     area_difficulty,
@@ -363,22 +363,22 @@ def wild_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
         is_critical=attack_roll.is_critical,
     )
 
-    marked = 0
+    damage = AreaDamage()
     for adversary in caught:
-        marked += adversary.take_damage(
-            damage_roll.total, fight, damage_type=DamageType.MAGIC
-        )
+        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.MAGIC)
         # Not a voluntary cost, so it is marked rather than spent - and an
         # adversary with a full Stress track marks a Hit Point instead, since the
         # SRD's overflow rule applies on both sides of the table.
+        before_stress = adversary.hp_marked
         adversary.mark_stress(1, fight)
+        damage.adversary_hp_marked += max(adversary.hp_marked - before_stress, 0)
 
     fight.note(
         f"{caster.name} looses wild flame, catching {len(caught)} "
         f"for {damage_roll.total} each and a Stress apiece"
     )
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+    return damage.result(
+        attack_roll, damage_roll,
         damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
     )
 
@@ -768,11 +768,14 @@ def fireball(caster: Holder, target, fight: Fight) -> AttackResult | None:
     )
 
     caught = [target] + _splashed(caster, target, fight)
-    marked = 0
+    damage = AreaDamage()
+    adversaries = {id(foe) for foe in fight.living_adversaries}
     hit_target = False
     for creature in caught:
-        taken, hp = _fireball_lands_on(creature, damage_roll.total, fight)
-        marked += hp
+        taken = _fireball_lands_on(
+            creature, damage_roll.total, fight, damage,
+            friendly=id(creature) not in adversaries,
+        )
         if creature is target:
             hit_target = taken > 0
 
@@ -780,8 +783,8 @@ def fireball(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"{caster.name}'s fireball bursts on {target.name}, catching "
         f"{len(caught)} for up to {damage_roll.total}"
     )
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+    return damage.result(
+        attack_roll, damage_roll,
         damage_type=DamageType.MAGIC if hit_target else None,
     )
 
@@ -809,8 +812,10 @@ def _splashed(caster: Holder, target, fight: Fight) -> list:
     return [creature for creature in others if random.random() < odds]
 
 
-def _fireball_lands_on(creature, damage: int, fight: Fight) -> tuple[int, int]:
-    """One creature's save against the blast; returns damage dealt and HP marked.
+def _fireball_lands_on(
+    creature, amount: int, fight: Fight, damage: AreaDamage, *, friendly: bool
+) -> int:
+    """Resolve one creature's save and damage; return the damage dealt.
 
     A flat d20 for an adversary, which carries no traits, and Duality Dice plus
     the best trait for a PC. `roll_d20` and `roll_duality` are called directly
@@ -833,13 +838,13 @@ def _fireball_lands_on(creature, damage: int, fight: Fight) -> tuple[int, int]:
 
     if save.is_critical:
         fight.note(f"{creature.name} is clear of the blast entirely")
-        return 0, 0
+        return 0
 
-    taken = damage if not save.is_success else damage // 2
-    marked = creature.take_damage(taken, fight, damage_type=DamageType.MAGIC)
+    taken = amount if not save.is_success else amount // 2
+    damage.deal(creature, taken, fight, damage_type=DamageType.MAGIC, friendly=friendly)
     if save.is_success:
         fight.note(f"{creature.name} shields against the blast, taking {taken}")
-    return taken, marked
+    return taken
 
 
 # --- Book of Grynn -----------------------------------------------------------
@@ -991,18 +996,16 @@ def wall_of_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
         is_critical=attack_roll.is_critical,
     )
 
-    marked = 0
+    damage = AreaDamage()
     for adversary in caught:
-        marked += adversary.take_damage(
-            damage_roll.total, fight, damage_type=DamageType.MAGIC
-        )
+        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.MAGIC)
 
     fight.note(
         f"{caster.name} raises a wall of flame across {len(caught)} "
         f"for {damage_roll.total} each"
     )
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+    return damage.result(
+        attack_roll, damage_roll,
         damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
     )
 

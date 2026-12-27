@@ -57,7 +57,7 @@ every option on it is live.
 import random
 from dataclasses import replace
 
-from combat.results import AttackResult
+from combat.results import AreaDamage, AttackResult
 from content.aoe import (
     Range,
     area_difficulty,
@@ -336,11 +336,9 @@ def tempest(caster: Holder, target, fight: Fight) -> AttackResult | None:
         is_critical=attack_roll.is_critical,
     )
 
-    marked = 0
+    damage = AreaDamage()
     for adversary in beaten:
-        marked += adversary.take_damage(
-            damage_roll.total, fight, damage_type=DamageType.MAGIC
-        )
+        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.MAGIC)
         if weather == BLIZZARD and not adversary.is_defeated:
             fight.apply_condition(
                 adversary,
@@ -357,8 +355,8 @@ def tempest(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"{caster.name} calls up a {weather.lower()}, catching {len(beaten)} "
         f"for {damage_roll.total}"
     )
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+    return damage.result(
+        attack_roll, damage_roll,
         damage_type=DamageType.MAGIC if any(foe is target for foe in beaten) else None,
     )
 
@@ -779,18 +777,15 @@ def fire_flies(caster: Holder, target, fight: Fight) -> AttackResult | None:
         is_critical=attack_roll.is_critical,
     )
 
-    # Summed across everything caught: the on-hit hooks that read this ask
-    # whether the damage roll marked HP, and it did if any target marked one.
-    marked = sum(
-        adversary.take_damage(damage_roll.total, damage_type=DamageType.MAGIC)
-        for adversary in caught
-    )
+    damage = AreaDamage()
+    for adversary in caught:
+        damage.deal(adversary, damage_roll.total, damage_type=DamageType.MAGIC)
     fight.note(
         f"{caster.name} looses fire flies, catching {len(caught)} "
         f"for {damage_roll.total} each"
     )
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+    return damage.result(
+        attack_roll, damage_roll,
         damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
     )
 
@@ -1043,20 +1038,14 @@ def towering_stalk(caster: Holder, target, fight: Fight) -> AttackResult | None:
         + total_extra_damage(caster, target, attack_roll, fight),
         is_critical=attack_roll.is_critical,
     )
-    # Summed across everything caught, the way Fire Flies sums: the on-hit hooks
-    # that read this ask whether the damage roll marked HP, and it did if any
-    # target marked one.
-    marked = sum(
-        adversary.take_damage(damage_roll.total, fight, damage_type=DamageType.PHYSICAL)
-        for adversary in caught
-    )
+    damage = AreaDamage()
+    for adversary in caught:
+        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.PHYSICAL)
     fight.note(
         f"{caster.name}'s stalk erupts, lifting {len(caught)} and dropping them "
         f"for {damage_roll.total} each"
     )
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
-    )
+    return damage.result(attack_roll, damage_roll)
 
 
 # --- Death Grip --------------------------------------------------------------
@@ -1156,7 +1145,7 @@ def death_grip(caster: Holder, target, fight: Fight) -> AttackResult | None:
     chosen = random.choice(options) if len(options) > 1 else options[0]
 
     damage_roll = None
-    marked = 0
+    damage = AreaDamage()
     if chosen == VINES:
         damage_roll = roll_damage(
             dice_groups=[DiceGroup(count=DEATH_GRIP_DICE, sides=DEATH_GRIP_DIE)]
@@ -1168,9 +1157,7 @@ def death_grip(caster: Holder, target, fight: Fight) -> AttackResult | None:
             save = roll_d20(evasion=DEATH_GRIP_DIFFICULTY)
             if save.is_success or save.is_critical:
                 continue
-            marked += adversary.take_damage(
-                damage_roll.total, fight, damage_type=DamageType.PHYSICAL
-            )
+            damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.PHYSICAL)
         fight.note(
             f"{caster.name}'s vines lash out at {len(between)} between them "
             f"and {target.name} for {damage_roll.total}"
@@ -1190,9 +1177,7 @@ def death_grip(caster: Holder, target, fight: Fight) -> AttackResult | None:
             target, Condition(name=RESTRAINED, end=when_the_gm_pays, source=caster)
         )
 
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
-    )
+    return damage.result(attack_roll, damage_roll)
 
 
 # --- Healing Field -----------------------------------------------------------

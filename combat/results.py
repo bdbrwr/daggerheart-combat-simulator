@@ -46,6 +46,10 @@ class AttackResult:
     # roll can deal damage without reaching that target.
     damage_type: "DamageType | frozenset[DamageType] | None" = None
 
+    # For a PC area attack, the total newly marked on adversary HP tracks.
+    # Keep the existing hp_marked value for other on-hit consumers.
+    area_adversary_hp_marked: int | None = None
+
     @property
     def made_an_attack(self) -> bool:
         """Whether this action rolled to hit at all.
@@ -59,3 +63,29 @@ class AttackResult:
     @property
     def hit(self) -> bool:
         return self.made_an_attack and bool(self.attack_roll.is_success)
+
+
+@dataclass
+class AreaDamage:
+    """Track both the existing hit total and the HP the attack actually marked."""
+
+    hp_marked: int = 0
+    adversary_hp_marked: int = 0
+
+    def deal(
+        self, target, amount: int, fight=None, *, damage_type=None, friendly=False
+    ) -> None:
+        unmarked = target.hp_unmarked
+        marked = target.take_damage(amount, fight, damage_type=damage_type)
+        self.hp_marked += marked
+        if not friendly:
+            self.adversary_hp_marked += min(marked, unmarked)
+
+    def result(self, attack_roll, damage_roll, *, damage_type=None) -> AttackResult:
+        return AttackResult(
+            attack_roll=attack_roll,
+            damage_roll=damage_roll,
+            hp_marked=self.hp_marked,
+            damage_type=damage_type,
+            area_adversary_hp_marked=self.adversary_hp_marked,
+        )
