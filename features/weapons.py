@@ -46,7 +46,7 @@ def reliable(attacker: Holder, target, fight: Fight, trait: str = "") -> int:
 
 
 def _extra_die_discarding_the_lowest(
-    attacker: Holder, weapon, pool: DamagePool, fight=None, roll=None
+    attacker: Holder, weapon, pool: DamagePool, fight=None
 ) -> DamagePool:
     """Roll one more of the weapon's own dice, then throw the lowest away.
 

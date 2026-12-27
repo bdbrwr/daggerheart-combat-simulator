@@ -1036,7 +1036,7 @@ def restoration(caster: Holder, fight: Fight) -> bool:
     if fight is None or not _stock_restoration(caster, fight):
         return False
 
-    touches = _restoration_candidates(caster, fight)
+    touches = _restoration_candidates(fight)
     if not touches:
         return False
 
@@ -1082,7 +1082,7 @@ def _stock_restoration(caster: Holder, fight: Fight) -> bool:
     return fight.token_count(caster, RESTORATION_TOKENS) > 0
 
 
-def _restoration_candidates(caster: Holder, fight: Fight) -> list:
+def _restoration_candidates(fight: Fight) -> list:
     """Every touch that would restore something, as (PC, what) pairs.
 
     HP before Stress on any one PC - the `elif` is the Healing Hands ruling, that
