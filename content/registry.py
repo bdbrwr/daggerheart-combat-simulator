@@ -454,12 +454,7 @@ def severity_response(name: str, unmodelled: Iterable[str] = ()):
     than assume it's there.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_severity_responses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_severity_responses, name, unmodelled)
 
 
 def ally_damage_bonus(name: str, unmodelled: Iterable[str] = ()):
@@ -487,12 +482,7 @@ def ally_damage_bonus(name: str, unmodelled: Iterable[str] = ()):
     `total_damage_bonus` it mirrors.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_ally_damage_bonuses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_ally_damage_bonuses, name, unmodelled)
 
 
 def ally_on_spotlight(name: str, unmodelled: Iterable[str] = ()):
@@ -519,12 +509,7 @@ def ally_on_spotlight(name: str, unmodelled: Iterable[str] = ()):
     adversary does with it.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_ally_on_spotlights, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_ally_on_spotlights, name, unmodelled)
 
 
 def adversary_on_spotlight(name: str, unmodelled: Iterable[str] = ()):
@@ -557,12 +542,7 @@ def adversary_on_spotlight(name: str, unmodelled: Iterable[str] = ()):
     a resource anybody is competing for.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_adversary_on_spotlights, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_adversary_on_spotlights, name, unmodelled)
 
 
 def on_stress_marked(name: str, unmodelled: Iterable[str] = ()):
@@ -594,12 +574,7 @@ def on_stress_marked(name: str, unmodelled: Iterable[str] = ()):
     `stress_unmarked` afterwards can see that for itself.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_on_stress_marked, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_on_stress_marked, name, unmodelled)
 
 
 def on_ally_defeated(name: str, unmodelled: Iterable[str] = ()):
@@ -627,12 +602,7 @@ def on_ally_defeated(name: str, unmodelled: Iterable[str] = ()):
     carries a fight, so there is no way to be defeated without the field hearing it.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_ally_defeats, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_ally_defeats, name, unmodelled)
 
 
 def attack_roll_bonus(name: str, unmodelled: Iterable[str] = ()):
@@ -662,12 +632,7 @@ def attack_roll_bonus(name: str, unmodelled: Iterable[str] = ()):
     it twice.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_attack_roll_bonuses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_attack_roll_bonuses, name, unmodelled)
 
 
 def live_difficulty_bonus(name: str, unmodelled: Iterable[str] = ()):
@@ -698,12 +663,7 @@ def live_difficulty_bonus(name: str, unmodelled: Iterable[str] = ()):
     reason.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_live_difficulty_bonuses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_live_difficulty_bonuses, name, unmodelled)
 
 
 def stress_refusal(name: str, unmodelled: Iterable[str] = ()):
@@ -728,12 +688,7 @@ def stress_refusal(name: str, unmodelled: Iterable[str] = ()):
     The first answer wins, since Stress is refused once.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_stress_refusals, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_stress_refusals, name, unmodelled)
 
 
 def critical_refusal(name: str, unmodelled: Iterable[str] = ()):
@@ -759,12 +714,7 @@ def critical_refusal(name: str, unmodelled: Iterable[str] = ()):
     The first answer wins; a bonus is denied once.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_critical_refusals, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_critical_refusals, name, unmodelled)
 
 
 def reaction_roll_bonus(name: str, unmodelled: Iterable[str] = ()):
@@ -790,12 +740,7 @@ def reaction_roll_bonus(name: str, unmodelled: Iterable[str] = ()):
     has the party's own bonus machinery.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_reaction_roll_bonuses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_reaction_roll_bonuses, name, unmodelled)
 
 
 def on_party_spotlight(name: str, unmodelled: Iterable[str] = ()):
@@ -830,12 +775,7 @@ def on_party_spotlight(name: str, unmodelled: Iterable[str] = ()):
     One call site, in `combat/fight.py`'s `_take_pc_spotlight`.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_party_spotlights, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_party_spotlights, name, unmodelled)
 
 
 def adversary_on_damaged(name: str, unmodelled: Iterable[str] = ()):
@@ -862,12 +802,7 @@ def adversary_on_damaged(name: str, unmodelled: Iterable[str] = ()):
     claim on; range is the feature's business, answered by the area rule.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_adversary_on_damaged, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_adversary_on_damaged, name, unmodelled)
 
 
 def severity_increase(name: str, unmodelled: Iterable[str] = ()):
@@ -893,12 +828,7 @@ def severity_increase(name: str, unmodelled: Iterable[str] = ()):
     current name; that's the state of things rather than a decision anyone made.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_severity_increases, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_severity_increases, name, unmodelled)
 
 
 def damage_die_reroll(name: str, unmodelled: Iterable[str] = ()):
@@ -926,12 +856,7 @@ def damage_die_reroll(name: str, unmodelled: Iterable[str] = ()):
     See SIMULATION-RULES.md on the ordering.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_damage_die_rerolls, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_damage_die_rerolls, name, unmodelled)
 
 
 def hp_transfer(name: str, unmodelled: Iterable[str] = ()):
@@ -959,12 +884,7 @@ def hp_transfer(name: str, unmodelled: Iterable[str] = ()):
     somebody it would still answer with when asked about them.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_hp_transfers, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_hp_transfers, name, unmodelled)
 
 
 def damage_floor(name: str, unmodelled: Iterable[str] = ()):
@@ -994,12 +914,7 @@ def damage_floor(name: str, unmodelled: Iterable[str] = ()):
     Hit Points".
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_damage_floors, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_damage_floors, name, unmodelled)
 
 
 def on_targeted(name: str, unmodelled: Iterable[str] = ()):
@@ -1027,12 +942,7 @@ def on_targeted(name: str, unmodelled: Iterable[str] = ()):
     holder Vulnerable in time for the attack that provoked it.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_targetings, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_targetings, name, unmodelled)
 
 
 def on_effect_landed(name: str, unmodelled: Iterable[str] = ()):
@@ -1065,12 +975,7 @@ def on_effect_landed(name: str, unmodelled: Iterable[str] = ()):
     read how the action came out as well as that it came out well.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_effect_landings, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_effect_landings, name, unmodelled)
 
 
 def condition_refusal(name: str, unmodelled: Iterable[str] = ()):
@@ -1099,12 +1004,7 @@ def condition_refusal(name: str, unmodelled: Iterable[str] = ()):
     on nothing.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_condition_refusals, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_condition_refusals, name, unmodelled)
 
 
 def damage_die_maximum(name: str, unmodelled: Iterable[str] = ()):
@@ -1136,12 +1036,7 @@ def damage_die_maximum(name: str, unmodelled: Iterable[str] = ()):
     what is left. See SIMULATION-RULES.md on the ordering.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_damage_die_maximums, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_damage_die_maximums, name, unmodelled)
 
 
 def extra_armor_slot(name: str, unmodelled: Iterable[str] = ()):
@@ -1172,12 +1067,7 @@ def extra_armor_slot(name: str, unmodelled: Iterable[str] = ()):
     untouched - which is most of what Brace costs.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_extra_armor_slots, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_extra_armor_slots, name, unmodelled)
 
 
 def help_bonus(name: str, unmodelled: Iterable[str] = ()):
@@ -1198,12 +1088,7 @@ def help_bonus(name: str, unmodelled: Iterable[str] = ()):
     content here may spend the roller's resources on it.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_help_bonuses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_help_bonuses, name, unmodelled)
 
 
 def immunity(name: str, unmodelled: Iterable[str] = ()):
@@ -1215,23 +1100,13 @@ def immunity(name: str, unmodelled: Iterable[str] = ()):
     the caller learning anything about which content is involved.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_immunities, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_immunities, name, unmodelled)
 
 
 def guard(name: str, unmodelled: Iterable[str] = ()):
     """Register content that lets its holder take a hit aimed at an ally."""
 
-    def register(function: Callable) -> Callable:
-        _claim(_guards, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_guards, name, unmodelled)
 
 
 def action(name: str, unmodelled: Iterable[str] = ()):
@@ -1243,12 +1118,7 @@ def action(name: str, unmodelled: Iterable[str] = ()):
     better use of the roll than a weapon attack is its own decision to make.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_actions, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_actions, name, unmodelled)
 
 
 def free(name: str, unmodelled: Iterable[str] = ()):
@@ -1259,12 +1129,7 @@ def free(name: str, unmodelled: Iterable[str] = ()):
     returning True has a cost even though no dice were involved.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_free_abilities, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_free_abilities, name, unmodelled)
 
 
 def ally_free_ability(name: str, unmodelled: Iterable[str] = ()):
@@ -1294,12 +1159,7 @@ def ally_free_ability(name: str, unmodelled: Iterable[str] = ()):
     same budget, so a PC cannot cash a die *and* fire two cards of their own.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_ally_free_abilities, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_ally_free_abilities, name, unmodelled)
 
 
 def damage_bonus(name: str, unmodelled: Iterable[str] = ()):
@@ -1309,12 +1169,7 @@ def damage_bonus(name: str, unmodelled: Iterable[str] = ()):
     it can change how many HP a hit marks rather than only the number printed.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_damage_bonuses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_damage_bonuses, name, unmodelled)
 
 
 def extra_damage(name: str, unmodelled: Iterable[str] = ()):
@@ -1339,12 +1194,7 @@ def extra_damage(name: str, unmodelled: Iterable[str] = ()):
     `fight` may be None, as with `severity_response`.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_extra_damage, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_extra_damage, name, unmodelled)
 
 
 def ally_extra_damage(name: str, unmodelled: Iterable[str] = ()):
@@ -1373,12 +1223,7 @@ def ally_extra_damage(name: str, unmodelled: Iterable[str] = ()):
     `extra_damage` exists rather than dealing a second hit afterwards.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_ally_extra_damage, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_ally_extra_damage, name, unmodelled)
 
 
 def damage_scaling(name: str, unmodelled: Iterable[str] = ()):
@@ -1410,12 +1255,7 @@ def damage_scaling(name: str, unmodelled: Iterable[str] = ()):
     so content that spends a charge here has spent it.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_damage_scalings, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_damage_scalings, name, unmodelled)
 
 
 def damage_typing(name: str, unmodelled: Iterable[str] = ()):
@@ -1439,12 +1279,7 @@ def damage_typing(name: str, unmodelled: Iterable[str] = ()):
     uses, and declared as a gap where such content registers.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_damage_typings, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_damage_typings, name, unmodelled)
 
 
 def stress_instead_of_hp(name: str, unmodelled: Iterable[str] = ()):
@@ -1475,12 +1310,7 @@ def stress_instead_of_hp(name: str, unmodelled: Iterable[str] = ()):
     converting into that would mean marking HP again.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_stress_for_hp, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_stress_for_hp, name, unmodelled)
 
 
 def armor_instead_of_stress(name: str, unmodelled: Iterable[str] = ()):
@@ -1509,12 +1339,7 @@ def armor_instead_of_stress(name: str, unmodelled: Iterable[str] = ()):
     inside it.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_armor_for_stress, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_armor_for_stress, name, unmodelled)
 
 
 def fear_conversion(name: str, unmodelled: Iterable[str] = ()):
@@ -1544,12 +1369,7 @@ def fear_conversion(name: str, unmodelled: Iterable[str] = ()):
     except by paying a condition off it.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_fear_conversions, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_fear_conversions, name, unmodelled)
 
 
 def damage_pool(name: str, unmodelled: Iterable[str] = ()):
@@ -1581,12 +1401,7 @@ def damage_pool(name: str, unmodelled: Iterable[str] = ()):
     the die it is adding one of.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_damage_pools, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_damage_pools, name, unmodelled)
 
 
 def activation_limit(name: str, unmodelled: Iterable[str] = ()):
@@ -1602,12 +1417,7 @@ def activation_limit(name: str, unmodelled: Iterable[str] = ()):
     activation, and Relentless says to spend Fear as usual.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_activation_limits, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_activation_limits, name, unmodelled)
 
 
 def spotlight_cost(name: str, unmodelled: Iterable[str] = ()):
@@ -1619,12 +1429,7 @@ def spotlight_cost(name: str, unmodelled: Iterable[str] = ()):
     is otherwise free.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_spotlight_costs, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_spotlight_costs, name, unmodelled)
 
 
 def attack_area(name: str, unmodelled: Iterable[str] = ()):
@@ -1637,12 +1442,7 @@ def attack_area(name: str, unmodelled: Iterable[str] = ()):
     it can't be one option among several or it would only apply half the time.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_attack_areas, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_attack_areas, name, unmodelled)
 
 
 def on_attacked(name: str, unmodelled: Iterable[str] = ()):
@@ -1675,12 +1475,7 @@ def on_attacked(name: str, unmodelled: Iterable[str] = ()):
     half of what these features ask for, which is why this one has grown both.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_on_attacked, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_on_attacked, name, unmodelled)
 
 
 def before_attacked(name: str, unmodelled: Iterable[str] = ()):
@@ -1703,12 +1498,7 @@ def before_attacked(name: str, unmodelled: Iterable[str] = ()):
     it is the only handle the simulator has on how far away they were standing.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_before_attacked, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_before_attacked, name, unmodelled)
 
 
 def death_move_ward(name: str, unmodelled: Iterable[str] = ()):
@@ -1734,12 +1524,7 @@ def death_move_ward(name: str, unmodelled: Iterable[str] = ()):
     one would raise on the paths that don't.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_death_move_wards, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_death_move_wards, name, unmodelled)
 
 
 def adversary_attack_disadvantage(name: str, unmodelled: Iterable[str] = ()):
@@ -1763,12 +1548,7 @@ def adversary_attack_disadvantage(name: str, unmodelled: Iterable[str] = ()):
     two opposed sources.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_adversary_attack_disadvantages, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_adversary_attack_disadvantages, name, unmodelled)
 
 
 def ally_attack_advantage(name: str, unmodelled: Iterable[str] = ()):
@@ -1805,12 +1585,7 @@ def ally_attack_advantage(name: str, unmodelled: Iterable[str] = ()):
     a card that rolls an attack of its own - the gap Reckless already declares.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_ally_attack_advantages, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_ally_attack_advantages, name, unmodelled)
 
 
 def ally_roll_bonus(name: str, unmodelled: Iterable[str] = ()):
@@ -1844,12 +1619,7 @@ def ally_roll_bonus(name: str, unmodelled: Iterable[str] = ()):
     `roll_bonus` carries one; no registrant reads it yet.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_ally_roll_bonuses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_ally_roll_bonuses, name, unmodelled)
 
 
 def ally_extra_armor_slot(name: str, unmodelled: Iterable[str] = ()):
@@ -1871,12 +1641,7 @@ def ally_extra_armor_slot(name: str, unmodelled: Iterable[str] = ()):
     help the Druid, which is the one PC the card does not name.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_ally_extra_armor_slots, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_ally_extra_armor_slots, name, unmodelled)
 
 
 def ally_severity_response(name: str, unmodelled: Iterable[str] = ()):
@@ -1907,12 +1672,7 @@ def ally_severity_response(name: str, unmodelled: Iterable[str] = ()):
     everything that softens gets its say before anything that worsens.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_ally_severity_responses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_ally_severity_responses, name, unmodelled)
 
 
 def attack_missed(name: str, unmodelled: Iterable[str] = ()):
@@ -1939,12 +1699,7 @@ def attack_missed(name: str, unmodelled: Iterable[str] = ()):
     a gap where content registers.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_attack_misses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_attack_misses, name, unmodelled)
 
 
 def attack_advantage(name: str, unmodelled: Iterable[str] = ()):
@@ -1970,12 +1725,7 @@ def attack_advantage(name: str, unmodelled: Iterable[str] = ()):
     it registers.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_attack_advantages, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_attack_advantages, name, unmodelled)
 
 
 def action_roll_advantage(name: str, unmodelled: Iterable[str] = ()):
@@ -2010,12 +1760,7 @@ def action_roll_advantage(name: str, unmodelled: Iterable[str] = ()):
     `domain_cards/PORTED.md`.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_action_roll_advantages, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_action_roll_advantages, name, unmodelled)
 
 
 def damage_multiplier(name: str, unmodelled: Iterable[str] = ()):
@@ -2048,12 +1793,7 @@ def damage_multiplier(name: str, unmodelled: Iterable[str] = ()):
     adversary happened to be listed first.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_damage_multipliers, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_damage_multipliers, name, unmodelled)
 
 
 def damage_resistance(name: str, unmodelled: Iterable[str] = ()):
@@ -2080,12 +1820,7 @@ def damage_resistance(name: str, unmodelled: Iterable[str] = ()):
     so a resistance changes how many HP a hit marks, not just the number rolled.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_damage_resistances, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_damage_resistances, name, unmodelled)
 
 
 def party_attack_disadvantage(name: str, unmodelled: Iterable[str] = ()):
@@ -2111,12 +1846,7 @@ def party_attack_disadvantage(name: str, unmodelled: Iterable[str] = ()):
     Advantage comes out even rather than being hobbled outright.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_party_attack_disadvantages, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_party_attack_disadvantages, name, unmodelled)
 
 
 def attack_advantage_against(name: str, unmodelled: Iterable[str] = ()):
@@ -2144,12 +1874,7 @@ def attack_advantage_against(name: str, unmodelled: Iterable[str] = ()):
     rather than overriding it.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_attack_advantages_against, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_attack_advantages_against, name, unmodelled)
 
 
 def party_target_override(name: str, unmodelled: Iterable[str] = ()):
@@ -2171,12 +1896,7 @@ def party_target_override(name: str, unmodelled: Iterable[str] = ()):
     the PC then does to it - a weapon swing, a domain card - is still theirs.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_party_target_overrides, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_party_target_overrides, name, unmodelled)
 
 
 def on_party_attack_roll(name: str, unmodelled: Iterable[str] = ()):
@@ -2192,12 +1912,7 @@ def on_party_attack_roll(name: str, unmodelled: Iterable[str] = ()):
     roll belongs on `convert_party_roll`, which is asked first.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_on_party_attack_rolls, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_on_party_attack_rolls, name, unmodelled)
 
 
 def convert_party_roll(name: str, unmodelled: Iterable[str] = ()):
@@ -2220,12 +1935,7 @@ def convert_party_roll(name: str, unmodelled: Iterable[str] = ()):
     while an outcome is still being settled, the other after it is.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_party_roll_conversions, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_party_roll_conversions, name, unmodelled)
 
 
 def skip_spotlight(name: str, unmodelled: Iterable[str] = ()):
@@ -2252,12 +1962,7 @@ def skip_spotlight(name: str, unmodelled: Iterable[str] = ()):
     weight of the feature.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_skip_spotlight, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_skip_spotlight, name, unmodelled)
 
 
 def spotlight_while_defeated(name: str, unmodelled: Iterable[str] = ()):
@@ -2285,12 +1990,7 @@ def spotlight_while_defeated(name: str, unmodelled: Iterable[str] = ()):
     decides who is on the GM's list.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_spotlight_while_defeated, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_spotlight_while_defeated, name, unmodelled)
 
 
 def on_spotlight(name: str, unmodelled: Iterable[str] = ()):
@@ -2308,12 +2008,7 @@ def on_spotlight(name: str, unmodelled: Iterable[str] = ()):
     consumes it.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_on_spotlight, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_on_spotlight, name, unmodelled)
 
 
 def standard_damage(name: str, unmodelled: Iterable[str] = ()):
@@ -2341,12 +2036,7 @@ def standard_damage(name: str, unmodelled: Iterable[str] = ()):
     roll would pay out on a miss.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_standard_damage, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_standard_damage, name, unmodelled)
 
 
 def standard_damage_type(name: str, unmodelled: Iterable[str] = ()):
@@ -2368,12 +2058,7 @@ def standard_damage_type(name: str, unmodelled: Iterable[str] = ()):
     is called from several places that have no fight to pass.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_standard_damage_types, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_standard_damage_types, name, unmodelled)
 
 
 def difficulty_bonus(name: str, unmodelled: Iterable[str] = ()):
@@ -2398,12 +2083,7 @@ def difficulty_bonus(name: str, unmodelled: Iterable[str] = ()):
     place, and the knob is in the JSON where it can be tuned per adversary.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_difficulty_bonuses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_difficulty_bonuses, name, unmodelled)
 
 
 def on_damaged(name: str, unmodelled: Iterable[str] = ()):
@@ -2446,12 +2126,7 @@ def on_damaged(name: str, unmodelled: Iterable[str] = ()):
     only", so missing data can only ever fail to fire something.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_on_damaged, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_on_damaged, name, unmodelled)
 
 
 def ally_on_damaged(name: str, unmodelled: Iterable[str] = ()):
@@ -2484,12 +2159,7 @@ def ally_on_damaged(name: str, unmodelled: Iterable[str] = ()):
     the party is the "you or your allies" every registrant means.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_ally_on_damaged, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_ally_on_damaged, name, unmodelled)
 
 
 def direct_damage(name: str, unmodelled: Iterable[str] = ()):
@@ -2501,12 +2171,7 @@ def direct_damage(name: str, unmodelled: Iterable[str] = ()):
     and because a feature may well want to say "only on a critical" one day.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_direct_damage, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_direct_damage, name, unmodelled)
 
 
 def on_hit(name: str, unmodelled: Iterable[str] = ()):
@@ -2516,12 +2181,7 @@ def on_hit(name: str, unmodelled: Iterable[str] = ()):
     extends a successful attack rather than being an attack of its own.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_on_hits, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_on_hits, name, unmodelled)
 
 
 def ally_on_hit(name: str, unmodelled: Iterable[str] = ()):
@@ -2547,12 +2207,7 @@ def ally_on_hit(name: str, unmodelled: Iterable[str] = ()):
     registrant is asked about every party attack.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_ally_on_hits, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_ally_on_hits, name, unmodelled)
 
 
 def adversary_target_override(name: str, unmodelled: Iterable[str] = ()):
@@ -2574,12 +2229,7 @@ def adversary_target_override(name: str, unmodelled: Iterable[str] = ()):
     standard attack, an Action feature - is still the GM's.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_adversary_target_overrides, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_adversary_target_overrides, name, unmodelled)
 
 
 def evasion_bonus(name: str, unmodelled: Iterable[str] = ()):
@@ -2603,12 +2253,7 @@ def evasion_bonus(name: str, unmodelled: Iterable[str] = ()):
     and reused for the shared roll, any replacement, and that target's check.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_evasion_bonuses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_evasion_bonuses, name, unmodelled)
 
 
 def ally_damage_reduction(name: str, unmodelled: Iterable[str] = ()):
@@ -2640,12 +2285,7 @@ def ally_damage_reduction(name: str, unmodelled: Iterable[str] = ()):
     needs one yet, so there isn't one.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_ally_damage_reductions, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_ally_damage_reductions, name, unmodelled)
 
 
 def hope_die(name: str, unmodelled: Iterable[str] = ()):
@@ -2660,12 +2300,7 @@ def hope_die(name: str, unmodelled: Iterable[str] = ()):
     it. Content that wants to be choosier should decline before claiming.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_hope_dice, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_hope_dice, name, unmodelled)
 
 
 def roll_bonus(name: str, unmodelled: Iterable[str] = ()):
@@ -2689,12 +2324,7 @@ def roll_bonus(name: str, unmodelled: Iterable[str] = ()):
     registrant, so a caller that has nothing to say passes nothing.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_roll_bonuses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_roll_bonuses, name, unmodelled)
 
 
 def spellcast_bonus(name: str, unmodelled: Iterable[str] = ()):
@@ -2724,12 +2354,7 @@ def spellcast_bonus(name: str, unmodelled: Iterable[str] = ()):
     `roll_duality` by hand against a flat printed Difficulty.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_spellcast_bonuses, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_spellcast_bonuses, name, unmodelled)
 
 
 def attack_failed(name: str, unmodelled: Iterable[str] = ()):
@@ -2758,12 +2383,7 @@ def attack_failed(name: str, unmodelled: Iterable[str] = ()):
     where it registers.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_attack_failures, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_attack_failures, name, unmodelled)
 
 
 def on_roll(name: str, unmodelled: Iterable[str] = ()):
@@ -2773,12 +2393,7 @@ def on_roll(name: str, unmodelled: Iterable[str] = ()):
     for content keyed on rolling with Fear, failing, or critting.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_on_rolls, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_on_rolls, name, unmodelled)
 
 
 def ally_on_roll(name: str, unmodelled: Iterable[str] = ()):
@@ -2809,12 +2424,7 @@ def ally_on_roll(name: str, unmodelled: Iterable[str] = ()):
     an ally's roll rather than anybody's.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_ally_on_rolls, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_ally_on_rolls, name, unmodelled)
 
 
 def reroll(name: str, unmodelled: Iterable[str] = ()):
@@ -2837,12 +2447,7 @@ def reroll(name: str, unmodelled: Iterable[str] = ()):
     pay second.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_rerolls, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_rerolls, name, unmodelled)
 
 
 def move_rescind(name: str, unmodelled: Iterable[str] = ()):
@@ -2883,12 +2488,7 @@ def move_rescind(name: str, unmodelled: Iterable[str] = ()):
     - which means content may spend a per-rest use on the spot.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_move_rescinds, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_move_rescinds, name, unmodelled)
 
 
 def force_reroll(name: str, unmodelled: Iterable[str] = ()):
@@ -2906,12 +2506,7 @@ def force_reroll(name: str, unmodelled: Iterable[str] = ()):
     badly hurt they are is exactly what makes an ordinary hit worth stopping.
     """
 
-    def register(function: Callable) -> Callable:
-        _claim(_force_rerolls, name, function)
-        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
-        return function
-
-    return register
+    return _register_hook(_force_rerolls, name, unmodelled)
 
 
 def no_combat_effect(name: str, reason: str) -> None:
@@ -3038,6 +2633,19 @@ def feature_parameter(holder, name: str) -> str | None:
         if canonical(base_name(written)) == canonical(name):
             return parameter(written)
     return None
+
+
+def _register_hook(
+    table: dict[str, Callable], name: str, unmodelled: Iterable[str]
+) -> Callable[[Callable], Callable]:
+    """Build a decorator that claims the hook before consuming its declared gaps."""
+
+    def register(function: Callable) -> Callable:
+        _claim(table, name, function)
+        _assess(name, Status.MODELLED, function.__module__, unmodelled=tuple(unmodelled))
+        return function
+
+    return register
 
 
 def _claim(table: dict[str, Callable], name: str, function: Callable) -> None:

@@ -134,16 +134,41 @@ def test_two_hooks_on_one_name_merge_their_gaps():
     assert assess("Two Hook Card").unmodelled == ("softening gap", "guarding gap")
 
 
+def test_hook_returns_the_callback_and_assesses_its_module_at_registration():
+    def softens(holder, amount, hp_to_mark, fight, damage_type):
+        return hp_to_mark
+
+    softens.__module__ = "example.card_definitions"
+    name = "Card With Deferred Gaps"
+    gaps = iter(["softening gap", "another gap"])
+    register = severity_response(name, unmodelled=gaps)
+
+    assert assess(name).status is Status.UNIMPLEMENTED
+    assert next(gaps) == "softening gap"
+    assert register(softens) is softens
+
+    assessment = assess(name)
+    assert assessment.status is Status.MODELLED
+    assert assessment.source == "example.card_definitions"
+    assert assessment.unmodelled == ("another gap",)
+    assert list(gaps) == []
+
+
 def test_two_different_functions_cannot_claim_one_name():
     @severity_response("Contested Card")
     def _first(character, amount, hp_to_mark, fight=None):
         return hp_to_mark
 
+    before = assess("Contested Card")
+    gaps = iter(["a gap from the second callback"])
     with pytest.raises(ValueError, match="Names have to be unique"):
 
-        @severity_response("Contested Card")
+        @severity_response("contested card", unmodelled=gaps)
         def _second(character, amount, hp_to_mark, fight=None):
             return hp_to_mark
+
+    assert list(gaps) == ["a gap from the second callback"]
+    assert assess("Contested Card") == before
 
 
 # --- The report --------------------------------------------------------------
