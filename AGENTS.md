@@ -31,6 +31,8 @@ Read [README.md](README.md) for what the simulator does and how to run it. This 
 
 ## Agent skills
 
+For implementation, load the OpenCode skill ID `implement` or `implement-spec` (in prompts, `@implement` or `@implement-spec`). The repo-owned definitions under `.opencode/skills/` take precedence over the imported copies. If a guide names `/implement`, `/implement-spec`, or links directly to an imported `SKILL.md` for either one, resolve it by skill ID instead of following that path. Keep local workflow changes in `.opencode/skills/` so upstream updates can refresh `.agents/skills/` independently.
+
 ### Issue tracker
 
 Issues and specs live in GitHub Issues for `bdbrwr/daggerheart-combat-simulator`. See [issue-tracker.md](docs/agents/issue-tracker.md).
