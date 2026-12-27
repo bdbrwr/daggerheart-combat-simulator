@@ -54,7 +54,7 @@ that costs nothing at all.
 
 import random
 
-from combat.results import AttackResult
+from combat.results import AreaDamage, AttackResult
 from content.aoe import (
     Range,
     area_difficulty,
@@ -126,31 +126,23 @@ def ferocity(attacker: Holder, target, result, fight: Fight) -> None:
     roll a player couldn't see. It does mean the common case is 2 Hope for +1
     Evasion against one attack.
 
-    Keyed on HP **marked**, not damage dealt - `result.hp_marked` is what the hit
-    finally cost after thresholds, an Armor Slot and any resistance, which is
-    what the card asks for.
+    Keyed on HP **marked**, not damage dealt. An area attack buys the bonus once
+    for the total newly marked across its targets, capped by each one's free HP.
     """
-    if result.hp_marked < 1:
+    marked = result.area_adversary_hp_marked
+    if marked is None:
+        marked = result.hp_marked
+    if marked < 1:
         return
     if not attacker.can_spend_hope(FEROCITY_HOPE):
         return
 
     attacker.spend_hope(FEROCITY_HOPE)
-    fight.set_token(attacker, FEROCITY_BONUS, result.hp_marked)
-    fight.note(
-        f"{attacker.name} spends 2 Hope on Ferocity (+{result.hp_marked} Evasion)"
-    )
+    fight.set_token(attacker, FEROCITY_BONUS, marked)
+    fight.note(f"{attacker.name} spends 2 Hope on Ferocity (+{marked} Evasion)")
 
 
-@evasion_bonus(
-    FEROCITY,
-    unmodelled=[
-        "An adversary's **area** attack doesn't consult the bonus - that "
-        "resolves one roll against the lowest Evasion on the field and then "
-        "re-checks each target, and a per-target bonus can't reach into that. "
-        "So Ferocity protects against single-target attacks only",
-    ],
-)
+@evasion_bonus(FEROCITY)
 def ferocity_evades(holder: Holder, attacker, fight: Fight) -> int:
     """The bonus Ferocity bought, spent on the attack now being rolled.
 
@@ -1112,23 +1104,22 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
     )
 
     damage_type = dealt_damage_type(holder, target, weapon.damage_type, fight)
-    marked = 0
+    damage = AreaDamage()
     for adversary, share in _splintered(damage_roll.total, beaten):
         # "Before you deal damage to each target, roll an additional damage die
         # and add its result" - one more of the weapon's own dice, per target.
         extra = roll_damage(dice_groups=[DiceGroup(count=1, sides=weapon.damage_die)])
-        marked += adversary.take_damage(
-            share + extra.total, fight, damage_type=damage_type
+        damage.deal(
+            adversary, share + extra.total, fight, damage_type=damage_type
         )
         fight.note(
             f"{adversary.name} takes {share} of it, and {extra.total} more from the "
             f"splinter"
         )
 
-    return AttackResult(
-        attack_roll=attack_roll,
-        damage_roll=damage_roll,
-        hp_marked=marked,
+    return damage.result(
+        attack_roll,
+        damage_roll,
         damage_type=(
             damage_type_named(damage_type) if any(foe is target for foe in beaten) else None
         ),
@@ -1348,7 +1339,7 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
     )
 
     faces = sorted(face for group in damage_roll.die_results for face in group)
-    marked = 0
+    damage = AreaDamage()
     target_damage_type = None
     # Shuffled first, so two adversaries the order cannot separate are not
     # separated by the order the encounter spawned them in.
@@ -1371,17 +1362,12 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
         ]
 
         damage_type = dealt_damage_type(holder, struck, weapon.damage_type, fight)
-        marked += struck.take_damage(bundle, fight, damage_type=damage_type)
+        damage.deal(struck, bundle, fight, damage_type=damage_type)
         if struck is target and bundle > 0:
             target_damage_type = damage_type_named(damage_type)
         fight.note(f"{struck.name} takes {bundle} as the run goes past")
 
-    return AttackResult(
-        attack_roll=attack_roll,
-        damage_roll=damage_roll,
-        hp_marked=marked,
-        damage_type=target_damage_type,
-    )
+    return damage.result(attack_roll, damage_roll, damage_type=target_damage_type)
 
 
 # --- Swift Step ------------------------------------------------------------------

@@ -2599,11 +2599,8 @@ def evasion_bonus(name: str, unmodelled: Iterable[str] = ()):
     you", so it is consumed when consulted; asking again inside a forced reroll
     would spend it twice on one attack.
 
-    One call site, in `Adversary.attack`. An **area attack does not consult it**:
-    that resolves one roll against the lowest Evasion present and then re-checks
-    each target, so a per-target bonus would have to reach into `content/aoe.py`,
-    which has no fight to dispatch with. Declared as a gap where content
-    registers.
+    In `Adversary.area_attack`, each target's effective Evasion is fixed once
+    and reused for the shared roll, any replacement, and that target's check.
     """
 
     def register(function: Callable) -> Callable:

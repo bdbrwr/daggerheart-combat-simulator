@@ -67,7 +67,7 @@ written as the card's own clause.
 import random
 from dataclasses import replace
 
-from combat.results import AttackResult
+from combat.results import AreaDamage, AttackResult
 from content.aoe import (
     Range,
     area_difficulty,
@@ -1119,23 +1119,19 @@ def ground_pound(holder: Holder, target, fight: Fight) -> AttackResult | None:
         is_critical=attack_roll.is_critical,
     )
 
-    marked = 0
+    damage = AreaDamage()
     for adversary in caught:
         # A flat d20 against the printed Difficulty; see `dice/d20.py` for why the
         # number is passed as `evasion`.
         saved = roll_d20(evasion=GROUND_POUND_DIFFICULTY).is_success
         dealt = damage_roll.total // 2 if saved else damage_roll.total
-        marked += adversary.take_damage(
-            dealt, fight, damage_type=DamageType.PHYSICAL
-        )
+        damage.deal(adversary, dealt, fight, damage_type=DamageType.PHYSICAL)
 
     fight.note(
         f"{holder.name} pounds the ground, catching {len(caught)} for "
         f"{damage_roll.total}"
     )
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
-    )
+    return damage.result(attack_roll, damage_roll)
 
 
 # --- Unbreakable -------------------------------------------------------------------

@@ -71,7 +71,7 @@ for a single Stress, and brings *Spectral* with it.
 
 import random
 
-from combat.results import AttackResult
+from combat.results import AreaDamage, AttackResult
 from content.aoe import Range, area_difficulty, targets_beaten, targets_in_area
 from content.conditions import (
     HIDDEN,
@@ -198,20 +198,20 @@ def rain_of_blades(caster: Holder, target, fight: Fight) -> AttackResult | None:
         is_critical=attack_roll.is_critical,
     )
 
-    marked = 0
+    damage = AreaDamage()
     for adversary in caught:
         dealt = damage_roll.total
         if fight.is_vulnerable(adversary):
             extra = roll_damage(dice_groups=[DiceGroup(count=1, sides=VULNERABLE_DIE)])
             dealt += extra.total
-        marked += adversary.take_damage(dealt, fight, damage_type=DamageType.MAGIC)
+        damage.deal(adversary, dealt, fight, damage_type=DamageType.MAGIC)
 
     fight.note(
         f"{caster.name} looses a rain of blades, catching {len(caught)} "
         f"for {damage_roll.total} each"
     )
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+    return damage.result(
+        attack_roll, damage_roll,
         damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
     )
 

@@ -934,7 +934,7 @@ batch. **Verified against the printed page** (SRD p. 122).
 
 | Card | Disposition |
 |---|---|
-| **Ferocity** (2) | Modelled. 2 Hope after a landed hit buys Evasion equal to the HP it marked, spent on the next attack that comes in |
+| **Ferocity** (2) | Modelled. 2 Hope buys Evasion equal to the HP marked, summed across adversaries for an area attack, until after the next attack targeting the holder |
 | **Strategic Approach** (2) | Modelled. A token per adversary, always buying the d8; empty if the party took no long rest |
 | **Untouchable** (1) | Character Sheet - a sheet carries Evasion resolved, so running it would count it twice |
 | **Deft Maneuvers** (1) | Insignificant - +1 on one attack roll, once per rest |
@@ -943,9 +943,10 @@ batch. **Verified against the printed page** (SRD p. 122).
 One piece of shared machinery: **`evasion_bonus`**. Evasion was a fixed number
 until this batch - a sheet carries it resolved and `Adversary.attack` read it
 straight off - so nothing could change it once a fight had started. Asked once
-per attack and outside the reroll closure, because Ferocity's bonus lasts only
+per targeted PC and outside the reroll closure, because Ferocity's bonus lasts only
 "until after the next attack made against you" and asking twice would spend it
-twice. Area attacks don't consult it, which is declared as a gap.
+twice. An area attack snapshots each target's effective Evasion for the shared
+roll and individual hit checks.
 
 **Three of these five are about not being hit, and only one is modelled.** Worth
 knowing why they split the way they did, because the reasons are all different:

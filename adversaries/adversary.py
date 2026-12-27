@@ -413,9 +413,8 @@ class Adversary:
         The party is offered a forced reroll here exactly as it is for a
         single-target attack, and for the same reason - the roll hasn't been read
         yet, so replacing it is indistinguishable from having rolled that way. The
-        PC handed to the dispatch is whoever in the area is closest to going down,
-        since content deciding whether the roll is worth stopping is asking about
-        the worst it could do.
+        PC handed to the dispatch is whoever the roll hit who is closest to
+        going down, so a miss against a near-death PC cannot prompt a reroll.
         """
         if not targets:
             return AttackResult(attack_roll=None, damage_roll=None), []
@@ -427,25 +426,40 @@ class Adversary:
             self, targets[0], fight
         )
 
-        def swing():
+        # Commit each target's Evasion once. The shared roll and any replacement
+        # must use the same bonuses for this attack.
+        evasions = {
+            id(target): target.evasion + total_evasion_bonus(target, self, fight)
+            for target in targets
+        }
+
+        area_evasion = min(evasions.values())
+
+        def swing(evasion):
             return roll_d20(
                 modifier=sweeps_at,
-                # The area rule reads a success as beating *somebody*, so the
-                # roll is checked against the easiest target and each one
-                # re-checked below.
-                evasion=min(target.evasion for target in targets),
+                evasion=evasion,
                 advantage_state=advantage_state,
             )
 
+        initial = swing(area_evasion)
+        threatened = min(
+            targets_hit(initial, targets, evasions) or targets,
+            key=lambda target: target.hp_unmarked,
+        )
+        # Reroll content sees the comparison for the PC it is protecting.
+        # The result returned to the area attack still succeeds on any hit.
+        evasion = evasions[id(threatened)]
         attack_roll = force_adversary_reroll(
             self,
-            min(targets, key=lambda target: target.hp_unmarked),
-            swing(),
-            swing,
+            threatened,
+            replace(initial, evasion=evasion),
+            lambda: swing(evasion),
             fight,
         )
+        attack_roll = replace(attack_roll, evasion=area_evasion)
 
-        struck = targets_hit(attack_roll, targets)
+        struck = targets_hit(attack_roll, targets, evasions)
         if not struck:
             return AttackResult(attack_roll=attack_roll, damage_roll=None), []
 
