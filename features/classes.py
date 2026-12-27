@@ -468,7 +468,7 @@ def ranger_riders(ranger: Holder, target, result, fight: Fight) -> None:
     if result.damage_roll is None:
         return
     _hold_them_off(ranger, target, result, fight)
-    _rangers_focus(ranger, target, result, fight)
+    _rangers_focus(ranger, target, fight)
 
 
 def _hold_them_off(ranger: Holder, target, result, fight: Fight) -> None:
@@ -525,7 +525,7 @@ def _hold_them_off(ranger: Holder, target, result, fight: Fight) -> None:
         )
 
 
-def _rangers_focus(ranger: Holder, target, result, fight: Fight) -> None:
+def _rangers_focus(ranger: Holder, target, fight: Fight) -> None:
     """The Ranger's class feature. A Hope marks a target; damage then costs them Stress.
 
     SRD: spend a Hope and make an attack against a target. On a success, deal
