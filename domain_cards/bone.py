@@ -63,6 +63,7 @@ from content.aoe import (
     targets_beaten,
     targets_in_area,
 )
+from content.damage_types import damage_type_named
 from content.registry import (
     DamagePool,
     Fight,
@@ -1125,7 +1126,12 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
         )
 
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll,
+        damage_roll=damage_roll,
+        hp_marked=marked,
+        damage_type=(
+            damage_type_named(damage_type) if any(foe is target for foe in beaten) else None
+        ),
     )
 
 
@@ -1343,6 +1349,7 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
 
     faces = sorted(face for group in damage_roll.die_results for face in group)
     marked = 0
+    target_damage_type = None
     # Shuffled first, so two adversaries the order cannot separate are not
     # separated by the order the encounter spawned them in.
     remaining = list(beaten)
@@ -1363,15 +1370,17 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
             adversary for adversary in remaining if adversary is not struck
         ]
 
-        marked += struck.take_damage(
-            bundle,
-            fight,
-            damage_type=dealt_damage_type(holder, struck, weapon.damage_type, fight),
-        )
+        damage_type = dealt_damage_type(holder, struck, weapon.damage_type, fight)
+        marked += struck.take_damage(bundle, fight, damage_type=damage_type)
+        if struck is target and bundle > 0:
+            target_damage_type = damage_type_named(damage_type)
         fight.note(f"{struck.name} takes {bundle} as the run goes past")
 
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll,
+        damage_roll=damage_roll,
+        hp_marked=marked,
+        damage_type=target_damage_type,
     )
 
 

@@ -290,7 +290,8 @@ def unleash_chaos(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"for {damage_roll.total}"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC,
     )
 
 
@@ -379,7 +380,8 @@ def cinder_grasp(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"{caster.name} sets {target.name} alight for {damage_roll.total} (On Fire)"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC,
     )
 
 
@@ -600,7 +602,8 @@ def preservation_blast(caster: Holder, target, fight: Fight) -> AttackResult | N
         f"for {damage_roll.total} each"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
     )
 
 
@@ -704,6 +707,7 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
     reached = {id(adversary) for adversary in area}
     struck = _shocked(beaten, attack_roll.total, damage_roll.total, fight)
     marked = sum(hit for _, hit in struck)
+    hit_target = any(foe is target for foe, _ in struck)
     fight.note(
         f"{caster.name} looses chain lightning, catching {len(struck)} "
         f"for {damage_roll.total} each"
@@ -721,11 +725,13 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
         reached.update(id(adversary) for adversary in wave)
         struck = _shocked(wave, attack_roll.total, damage_roll.total, fight)
         marked += sum(hit for _, hit in struck)
+        hit_target = hit_target or any(foe is target for foe, _ in struck)
         if struck:
             fight.note(f"The lightning arcs onward into {len(struck)} more")
 
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC if hit_target else None,
     )
 
 
@@ -1662,7 +1668,8 @@ def falling_sky(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"{len(beaten)} for {damage_roll.total}"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC if any(foe is target for foe in beaten) else None,
     )
 
 

@@ -43,6 +43,7 @@ from content import (
     total_live_difficulty_bonus,
     total_roll_bonus,
 )
+from content.damage_types import damage_type_named
 from content.help import help_with_roll
 from content.registry import (
     ally_granted_attack_advantage,
@@ -366,11 +367,8 @@ def attack_with(
     floor = dealt_damage_floor(attacker, target, fight)
     dealt = max(damage_roll.total, floor) if floor else damage_roll.total
 
-    marked = target.take_damage(
-        dealt,
-        fight,
-        damage_type=dealt_damage_type(attacker, target, weapon.damage_type, fight),
-    )
+    damage_type = dealt_damage_type(attacker, target, weapon.damage_type, fight)
+    marked = target.take_damage(dealt, fight, damage_type=damage_type)
 
     # Content the *target* carries that punishes being hit - the Glass Snake's
     # shards of glass. Asked after the damage lands, because the trigger is a
@@ -383,5 +381,8 @@ def attack_with(
     apply_on_attacked(target, attacker, weapon, dealt, marked, fight)
 
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll,
+        damage_roll=damage_roll,
+        hp_marked=marked,
+        damage_type=damage_type_named(damage_type),
     )

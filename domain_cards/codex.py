@@ -152,7 +152,8 @@ def power_push(caster: Holder, target, fight: Fight) -> AttackResult | None:
     marked = target.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC)
     fight.note(f"{caster.name} casts Power Push at {target.name}")
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC,
     )
 
 
@@ -377,7 +378,8 @@ def wild_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"for {damage_roll.total} each and a Stress apiece"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
     )
 
 
@@ -767,15 +769,20 @@ def fireball(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
     caught = [target] + _splashed(caster, target, fight)
     marked = 0
+    hit_target = False
     for creature in caught:
-        marked += _fireball_lands_on(creature, damage_roll.total, fight)
+        taken, hp = _fireball_lands_on(creature, damage_roll.total, fight)
+        marked += hp
+        if creature is target:
+            hit_target = taken > 0
 
     fight.note(
         f"{caster.name}'s fireball bursts on {target.name}, catching "
         f"{len(caught)} for up to {damage_roll.total}"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC if hit_target else None,
     )
 
 
@@ -802,8 +809,8 @@ def _splashed(caster: Holder, target, fight: Fight) -> list:
     return [creature for creature in others if random.random() < odds]
 
 
-def _fireball_lands_on(creature, damage: int, fight: Fight) -> int:
-    """One creature's save against the blast; returns the HP it marked.
+def _fireball_lands_on(creature, damage: int, fight: Fight) -> tuple[int, int]:
+    """One creature's save against the blast; returns damage dealt and HP marked.
 
     A flat d20 for an adversary, which carries no traits, and Duality Dice plus
     the best trait for a PC. `roll_d20` and `roll_duality` are called directly
@@ -826,13 +833,13 @@ def _fireball_lands_on(creature, damage: int, fight: Fight) -> int:
 
     if save.is_critical:
         fight.note(f"{creature.name} is clear of the blast entirely")
-        return 0
+        return 0, 0
 
     taken = damage if not save.is_success else damage // 2
     marked = creature.take_damage(taken, fight, damage_type=DamageType.MAGIC)
     if save.is_success:
         fight.note(f"{creature.name} shields against the blast, taking {taken}")
-    return marked
+    return taken, marked
 
 
 # --- Book of Grynn -----------------------------------------------------------
@@ -995,7 +1002,8 @@ def wall_of_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"for {damage_roll.total} each"
     )
     return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+        damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
     )
 
 

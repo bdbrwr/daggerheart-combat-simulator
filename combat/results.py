@@ -8,10 +8,14 @@ which side of the table an attack came from.
 """
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from dice.d20 import D20RollResult
 from dice.damage import DamageRollResult
 from dice.duality import DualityRollResult
+
+if TYPE_CHECKING:
+    from content.damage_types import DamageType
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,10 @@ class AttackResult:
     # needs the distinction - Unstoppable grows only on a hit that marked 1 or
     # more HP, which is not the same as a hit that dealt damage.
     hp_marked: int = 0
+
+    # When provided, the resolved damage type for the original target. An area
+    # roll can deal damage without reaching that target.
+    damage_type: "DamageType | frozenset[DamageType] | None" = None
 
     @property
     def made_an_attack(self) -> bool:
