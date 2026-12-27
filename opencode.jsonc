@@ -119,6 +119,11 @@
       "resource": "git push *",
       "effect": "ask"
     },
+    {
+      "action": "shell",
+      "resource": "git push origin --delete work/*",
+      "effect": "ask"
+    },
     // Hard-block common file deletion, privilege escalation, and Git data loss.
     {
       "action": "shell",
@@ -203,11 +208,6 @@
     {
       "action": "shell",
       "resource": "git push -f *",
-      "effect": "deny"
-    },
-    {
-      "action": "shell",
-      "resource": "git push *--delete*",
       "effect": "deny"
     },
     {
