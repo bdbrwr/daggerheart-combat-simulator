@@ -223,7 +223,7 @@ def _run_and_compare(
     experiments,
     runs: int,
     seed: int | None,
-    coverage: CoverageDetail = CoverageDetail.SUMMARY,
+    coverage: CoverageDetail,
 ) -> str:
     """Every variation's full report, with its experiment's comparison underneath.
 
