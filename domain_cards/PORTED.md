@@ -356,6 +356,7 @@ mark any number of Armor Slots is not implemented. Those are different things.
 | **Transcendent Union** | **Modelled**: HP transfer. **Insignificant**: Stress transfer, which changes who marks Stress, not how much is marked. |
 | **Conjured Steeds** | **Out of combat**: conjuring. **Movement**: travel. **Insignificant**: the rider's −2 attack/+2 damage trade. |
 | **Natural Familiar** | **Out of combat**: summoning; loadout holders start each fight with their own familiar and no combat Hope spend. **Modelled**: damage rider. **No effect**: scouting. The familiar is not targetable, so being targeted by an attack does not end the spell in the simulator. The optional flying familiar remains unmodelled. |
+| **Wild Fortress** | **Modelled**: occupants cannot be targeted by attacks or take the Spotlight; attacks aimed at the dome hit automatically until it breaks at 3 marked HP (15/30 thresholds). Non-attack effects can still reach occupants. **Movement**: dome position and voluntary entry or exit. |
 
 ## Level 9
 
@@ -1457,7 +1458,7 @@ The last of level 5, and three domains rather than two at the user's request.
 | Card | Disposition |
 |---|---|
 | **Thorn Skin** (Sg 5) | Modelled, partial. A Hope sprouts a pool of d6s that soak incoming damage and bite back at anything in Melee |
-| **Wild Fortress** (Sg 5) | Modelled, partial. A dome two PCs shelter inside - it soaks everything aimed at them and costs them their spotlights |
+| **Wild Fortress** (Sg 5) | Modelled, partial. Two PCs give up their Spotlights for cover behind an independently attackable dome (updated in #22). |
 | **Smite** (Sp 5) | Modelled, partial. 3 Hope charges a weapon blow that lands **doubled**, and as magic |
 | **Rousing Strike** (V 5) | Modelled, partial. Once per rest, a critical clears a Hit Point on every conscious PC, or 1d4 Stress for anyone at full HP |
 | **Shape Material** (Sp 5) | No combat effect - craft, and there are no objects here to shape |
@@ -1489,11 +1490,10 @@ bought. It is also what stops `_resolve` spinning, since a spotlight that resolv
 into nothing never increments `pc_actions`.
 
 **Wild Fortress is the first card that takes PCs out of the fight**, and the first
-thing with a damage track that is not a combatant. The dome is a pair of tokens on
-its caster: hits aimed at either occupant are returned in full by the card's own
-damage-reduction hook and marked against the dome's printed 15/30, and it releases
-both of them at 3. The `SHELTERED` condition carries no `end`, because what ends
-it happens to the dome and a dome is never offered an announced moment.
+thing with a damage track that is not a combatant. The initial port redirected
+damage from occupants. [#22](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/22)
+replaced that shortcut: attacks choose the dome, not its occupants, and the
+dome's destruction releases the occupants even if the caster is unconscious.
 
 **Armorer is the clearest case yet of a card whose two clauses want two different
 states.** Its Armor Score bonus is a number the sheet already carries, and its
@@ -1635,10 +1635,10 @@ One piece of shared machinery and one new reader on the fight state:
 
 **Restoration is the first card that can lift a condition without naming one**,
 and that turned out to need a scope nobody had asked for. Clearing any condition
-at random would sometimes clear one the *party* put on a PC - Sage's *Wild
-Fortress* shelters two of them deliberately - so the card only lifts an affliction
+at random would sometimes clear one the *party* put on a PC - Arcana's *Cloaking
+Blast* conceals its user deliberately - so the card only lifts an affliction
 whose `Condition.source` is not a conscious party member. Read off the record
-rather than off any name, so nothing here knows what Sheltered is; an unsourced
+rather than off any name, so nothing here knows what Cloaked is; an unsourced
 condition counts as an affliction, which errs toward spending a token rather than
 undoing the party's own work.
 
@@ -1731,9 +1731,9 @@ loop does not have. And the cloak breaks on **any** action roll rather than only
 an attack, because `made_an_attack` means "this action rolled" - which errs
 conservative, ending the cloak sooner than the page would.
 
-**Sage's Wild Fortress prints the same "can't be targeted" clause and keeps its
-declared gap.** The machinery to close it now exists, and closing it would be
-changing a ruling the user made separately rather than implementing this one.
+**Sage's Wild Fortress initially kept its targeting gap.** Its attack restriction
+was later modelled separately in
+[#22](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/22).
 
 **Glancing Blow is the first card that pays out on the holder's own attack
 failing**, and it is Rapid Riposte's damage off the opposite trigger - the pool

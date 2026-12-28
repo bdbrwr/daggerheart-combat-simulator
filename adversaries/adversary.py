@@ -33,6 +33,7 @@ from typing import Protocol
 from combat.results import AreaMiss, AttackResult
 from content.names import ADVERSARY, qualified
 from content.aoe import Range, band_named, targets_hit
+from content.attack_targets import AttackObject
 from content.damage_types import damage_type_named, reduced
 from content.registry import (
     apply_adversary_on_damaged,
@@ -423,9 +424,64 @@ class Adversary:
         A spotlight action defers miss reactions to the turn policy so the
         feature and the turn's on-hit effects can finish resolving first.
         """
-        if not targets:
+        objects = list({
+            id(target): target for target in targets
+            if isinstance(target, AttackObject) and target.intact
+        }.values())
+        targets = [
+            target for target in targets if not isinstance(target, AttackObject)
+            and (fight is None or not fight.attack_targeting_is_blocked(target))
+        ]
+        if not targets and not objects:
             return AttackResult(attack_roll=None, damage_roll=None), []
 
+        attack_roll, struck, misses = (
+            self._roll_against_area(targets, advantage_state, fight)
+            if targets else (None, [], ())
+        )
+        kind = damage_type_named(self.type_of_damage(damage_type))
+        damage_roll = None
+        marked = pc_marked = 0
+        if struck or objects:
+            damage_roll = self._damage_for(
+                damage_dice, damage_modifier, attack_roll,
+                struck[0] if struck else objects[0], fight,
+            )
+            if direct is None and struck:
+                direct = deals_direct_damage(self, fight)
+            for target in objects:
+                damage = replace(damage_roll, is_critical=False)
+                dealt = self._dealt(damage, target, fight)
+                marked += target.take_damage(dealt)
+                if fight is not None:
+                    fight.note(
+                        f"{self.name} hits {target.name} for {dealt} "
+                        f"({target.hp_marked}/{target.hp_max} HP marked)"
+                    )
+            for target in struck:
+                dealt = self._dealt(damage_roll, target, fight)
+                pc_marked += target.take_damage(
+                    dealt, fight, direct=direct, damage_type=kind
+                )
+                if fight is not None:
+                    fight.note(
+                        f"{self.name} hits {target.name} for {dealt} "
+                        f"({target.hp_marked}/{target.hp_max} HP marked)"
+                    )
+                    if not target.is_conscious:
+                        fight.note(f"{target.name} avoids death and drops unconscious")
+
+        area_misses = tuple(AreaMiss(target, roll, kind) for target, roll in misses)
+        if fight is not None and not defer_miss_reactions:
+            self.offer_area_miss_reactions(area_misses, fight)
+        return AttackResult(
+            attack_roll, damage_roll, marked + pc_marked,
+            area_misses=area_misses, automatic_hit=bool(objects),
+            area_pc_hits=tuple(struck), area_pc_hp_marked=pc_marked,
+        ), [*objects, *struck]
+
+    def _roll_against_area(self, targets, advantage_state, fight):
+        """Resolve the shared d20 and its reroll offers against PCs only."""
         # The same passive bonus a single-target swing gets; see `attack_roll_bonus`.
         # Asked about the first target, since the hook's registrants key on the
         # attacker's own state rather than on who is being swept.
@@ -467,41 +523,13 @@ class Adversary:
         attack_roll = replace(attack_roll, evasion=area_evasion)
 
         struck = targets_hit(attack_roll, targets, evasions)
-        kind = damage_type_named(self.type_of_damage(damage_type))
-        damage_roll = None
-        marked = 0
-        if struck:
-            damage_roll = self._damage_for(
-                damage_dice, damage_modifier, attack_roll, struck[0], fight
-            )
-            # Unstated means "whatever this adversary's features say", so Bone
-            # Breaker reaches a swept attack the same way it reaches a single one.
-            if direct is None:
-                direct = deals_direct_damage(self, fight)
-            for target in struck:
-                # A multiplier keyed on a condition applies only to its holder.
-                dealt = self._dealt(damage_roll, target, fight)
-                marked += target.take_damage(
-                    dealt, fight, direct=direct, damage_type=kind
-                )
-                if fight is not None:
-                    fight.note(
-                        f"{self.name} hits {target.name} for {dealt} "
-                        f"({target.hp_marked}/{target.hp_max} HP marked)"
-                    )
-                    if not target.is_conscious:
-                        fight.note(f"{target.name} avoids death and drops unconscious")
-
         hit_ids = {id(target) for target in struck}
         misses = tuple(
-            AreaMiss(target, replace(attack_roll, evasion=evasions[id(target)]), kind)
+            (target, replace(attack_roll, evasion=evasions[id(target)]))
             for target in targets
             if id(target) not in hit_ids
         )
-        if fight is not None and not defer_miss_reactions:
-            self.offer_area_miss_reactions(misses, fight)
-
-        return AttackResult(attack_roll, damage_roll, marked, area_misses=misses), struck
+        return attack_roll, struck, misses
 
     def offer_area_miss_reactions(self, misses: tuple[AreaMiss, ...], fight) -> None:
         """Offer each recorded miss after the sweep and its hit effects settle."""
@@ -513,7 +541,7 @@ class Adversary:
 
     def attack(
         self,
-        target: Target,
+        target: Target | AttackObject,
         advantage_state: AdvantageState = AdvantageState.NONE,
         fight=None,
         damage_dice=None,
@@ -548,6 +576,15 @@ class Adversary:
         the PC being swung at, so the dispatch is asked party-wide. Nothing in
         this module knows which content that is.
         """
+
+        if isinstance(target, AttackObject):
+            if not target.intact:
+                return AttackResult(None, None)
+            damage = self._damage_for(damage_dice, damage_modifier, None, target, fight)
+            marked = target.take_damage(self._dealt(damage, target, fight))
+            return AttackResult(None, damage, marked, automatic_hit=True)
+        if fight is not None and fight.attack_targeting_is_blocked(target):
+            return AttackResult(None, None)
 
         # Worked out once, and *outside* the closure below, for the reason
         # `items/weapons.py` computes its roll modifier outside its own: asking

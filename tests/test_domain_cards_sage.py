@@ -37,12 +37,19 @@ the `BEFORE_AN_ACTION_ROLL` cases are about; and Tempest keeps all three weather
 on the menu, so the cases pin each one's own rider rather than which gets picked.
 """
 
+from types import SimpleNamespace
 from unittest.mock import patch
+
+import pytest
 
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
+from combat.common import FightOutcome, Side
+from combat.fight import run_fight
+from combat.policy import choose_adversary_target, take_adversary_turn
 from combat.rest import Rest
 from combat.results import AttackResult
+from combat.session import Session
 from combat.state import FightState
 from content import (
     Status,
@@ -59,6 +66,7 @@ from content import (
 )
 from content.conditions import (
     BEFORE_AN_ACTION_ROLL,
+    ENRAPTURED,
     ON_A_GM_TURN,
     RESTRAINED,
     TRANSFORMED,
@@ -68,6 +76,7 @@ from content.conditions import (
 from content.damage_types import DamageType
 from content.spellcast import spellcast
 from dice.common import AdvantageState
+from dice.d20 import D20RollResult
 from dice.damage import DamageRollResult, DiceGroup
 from dice.duality import DualityRollResult
 from domain_cards.sage import (
@@ -105,6 +114,306 @@ from domain_cards.sage import (
 
 CONJURED_STEEDS = "Conjured Steeds"
 FORAGER = "Forager"
+
+
+def _fortress_fight(*, features=(), damage_modifier=0, exposed=(), caster_cards=()):
+    caster = _make_level_7_pc(
+        domain_cards_loadout=["Wild Fortress", *caster_cards], hope_marked=2,
+    )
+    ally = _make_level_7_pc(name="Ally", hp_marked=6)
+    adversary = Adversary(
+        name="Attacker", tier=1, difficulty=12, major_threshold=6,
+        severe_threshold=12, hp_max=5, stress_max=3, attack_modifier=0,
+        damage_dice=[DiceGroup(1, 6)], damage_modifier=damage_modifier,
+        features=list(features),
+    )
+    fight = FightState("Fortress", [caster, ally, *exposed], [adversary])
+    with (
+        patch("random.shuffle"),
+        patch("content.spellcast.roll_duality", return_value=_roll(
+            hope=12, fear=12, modifier=0, difficulty=13,
+        )),
+    ):
+        assert take_action(caster, adversary, fight) is not None
+    return fight, caster, ally, adversary
+
+
+def test_wild_fortress_gives_a_fully_sheltered_party_one_attack_target():
+    fight, caster, ally, adversary = _fortress_fight()
+    fight.last_attacker_of[id(adversary)] = ally
+    target = choose_adversary_target(adversary, fight)
+    assert target is not caster and target is not ally
+    assert target is not None
+    assert target.hp_max == 3
+
+
+def test_wild_fortress_draw_ignores_memory_and_only_honors_legal_compulsions():
+    exposed = _make_level_7_pc(name="Exposed", domain_cards_loadout=["Enrapture"])
+    fight, caster, ally, adversary = _fortress_fight(
+        exposed=[exposed], caster_cards=["Enrapture"],
+    )
+    fight.last_attacker_of[id(adversary)] = exposed
+    fight.apply_condition(adversary, Condition(name=ENRAPTURED, source=caster))
+
+    with patch("random.choice", side_effect=lambda candidates: candidates[-1]) as draw:
+        dome = choose_adversary_target(adversary, fight)
+    draw.assert_called_once()
+    candidates = draw.call_args.args[0]
+    assert [id(target) for target in candidates] == [id(exposed), id(dome)]
+    assert dome.hp_max == 3
+
+    fight.apply_condition(adversary, Condition(name=ENRAPTURED, source=exposed))
+    with patch("random.choice") as draw:
+        assert choose_adversary_target(adversary, fight) is exposed
+    draw.assert_not_called()
+
+
+def test_wild_fortress_does_not_offer_sheltered_shielder_an_exposed_pcs_attack():
+    exposed = _make_level_7_pc(name="Exposed", hp_marked=5)
+    fight, caster, _, adversary = _fortress_fight(
+        exposed=[exposed], caster_cards=["I Am Your Shield"],
+    )
+    with (
+        patch("random.choice", return_value=exposed),
+        patch("adversaries.adversary.roll_d20", return_value=D20RollResult(
+            [15], 0, AdvantageState.NONE, exposed.evasion,
+        )),
+        patch("dice.damage.random.randint", return_value=1),
+    ):
+        take_adversary_turn(adversary, fight)
+    assert exposed.hp_marked == 6
+    assert caster.hp_marked == 0
+    assert caster.stress_marked == 0
+
+
+def test_wild_fortress_standard_attack_auto_hits_without_pc_riders():
+    fight, caster, ally, adversary = _fortress_fight(
+        features=["Momentum"], damage_modifier=14,
+    )
+    dome = choose_adversary_target(adversary, fight)
+    with patch("adversaries.adversary.roll_d20") as attack_roll:
+        result = take_adversary_turn(adversary, fight)
+
+    attack_roll.assert_not_called()
+    assert result.hit
+    assert result.attack_roll is None
+    assert dome.hp_marked == 2  # 15–20 damage is Major against the dome.
+    assert (caster.hp_marked, ally.hp_marked, fight.fear) == (0, 6, 0)
+
+
+def test_wild_fortress_second_dome_does_not_take_an_already_sheltered_ally():
+    second_caster = _make_level_7_pc(
+        name="Second caster", domain_cards_loadout=["Wild Fortress"], hope_marked=2,
+    )
+    second_ally = _make_level_7_pc(name="Second ally", hp_marked=6)
+    fight, caster, ally, adversary = _fortress_fight(exposed=[second_caster, second_ally])
+    first_dome, = fight.intact_attack_objects
+
+    with (
+        patch("random.shuffle"),
+        patch("content.spellcast.roll_duality", return_value=_roll(
+            hope=12, fear=12, modifier=0, difficulty=13,
+        )),
+    ):
+        take_action(second_caster, adversary, fight)
+
+    with patch("random.choice", side_effect=lambda candidates: candidates[-1]) as draw:
+        second_dome = choose_adversary_target(adversary, fight)
+    assert draw.call_args.args[0] == [first_dome, second_dome]
+    assert second_dome.occupants == (second_caster, second_ally)
+
+    second_dome.take_damage(30)
+    assert fight.cannot_act(caster) and fight.cannot_act(ally)
+    assert not fight.cannot_act(second_caster) and not fight.cannot_act(second_ally)
+    first_dome.take_damage(30)
+    fight.last_attacker_of[id(adversary)] = ally
+    with patch("random.choice") as draw:
+        assert choose_adversary_target(adversary, fight) is ally
+    draw.assert_not_called()
+
+
+def test_wild_fortress_keeps_surprise_damage_but_not_creature_only_opportunist():
+    fight, _, _, adversary = _fortress_fight(
+        features=["Surprise!", "Opportunist"], damage_modifier=10,
+    )
+    for _ in range(5):
+        fight.summon(Adversary(
+            name="Dredge", tier=1, difficulty=12, major_threshold=6, severe_threshold=12,
+            hp_max=3, stress_max=2, attack_modifier=0, damage_dice=[], damage_modifier=1,
+        ))
+    dome = choose_adversary_target(adversary, fight)
+    with (
+        patch("random.randint", side_effect=[4, 1]),
+        patch("adversaries.adversary.roll_d20") as attack_roll,
+    ):
+        result = take_adversary_turn(adversary, fight)
+
+    attack_roll.assert_not_called()
+    assert result.damage_roll.total == 15
+    assert dome.hp_marked == 2  # Without Surprise! it marks 1; with Opportunist it breaks.
+
+
+def test_wild_fortress_skips_pc_only_attacks_but_allows_blend_in():
+    fight, _, _, adversary = _fortress_fight(
+        features=["Heel Turn", "Blend In"], damage_modifier=0,
+    )
+    with (
+        patch("random.shuffle"),
+        patch("adversaries.adversary.roll_d20") as attack_roll,
+    ):
+        result = take_adversary_turn(adversary, fight)
+
+    attack_roll.assert_not_called()
+    assert result.automatic_hit
+    assert adversary.stress_marked == 1  # Blend In, not Heel Turn.
+    assert fight.is_hidden(adversary)
+
+
+def test_wild_fortress_allows_a_rider_that_directly_marks_target_hp():
+    fight, caster, ally, adversary = _fortress_fight(
+        features=["Bloodsucker"], damage_modifier=14,
+    )
+    dome, = fight.intact_attack_objects
+    with patch("dice.damage.random.randint", return_value=1):
+        result = take_adversary_turn(adversary, fight)
+
+    assert result.hp_marked == 2  # Major damage, then Bloodsucker marks the last HP.
+    assert dome.hp_marked == 3 and adversary.stress_marked == 1
+    assert not fight.cannot_act(caster) and not fight.cannot_act(ally)
+    assert (caster.hp_marked, ally.hp_marked) == (0, 6)
+
+
+def test_wild_fortress_bite_spends_stress_but_does_not_restrain_occupants():
+    fight, caster, ally, adversary = _fortress_fight(features=["Bite", "Momentum"])
+    dome = choose_adversary_target(adversary, fight)
+    with (
+        patch("random.shuffle"),
+        patch("adversaries.adversary.roll_d20") as attack_roll,
+        patch("dice.damage.random.randint", return_value=2),
+    ):
+        result = take_adversary_turn(adversary, fight)
+
+    attack_roll.assert_not_called()
+    assert result.damage_roll.total == 16
+    assert dome.hp_marked == 2
+    assert adversary.stress_marked == 1
+    assert not any(fight.has_condition(pc, RESTRAINED) for pc in (caster, ally))
+    assert (caster.hp_marked, ally.hp_marked, fight.fear) == (0, 6, 0)
+
+
+@pytest.mark.parametrize("dome_damage", [0, 2])
+def test_wild_fortress_area_attack_counts_dome_once_and_crits_only_exposed_pc(dome_damage):
+    exposed = _make_level_7_pc(name="Exposed", severe_threshold=15)
+    fight, caster, ally, adversary = _fortress_fight(
+        features=["Hail of Boulders"], damage_modifier=14, exposed=[exposed],
+    )
+    with (
+        patch("random.choice", side_effect=lambda candidates: candidates[-1]),
+        patch("random.shuffle", side_effect=lambda options: options.reverse()),
+        patch("dice.damage.random.randint", return_value=1),
+    ):
+        dome = choose_adversary_target(adversary, fight)
+        if dome_damage:
+            take_adversary_turn(adversary, fight)  # Standard attack: 15, leaves 1 HP.
+    assert dome.hp_marked == dome_damage
+
+    critical = D20RollResult([20], 0, AdvantageState.NONE, exposed.evasion)
+    with (
+        patch("random.choice", side_effect=lambda candidates: candidates[-1]),
+        patch("random.shuffle"),
+        patch("random.random", return_value=0.9),
+        patch("adversaries.adversary.roll_d20", return_value=critical) as roll,
+        patch("dice.damage.random.randint", return_value=8) as damage_die,
+    ):
+        take_adversary_turn(adversary, fight)
+
+    roll.assert_called_once()
+    damage_die.assert_called_once_with(1, 10)
+    assert dome.hp_marked == dome_damage + 1
+    assert exposed.hp_marked == 3  # Ordinary damage 10, critical damage 20.
+    assert (caster.hp_marked, ally.hp_marked) == (0, 6)
+    assert fight.fear == 1  # Hail of Boulders hit two targets.
+    assert fight.cannot_act(caster) == fight.cannot_act(ally) == (dome_damage == 0)
+
+
+def test_wild_fortress_area_attack_aimed_at_a_pc_does_not_hit_the_dome():
+    exposed = _make_level_7_pc(name="Exposed")
+    fight, caster, ally, adversary = _fortress_fight(
+        features=["Hail of Boulders"], exposed=[exposed],
+    )
+    with patch("random.choice", side_effect=lambda candidates: candidates[-1]):
+        dome = choose_adversary_target(adversary, fight)
+    with (
+        patch("random.choice", return_value=exposed),
+        patch("random.shuffle"),
+        patch("random.random", return_value=0.9),
+        patch("adversaries.adversary.roll_d20", return_value=D20RollResult(
+            [20], 0, AdvantageState.NONE, exposed.evasion,
+        )),
+        patch("dice.damage.random.randint", return_value=8),
+    ):
+        take_adversary_turn(adversary, fight)
+    assert dome.hp_marked == 0
+    assert exposed.hp_marked == 3
+    assert (caster.hp_marked, ally.hp_marked, fight.fear) == (0, 6, 0)
+
+
+def test_wild_fortress_preserves_non_attack_redirection():
+    guard = _make_level_7_pc(name="Exposed guard", domain_cards_loadout=["I Am Your Shield"])
+    fight, _, ally, adversary = _fortress_fight(features=["Broken Magic"], exposed=[guard])
+    fight.last_attacker_of[id(adversary)] = ally
+    dome, = fight.intact_attack_objects
+
+    with (
+        patch("random.choice", return_value=dome),
+        patch("random.shuffle"),
+        patch("random.randint", return_value=1),
+    ):
+        result = take_adversary_turn(adversary, fight)
+
+    assert not result.made_an_attack
+    assert guard.stress_marked == 1
+    assert guard.hp_marked == 1
+    assert ally.hp_marked == 6 and dome.hp_marked == 0
+
+
+def test_wild_fortress_breaks_after_caster_falls_to_non_attack_damage():
+    caster = _make_level_7_pc(name="Caster", domain_cards_loadout=["Wild Fortress"],
+                             hope_marked=2, hp_marked=7)
+    ally = _make_level_7_pc(name="Ally")
+    adversary = Adversary(
+        name="Mage", tier=1, difficulty=12, major_threshold=1, severe_threshold=2,
+        hp_max=2, stress_max=1, attack_modifier=0, damage_dice=[], damage_modifier=30,
+        features=["Broken Magic"],
+    )
+    encounter = SimpleNamespace(
+        name="Fortress", spawn=lambda: ([caster, ally], [adversary]),
+        starting_spotlight=Side.PCS, starting_fear=0, rest=Rest.LONG,
+        session=Session.FRESH,
+    )
+    with (
+        patch("random.choice", side_effect=lambda candidates: candidates[0]),
+        patch("random.shuffle"),
+        patch("random.randint", return_value=1),
+        patch("content.spellcast.roll_duality", return_value=_roll(
+            hope=8, fear=10, modifier=0, difficulty=13,
+        )),
+        patch("items.weapons.roll_duality", return_value=_roll(
+            hope=12, fear=12, modifier=0, difficulty=12,
+        )),
+    ):
+        result = run_fight(encounter, logging=True)
+
+    assert result.outcome is FightOutcome.PARTY_VICTORY
+    assert not caster.is_conscious
+    assert ally.hp_marked == 0
+    assert result.pc_actions == 2
+    assert result.adversary_activations == 2
+    rift, collapse = (
+        next(index for index, line in enumerate(result.log) if text in line)
+        for text in ("Dimension Rift", "dome falls")
+    )
+    assert rift < collapse
 
 
 def _make_ranger(**overrides) -> PlayerCharacter:

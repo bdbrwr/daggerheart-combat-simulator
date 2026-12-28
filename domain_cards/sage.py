@@ -23,7 +23,7 @@ of that ruling is declared as a gap where the card registers. **Healing Field**
 is the first party-wide heal here that is not a domain card's rider.
 
 Level 5 brings **Wild Fortress**, the first card anywhere that takes PCs *out* of
-the fight - two of them shelter inside a dome that soaks what would have hit them
+the fight - two of them shelter inside a dome that can be attacked in their place
 and costs them their spotlights. It is also the first thing with a damage track
 that is not a combatant, and the reason `combat/fight.py` now skips a PC who
 cannot act instead of spotlighting them.
@@ -65,10 +65,10 @@ from content.aoe import (
     targets_beaten,
     targets_in_area,
 )
+from content.attack_targets import AttackObject
 from content.conditions import (
     BEFORE_AN_ACTION_ROLL,
     RESTRAINED,
-    SHELTERED,
     TRANSFORMED,
     VULNERABLE,
     Condition,
@@ -1387,26 +1387,12 @@ DOME_MAJOR = 15
 DOME_SEVERE = 30
 DOME_HP = 3
 
-# How much of the dome is gone, held on the caster.
-DOME_MARKED = "Wild Fortress HP marked"
-
-
 @action(
     WILD_FORTRESS,
     unmodelled=[
-        "'a creature can't be targeted by attacks' - focus fire still picks a "
-        "sheltered PC as readily as anybody, so what is modelled is the dome "
-        "taking the hit rather than the attack never being aimed. The two come to "
-        "the same thing for damage and not for anything that keys on being "
-        "attacked",
         "The dome as a thing with a position, which is most of what it is at a "
         "table - who is inside it is decided when it goes up and nobody walks in "
         "or out",
-        "A caster who goes down some *other* way - Stress that wouldn't fit - "
-        "stops being scanned for the absorption, so the dome quietly stops "
-        "soaking while the ally inside is still held. The fight still resolves, "
-        "since that ally then takes damage normally; what is lost is the dome "
-        "coming apart at the right moment",
     ],
 )
 def wild_fortress(caster: Holder, target, fight: Fight) -> AttackResult | None:
@@ -1419,12 +1405,9 @@ def wild_fortress(caster: Holder, target, fight: Fight) -> AttackResult | None:
     following damage thresholds and lasts until it marks 3 Hit Points.
     Thresholds: 15/30."
 
-    **Both halves are modelled, and the second is the price.** Everything aimed at
-    an occupant lands on the dome instead, marking the dome's own HP against its
-    own thresholds; and both occupants lose their spotlights for as long as it
-    stands. It is the first card anywhere that takes a PC out of the fight, which
-    is why `combat/fight.py` now skips a PC who cannot act instead of spotlighting
-    them.
+    Attacks can choose the dome, but not its occupants. Non-attack effects still
+    reach the occupants normally. Both occupants lose their spotlights while
+    the dome stands, even if the caster has gone unconscious.
 
     SIMULATION RULE - policy, ruled. Raised when the caster or the frailest ally
     is **near death**. Giving up two PCs' attacks only pays for itself to keep
@@ -1432,15 +1415,18 @@ def wild_fortress(caster: Holder, target, fight: Fight) -> AttackResult | None:
     great deal more than Hope. The ally sheltered is the frailest conscious one -
     Rune Ward's rule for who a protection goes to.
 
-    Declines while a dome already stands, and without an ally to shelter with,
-    since the card is explicit that it holds two.
+    Declines without an unsheltered ally to shelter with, since the card is
+    explicit that it holds two.
     """
     if fight is None or not caster.can_spend_hope(WILD_FORTRESS_HOPE):
         return None
-    if fight.has_condition(caster, SHELTERED):
+    if fight.attack_targeting_is_blocked(caster):
         return None
 
-    allies = [pc for pc in fight.conscious_party if pc is not caster]
+    allies = [
+        pc for pc in fight.conscious_party
+        if pc is not caster and not fight.attack_targeting_is_blocked(pc)
+    ]
     if not allies:
         return None
 
@@ -1458,12 +1444,14 @@ def wild_fortress(caster: Holder, target, fight: Fight) -> AttackResult | None:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
     caster.spend_hope(WILD_FORTRESS_HOPE)
-    fight.set_token(caster, DOME_MARKED, 0)
-    for occupant in (caster, sheltered):
-        fight.apply_condition(
-            occupant,
-            Condition(name=SHELTERED, source=caster, prevents_action=True),
-        )
+    fight.attack_objects.append(AttackObject(
+        name=f"{caster.name}'s dome",
+        major_threshold=DOME_MAJOR,
+        severe_threshold=DOME_SEVERE,
+        hp_max=DOME_HP,
+        occupants=(caster, sheltered),
+        on_break=lambda: fight.note(f"{caster.name}'s dome falls, releasing its occupants"),
+    ))
     fight.note(
         f"{caster.name} grows a dome over themselves and {sheltered.name}, "
         f"who take no part until it falls"
@@ -1471,61 +1459,6 @@ def wild_fortress(caster: Holder, target, fight: Fight) -> AttackResult | None:
     # No damage of its own, so nothing the party carries fires off this as a
     # landed hit - the same shape every condition-only card here returns.
     return AttackResult(attack_roll=attack_roll, damage_roll=None)
-
-
-@ally_damage_reduction(WILD_FORTRESS)
-def wild_fortress_absorbs(
-    caster: Holder, target, amount: int, fight: Fight, damage_type=None
-) -> int:
-    """The dome taking a hit meant for whoever is inside it.
-
-    Returns the whole amount, so the hit resolves to nothing against the PC -
-    `take_damage` floors at zero before the thresholds, which also means no Armor
-    Slot is spent. That is Scramble's shape, and it is what "can't be targeted by
-    attacks" comes to once the attack has been aimed anyway.
-
-    **The dome marks its own HP against its own thresholds**, 15/30, which is the
-    one place in the simulator where something other than a combatant has a
-    threshold band. "Attacks made against the dome automatically succeed", so
-    there is no roll to make - the damage simply arrives.
-
-    Once three are marked the dome comes apart and both occupants are released in
-    the same moment, which is the only way the condition ever ends: it carries no
-    `end` of its own, so nothing offers it at an announced moment.
-    """
-    if fight is None:
-        return 0
-
-    shelter = fight.condition_on(target, SHELTERED)
-    if shelter is None or shelter.source is not caster:
-        return 0
-
-    marked = 3 if amount >= DOME_SEVERE else 2 if amount >= DOME_MAJOR else 1
-    standing = fight.token_count(caster, DOME_MARKED) + marked
-    fight.set_token(caster, DOME_MARKED, standing)
-    fight.note(
-        f"{caster.name}'s dome takes {amount} for {target.name} "
-        f"({min(standing, DOME_HP)}/{DOME_HP} HP marked)"
-    )
-
-    if standing >= DOME_HP:
-        _dome_falls(caster, fight)
-    return amount
-
-
-def _dome_falls(caster: Holder, fight: Fight) -> None:
-    """Release everybody the dome was holding, and clear its tally.
-
-    The condition is cleared here rather than through an `end` predicate because
-    what ends it is something happening to the *dome*, which is not a combatant
-    and is never offered an announced moment.
-    """
-    fight.set_token(caster, DOME_MARKED, 0)
-    for pc in fight.conscious_party:
-        shelter = fight.condition_on(pc, SHELTERED)
-        if shelter is not None and shelter.source is caster:
-            fight.clear_condition(pc, SHELTERED)
-            fight.note(f"The dome falls, and {pc.name} is back in the fight")
 
 
 # --- Sage-Touched ----------------------------------------------------------------

@@ -1117,7 +1117,7 @@ def _afflictions(pc: Holder, fight: Fight) -> list:
     """The conditions on `pc` that came from off the party's own side.
 
     A condition the party applied to one of its own is something they wanted -
-    Sage's *Wild Fortress* shelters two PCs on purpose - so clearing one would
+    Arcana's *Cloaking Blast* conceals its user on purpose - so clearing one would
     make this card actively harmful. Read off `Condition.source` rather than off
     any condition's name, so nothing here knows what Sheltered is.
 

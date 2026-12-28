@@ -46,6 +46,7 @@ from content.aoe import (
     targets_in_area,
     targets_reached,
 )
+from content.attack_targets import AttackObject, adversary_area_targets
 from content.conditions import (
     BEFORE_AN_ACTION_ROLL,
     COVERED_IN_SPIDERS,
@@ -576,7 +577,7 @@ def earth_eruption(adversary, target, fight: Fight):
 SPIT_ACID = qualified(ADVERSARY, "Spit Acid")
 
 
-@action(SPIT_ACID)
+@action(SPIT_ACID, attack_target="object_allowed")
 def spit_acid(adversary, target, fight: Fight):
     """Attack everyone within Close range for 2d6, and burn an Armor Slot.
 
@@ -596,11 +597,11 @@ def spit_acid(adversary, target, fight: Fight):
     for any feature with no policy of its own - the same rule the party already
     plays by.
     """
-    caught = targets_in_area(Range.CLOSE, fight.conscious_party)
+    caught = adversary_area_targets(Range.CLOSE, fight, target)
     if not caught:
         return None
 
-    result, struck = adversary.area_attack(
+    result, _ = adversary.area_attack(
         caught,
         fight=fight,
         defer_miss_reactions=True,
@@ -608,7 +609,7 @@ def spit_acid(adversary, target, fight: Fight):
         damage_modifier=0,
         damage_type=DamageType.PHYSICAL,
     )
-    for pc in struck:
+    for pc in result.area_pc_hits:
         if _burn_an_armor_slot(pc, fight):
             fight.note(f"{pc.name}'s armor is eaten away (Spit Acid: an Armor Slot)")
             continue
@@ -678,6 +679,7 @@ BITE = qualified(ADVERSARY, "Bite")
 
 @action(
     BITE,
+    attack_target="object_allowed",
     unmodelled=[
         "Bite: what being Restrained stops - moving - which has no representation "
         "here. The condition is recorded, and the Strength Roll to break out of "
@@ -713,7 +715,7 @@ def bite(adversary, target, fight: Fight):
         damage_modifier=10,
         damage_type=DamageType.PHYSICAL,
     )
-    if result.damage_roll is None:
+    if result.damage_roll is None or isinstance(target, AttackObject):
         return result
 
     # Recorded rather than merely declared: being held does nothing on its own
@@ -797,7 +799,7 @@ def ramp_up_sweeps(adversary, fight=None):
 HAIL_OF_BOULDERS = qualified(ADVERSARY, "Hail of Boulders")
 
 
-@action(HAIL_OF_BOULDERS)
+@action(HAIL_OF_BOULDERS, attack_target="object_allowed")
 def hail_of_boulders(adversary, target, fight: Fight):
     """Mark a Stress to throw rocks at everyone within Far range for 1d10+2.
 
@@ -818,7 +820,7 @@ def hail_of_boulders(adversary, target, fight: Fight):
     Ogre has 8 HP against three Stress, so its first hail is available from the
     opening spotlight and the rest arrive as it is worn down.
     """
-    caught = targets_in_area(Range.FAR, fight.conscious_party)
+    caught = adversary_area_targets(Range.FAR, fight, target)
     if not caught or not adversary.will_spend_stress(1):
         return None
 
@@ -888,6 +890,7 @@ TRAMPLE = qualified(ADVERSARY, "Trample")
 
 @action(
     TRAMPLE,
+    attack_target="object_allowed",
     unmodelled=[
         "Trample: 'in the Construct's path when they move' is a line, and no "
         "positions exist to draw one. The adversary's own printed range stands in",
@@ -910,7 +913,7 @@ def trample(adversary, target, fight: Fight):
     under the area rule, so in practice this is "hit two people for 1d8 instead
     of one for 1d20" - and there is deliberately no target-count threshold on top.
     """
-    caught = targets_in_area(adversary.attack_band, fight.conscious_party)
+    caught = adversary_area_targets(adversary.attack_band, fight, target)
     if not caught or not adversary.will_spend_stress(1):
         return None
 
@@ -1000,7 +1003,7 @@ def death_quake(
     if fight is None or not adversary.is_defeated:
         return
 
-    caught = targets_in_area(Range.VERY_CLOSE, fight.conscious_party)
+    caught = adversary_area_targets(Range.VERY_CLOSE, fight)
     if not caught:
         return
 
@@ -1066,6 +1069,7 @@ GRAB_AND_DRAG_FEAR = 1
 
 @action(
     GRAB_AND_DRAG,
+    attack_target="object_allowed",
     unmodelled=[
         "Grab and Drag: what being Restrained stops - moving - which has no "
         "representation here. The condition is recorded so content that keys on "
@@ -1109,6 +1113,8 @@ def grab_and_drag(adversary, target, fight: Fight):
         return result
 
     fight.spend_fear(GRAB_AND_DRAG_FEAR)
+    if isinstance(target, AttackObject):
+        return result
     fight.apply_condition(target, Condition(name=RESTRAINED, source=adversary))
     fight.note(f"{adversary.name} drags {target.name} in (GM spends a Fear)")
     return result
@@ -1229,7 +1235,7 @@ def pack_tactics(adversary, target, roll=None, fight=None):
 HOBBLING_STRIKE = qualified(ADVERSARY, "Hobbling Strike")
 
 
-@action(HOBBLING_STRIKE)
+@action(HOBBLING_STRIKE, attack_target="object_allowed")
 def hobbling_strike(adversary, target, fight: Fight):
     """Mark a Stress: 3d4+10 direct, and Vulnerable until they clear an HP.
 
@@ -1265,7 +1271,7 @@ def hobbling_strike(adversary, target, fight: Fight):
         direct=True,
         damage_type=DamageType.PHYSICAL,
     )
-    if result.damage_roll is None:
+    if result.damage_roll is None or isinstance(target, AttackObject):
         return result
 
     # Measured after the hit has landed, so the HP this attack just marked is
@@ -1314,7 +1320,7 @@ def horde(adversary, target, roll=None, fight=None):
 BLOODSUCKER = qualified(ADVERSARY, "Bloodsucker")
 
 
-@on_hit(BLOODSUCKER)
+@on_hit(BLOODSUCKER, accepts_objects=True)
 @adversary_reaction
 def bloodsucker(adversary, target, result, fight: Fight) -> None:
     """When an attack makes the target mark HP, mark a Stress to force one more.
@@ -1337,11 +1343,16 @@ def bloodsucker(adversary, target, result, fight: Fight) -> None:
     """
     if result is None or result.hp_marked <= 0:
         return
+    if isinstance(target, AttackObject) and not target.intact:
+        return
     if not adversary.can_spend_stress(1):
         return
 
     adversary.spend_stress(1)
-    target.mark_hp_and_check_death(1)
+    if isinstance(target, AttackObject):
+        target.mark_hp(1)
+    else:
+        target.mark_hp_and_check_death(1)
     fight.note(f"{adversary.name} drains {target.name} (Bloodsucker: an extra HP)")
 
 
@@ -1424,6 +1435,7 @@ GROUP_ATTACK_WORTH_IT = 2
 
 @action(
     GROUP_ATTACK,
+    attack_target="object_allowed",
     unmodelled=[
         "Group Attack: the Minions moving into Melee range of the target, which "
         "is positioning and has no representation here. Which of them are within "
@@ -1509,7 +1521,7 @@ DOUBLE_STRIKE = qualified(ADVERSARY, "Double Strike")
 DOUBLE_STRIKE_TARGETS = 2
 
 
-@action(DOUBLE_STRIKE)
+@action(DOUBLE_STRIKE, attack_target="object_allowed")
 def double_strike(adversary, target, fight: Fight):
     """Mark a Stress to make the standard attack against two Melee targets.
 
@@ -1526,7 +1538,7 @@ def double_strike(adversary, target, fight: Fight):
     Stress to do exactly what the standard attack would have done, which is the
     ruled behaviour rather than an oversight.
     """
-    caught = targets_in_area(Range.MELEE, fight.conscious_party)[:DOUBLE_STRIKE_TARGETS]
+    caught = adversary_area_targets(Range.MELEE, fight, target, limit=DOUBLE_STRIKE_TARGETS)
     if not caught or not adversary.will_spend_stress(1):
         return None
 
@@ -1578,7 +1590,7 @@ def _scorpion_poison_bites(holder, fight, moment: str) -> None:
     fight.note(f"{holder.name} is wracked by poison, and marks a Stress")
 
 
-@action(VENOMOUS_STINGER)
+@action(VENOMOUS_STINGER, attack_target="object_allowed")
 def venomous_stinger(adversary, target, fight: Fight):
     """Attack for 1d4+4 and Poison the target, spending a Fear on a hit.
 
@@ -1617,6 +1629,8 @@ def venomous_stinger(adversary, target, fight: Fight):
         return result
 
     fight.spend_fear(VENOMOUS_STINGER_FEAR)
+    if isinstance(target, AttackObject):
+        return result
     fight.apply_condition(
         target,
         Condition(
@@ -1663,7 +1677,6 @@ def armor_shredding_shards(
     """
     if fight is None or canonical(weapon.range) != canonical(Range.MELEE.value):
         return
-
     if attacker.armor_unmarked > 0:
         attacker.mark_armor_slot(1)
         fight.note(
@@ -1769,7 +1782,7 @@ def spitter_die_rolls(adversary, fight=None) -> None:
 SPINNING_SERPENT = qualified(ADVERSARY, "Spinning Serpent")
 
 
-@action(SPINNING_SERPENT)
+@action(SPINNING_SERPENT, attack_target="object_allowed")
 def spinning_serpent(adversary, target, fight: Fight):
     """Mark a Stress to attack everyone within Very Close for 1d6+1.
 
@@ -1783,7 +1796,7 @@ def spinning_serpent(adversary, target, fight: Fight):
     this is often 1d6+1 to a single PC where the standard attack would have been
     1d8+2 to the same one.
     """
-    caught = targets_in_area(Range.VERY_CLOSE, fight.conscious_party)
+    caught = adversary_area_targets(Range.VERY_CLOSE, fight, target)
     if not caught or not adversary.will_spend_stress(1):
         return None
 
@@ -1841,6 +1854,8 @@ def fall_back(adversary, attacker, weapon, fight=None) -> None:
     """
     if fight is None or canonical(weapon.range) != canonical(Range.MELEE.value):
         return
+    if fight.attack_targeting_is_blocked(attacker):
+        return
     if not adversary.can_spend_stress(1):
         return
 
@@ -1876,6 +1891,7 @@ HOBBLED = "Hobbled"
 
 @action(
     HOBBLING_SHOT,
+    attack_target="object_allowed",
     unmodelled=[
         "Hobbling Shot: the disadvantage reaches a PC's weapon attacks and their "
         "Reaction Rolls, which is where a trait is named. Content that rolls an "
@@ -1920,7 +1936,7 @@ def hobbling_shot(adversary, target, fight: Fight):
         return result
 
     adversary.spend_stress(1)
-    if result.hp_marked <= 0:
+    if result.hp_marked <= 0 or isinstance(target, AttackObject):
         return result
 
     # Measured after the hit has landed, so the HP this attack just marked is
@@ -1947,6 +1963,7 @@ DETAIN = qualified(ADVERSARY, "Detain")
 
 @action(
     DETAIN,
+    attack_target="object_allowed",
     unmodelled=[
         "Detain: what being Restrained stops - moving - which has no "
         "representation here. The condition is recorded and the roll to break "
@@ -1992,6 +2009,8 @@ def detain(adversary, target, fight: Fight):
         return result
 
     adversary.spend_stress(1)
+    if isinstance(target, AttackObject):
+        return result
     fight.apply_condition(
         target,
         Condition(
@@ -2182,9 +2201,10 @@ def on_my_signal_ticks(adversary, roller, roll, fight=None) -> None:
         f"{ARCHER_GUARD}{'s' if len(firing) > 1 else ''} fire on {target.name}"
     )
 
-    hits = 0
+    object_target = isinstance(target, AttackObject)
+    hits = len(firing) if object_target else 0
     critical = False
-    for archer in firing:
+    for archer in (() if object_target else firing):
 
         def swing(shooter=archer):
             return roll_d20(
@@ -2218,12 +2238,15 @@ def on_my_signal_ticks(adversary, roller, roll, fight=None) -> None:
     # The archers' own standard attack, so it deals the archers' printed type -
     # read off the shooter rather than off the Head Guard whose whistle called
     # it, and asked through `type_of_damage` so the fallback is spelled once.
-    target.take_damage(
-        damage.total,
-        fight,
-        direct=deals_direct_damage(shooter, fight),
-        damage_type=shooter.type_of_damage(),
-    )
+    if object_target:
+        target.take_damage(damage.total)
+    else:
+        target.take_damage(
+            damage.total,
+            fight,
+            direct=deals_direct_damage(shooter, fight),
+            damage_type=shooter.type_of_damage(),
+        )
     fight.note(
         f"{hits} of the volley lands on {target.name} for {damage.total} combined"
     )
@@ -2316,7 +2339,7 @@ CHAOTIC_FLUX = qualified(ADVERSARY, "Chaotic Flux")
 CHAOTIC_FLUX_TARGETS = 3
 
 
-@action(CHAOTIC_FLUX)
+@action(CHAOTIC_FLUX, attack_target="object_allowed")
 def chaotic_flux(adversary, target, fight: Fight):
     """Mark a Stress to attack up to three targets within Very Close for 2d6+3.
 
@@ -2337,9 +2360,9 @@ def chaotic_flux(adversary, target, fight: Fight):
     many PCs it reaches. Four Stress against 4 HP means the Hexer is inside the
     line from full health and can keep this up until the Stress runs out.
     """
-    caught = targets_in_area(Range.VERY_CLOSE, fight.conscious_party)[
-        :CHAOTIC_FLUX_TARGETS
-    ]
+    caught = adversary_area_targets(
+        Range.VERY_CLOSE, fight, target, limit=CHAOTIC_FLUX_TARGETS,
+    )
     if not caught or not adversary.will_spend_stress(1):
         return None
 
@@ -2406,6 +2429,7 @@ def ive_got_em(adversary, target, attacker, fight=None) -> int | None:
 
 @action(
     HOLD_THEM_DOWN,
+    attack_target="creature",
     unmodelled=[
         "Hold Them Down: what being Restrained stops - moving - which has no "
         "representation here. The condition is recorded so other content can "
@@ -2578,7 +2602,7 @@ COUP_DE_GRACE = qualified(ADVERSARY, "Coup de Grace")
 COUP_DE_GRACE_FEAR = 1
 
 
-@action(COUP_DE_GRACE)
+@action(COUP_DE_GRACE, attack_target="creature")
 def coup_de_grace(adversary, target, fight: Fight):
     """Spend a Fear to hit a Vulnerable target for 2d6+12, and cost them a Stress.
 
@@ -2981,6 +3005,7 @@ EXPLOSION_FEAR = 1
 
 @action(
     EXPLOSION,
+    attack_target="object_allowed",
     unmodelled=[
         "Explosion: the knockback to Far range, which is where a combatant ends "
         "up and has nothing to change here. The damage is modelled",
@@ -3003,7 +3028,7 @@ def explosion(adversary, target, fight: Fight):
     a single PC and only pays when Close reaches two or more - and there is
     deliberately no threshold saying so.
     """
-    caught = targets_in_area(Range.CLOSE, fight.conscious_party)
+    caught = adversary_area_targets(Range.CLOSE, fight, target)
     if not caught or fight.fear < EXPLOSION_FEAR:
         return None
 
@@ -3295,6 +3320,7 @@ def _envelop_costs_a_stress(holder, fight, moment: str) -> None:
 
 @action(
     ENVELOP,
+    attack_target="object_allowed",
     unmodelled=[
         "Envelop: being inside the Ooze as a position - there is nothing here "
         "for that to change. The Stress it costs, both up front and per action "
@@ -3327,7 +3353,7 @@ def envelop(adversary, target, fight: Fight):
     shuffled pool alongside the standard attack, the standing default.
     """
     result = adversary.attack(target, fight=fight)
-    if result.damage_roll is None:
+    if result.damage_roll is None or isinstance(target, AttackObject):
         return result
 
     target.mark_stress(ENVELOP_STRESS)
@@ -3473,7 +3499,7 @@ def _ignited_burns(holder, fight, moment: str) -> None:
     fight.note(f"{holder.name} is burning, and takes {burn.total}")
 
 
-@action(IGNITE)
+@action(IGNITE, attack_target="object_allowed")
 def ignite(adversary, target, fight: Fight):
     """Attack for 1d8 and set the target alight until they put themselves out.
 
@@ -3509,7 +3535,7 @@ def ignite(adversary, target, fight: Fight):
         damage_modifier=0,
         damage_type=DamageType.MAGIC,
     )
-    if result.damage_roll is None:
+    if result.damage_roll is None or isinstance(target, AttackObject):
         return result
 
     fight.apply_condition(
@@ -3767,6 +3793,7 @@ CLEAR_THE_DECKS = qualified(ADVERSARY, "Clear the Decks")
 
 @action(
     CLEAR_THE_DECKS,
+    attack_target="object_allowed",
     unmodelled=[
         "Clear the Decks: moving into Melee range and knocking the target back "
         "to Close, both of which are where combatants end up and have nothing to "
@@ -3857,7 +3884,7 @@ def opportunist(adversary, target, attacker, fight=None) -> int | None:
     behind a crowd of Dredges is something else entirely, which is what the
     Dredge's own feeble stat block is for.
     """
-    if fight is None or attacker is not adversary:
+    if fight is None or attacker is not adversary or isinstance(target, AttackObject):
         return None
 
     crowd = fight.living_adversaries
@@ -3878,7 +3905,7 @@ def opportunist(adversary, target, attacker, fight=None) -> int | None:
 DEADLY_SHOT = qualified(ADVERSARY, "Deadly Shot")
 
 
-@action(DEADLY_SHOT)
+@action(DEADLY_SHOT, attack_target="creature")
 def deadly_shot(adversary, target, fight: Fight):
     """Mark a Stress to shoot a Vulnerable target at Far range for 3d4+8.
 
@@ -3935,7 +3962,7 @@ def deadly_shot(adversary, target, fight: Fight):
 TERRIFYING = qualified(ADVERSARY, "Terrifying")
 
 
-@on_hit(TERRIFYING)
+@on_hit(TERRIFYING, accepts_objects=True)
 def terrifying(adversary, target, result, fight: Fight) -> None:
     """A landed attack costs every PC in Close range a Hope, and hands the GM a Fear.
 
@@ -3977,8 +4004,15 @@ def terrifying(adversary, target, result, fight: Fight) -> None:
     if feature_parameter(adversary, TERRIFYING) is not None:
         return
 
-    caught = targets_in_area(Range.CLOSE, fight.conscious_party)
-    if not caught:
+    pcs = fight.conscious_party
+    if isinstance(target, AttackObject):
+        occupants = {id(pc) for pc in target.occupants}
+        pcs = [
+            pc for pc in pcs
+            if id(pc) not in occupants and not fight.attack_targeting_is_blocked(pc)
+        ]
+    caught = targets_in_area(Range.CLOSE, pcs)
+    if not caught and not isinstance(target, AttackObject):
         return
 
     for pc in caught:
@@ -3995,7 +4029,7 @@ def terrifying(adversary, target, result, fight: Fight) -> None:
 CUT_TO_THE_BONE = qualified(ADVERSARY, "Cut to the Bone")
 
 
-@action(CUT_TO_THE_BONE)
+@action(CUT_TO_THE_BONE, attack_target="object_allowed")
 def cut_to_the_bone(adversary, target, fight: Fight):
     """Mark a Stress to sweep everyone Very Close for 1d8+2 and a Stress each.
 
@@ -4020,13 +4054,13 @@ def cut_to_the_bone(adversary, target, fight: Fight):
     from full health, so both its Stress go early and then it is a plain
     attacker.
     """
-    caught = targets_in_area(Range.VERY_CLOSE, fight.conscious_party)
+    caught = adversary_area_targets(Range.VERY_CLOSE, fight, target)
     if not caught or not adversary.will_spend_stress(1):
         return None
 
     adversary.spend_stress(1)
     fight.note(f"{adversary.name} sweeps the rusty greatsword (Cut to the Bone)")
-    result, struck = adversary.area_attack(
+    result, _ = adversary.area_attack(
         caught,
         fight=fight,
         defer_miss_reactions=True,
@@ -4034,7 +4068,7 @@ def cut_to_the_bone(adversary, target, fight: Fight):
         damage_modifier=2,
         damage_type=DamageType.PHYSICAL,
     )
-    for pc in struck:
+    for pc in result.area_pc_hits:
         pc.mark_stress(1)
         fight.note(f"{pc.name} is cut to the bone, and marks a Stress")
     return result
@@ -4115,6 +4149,11 @@ def dig_two_graves(
     )
     if result.damage_roll is None:
         fight.note(f"{adversary.name} misses {target.name} ({result.attack_roll})")
+        return
+
+    if isinstance(target, AttackObject):
+        fight.note(f"{adversary.name} hits {target.name} for {result.damage_roll.total}")
+        apply_on_hit(adversary, target, result, fight)
         return
 
     # `spend_hope` clamps, so a PC with less than the roll simply loses what they
@@ -4505,7 +4544,7 @@ BLEND_IN = qualified(ADVERSARY, "Blend In")
 BLEND_IN_FOUND_BY = ("instinct", 14)
 
 
-@on_hit(BLEND_IN)
+@on_hit(BLEND_IN, accepts_objects=True)
 @adversary_reaction
 def blend_in(adversary, target, result, fight: Fight) -> None:
     """Mark a Stress on a landed attack to vanish until this adversary strikes again.
@@ -4768,6 +4807,7 @@ def crush(adversary, target, fight: Fight):
 
 @on_hit(
     DRAIN_AND_MULTIPLY,
+    accepts_objects=True,
     unmodelled=[
         "Drain and Multiply: 'within Close range' for the Minions being gathered "
         "up is positioning. The area rule stands in for it, as it does for Pack "
@@ -4845,7 +4885,7 @@ def drain_and_multiply(adversary, target, result, fight: Fight) -> None:
 GOADING_STRIKE = qualified(ADVERSARY, "Goading Strike")
 
 
-@action(GOADING_STRIKE)
+@action(GOADING_STRIKE, attack_target="object_allowed")
 def goading_strike(adversary, target, fight: Fight):
     """The printed attack, plus a Stress to pin the target's attention.
 
@@ -4897,6 +4937,8 @@ def goading_strike(adversary, target, fight: Fight):
         return result
 
     adversary.spend_stress(1)
+    if isinstance(target, AttackObject):
+        return result
     fight.apply_condition(target, Condition(name=TAUNTED, source=adversary))
     fight.note(
         f"{adversary.name} goads {target.name}, who can look at nothing else "
@@ -5229,7 +5271,7 @@ def thorny_cage(adversary, target, fight: Fight):
 REND_ASUNDER = qualified(ADVERSARY, "Rend Asunder")
 
 
-@action(REND_ASUNDER)
+@action(REND_ASUNDER, attack_target="creature")
 def rend_asunder(adversary, target, fight: Fight):
     """The printed attack with Advantage, direct, against somebody it is holding.
 
@@ -5270,7 +5312,8 @@ def rend_asunder(adversary, target, fight: Fight):
     held = [
         pc
         for pc in fight.conscious_party
-        if (caged := fight.condition_on(pc, RESTRAINED)) is not None
+        if not fight.attack_targeting_is_blocked(pc)
+        and (caged := fight.condition_on(pc, RESTRAINED)) is not None
         and caged.source is adversary
     ]
     if not held:
@@ -5345,7 +5388,7 @@ def rip_and_tear(adversary, target, roll=None, fight=None):
     2 Stress lands whether or not the hold is already on, so declining would give
     up something real - the Envelop reading rather than the Ignite one.
     """
-    if fight is None or not adversary.can_spend_stress(1):
+    if fight is None or isinstance(target, AttackObject) or not adversary.can_spend_stress(1):
         return None
 
     adversary.spend_stress(1)
@@ -5703,6 +5746,8 @@ def overwhelm(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None) ->
     """
     if fight is None or hp_marked <= 0:
         return
+    if fight.attack_targeting_is_blocked(attacker):
+        return
     if canonical(weapon.range) != canonical(Range.MELEE.value):
         return
     if not adversary.can_spend_stress(1):
@@ -5786,7 +5831,7 @@ TAIL_SWAT_DIE = 8
 TAIL_SWAT_MODIFIER = 2
 
 
-@action(TAIL_SWAT)
+@action(TAIL_SWAT, attack_target="object_allowed")
 def tail_swat(adversary, target, fight: Fight):
     """Mark a Stress: an attack within Very Close for 1d8+2.
 
@@ -5968,6 +6013,8 @@ def archers_bane(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None)
     standing zero-benefit rule: there would be no damage to send back.
     """
     if fight is None or damage <= 0:
+        return
+    if fight.attack_targeting_is_blocked(attacker):
         return
     if band_named(weapon.range) not in BEYOND_CLOSE:
         return
@@ -6490,6 +6537,7 @@ QUICKER_THAN_SHE_LOOKS_FEAR = 1
 
 @action(
     QUICKER_THAN_SHE_LOOKS,
+    attack_target="object_allowed",
     unmodelled=[
         "'move up to Far range' - repositioning, and no positions are tracked. What "
         "is modelled is the attack the move sets up, which is the half the Fear is "
@@ -6568,7 +6616,7 @@ WRAP_IN_SHADOW_SILK = qualified(ADVERSARY, "Wrap in Shadow-Silk")
 WRAP_IN_SHADOW_SILK_ESCAPE = 10
 
 
-@action(WRAP_IN_SHADOW_SILK)
+@action(WRAP_IN_SHADOW_SILK, attack_target="object_allowed")
 def wrap_in_shadow_silk(adversary, target, fight: Fight):
     """Mark a Stress: an attack that webs whoever it lands on.
 
@@ -6592,7 +6640,7 @@ def wrap_in_shadow_silk(adversary, target, fight: Fight):
     adversary.spend_stress(1)
     fight.note(f"{adversary.name} spins a snare at {target.name} (Wrap in Shadow-Silk)")
     result = adversary.attack(target, fight=fight)
-    if result.damage_roll is None:
+    if result.damage_roll is None or isinstance(target, AttackObject):
         return result
 
     _web_them(adversary, target, fight, WRAP_IN_SHADOW_SILK_ESCAPE, "Wrap in Shadow-Silk")
@@ -6747,7 +6795,7 @@ BACKBREAKER_DIE = 4
 BACKBREAKER_MODIFIER = 10
 
 
-@action(BACKBREAKER)
+@action(BACKBREAKER, attack_target="object_allowed")
 def backbreaker(adversary, target, fight: Fight):
     """Mark a Stress: 3d4+10, and a Restrain that only healing lifts.
 
@@ -6779,7 +6827,7 @@ def backbreaker(adversary, target, fight: Fight):
         damage_modifier=BACKBREAKER_MODIFIER,
         damage_type=DamageType.PHYSICAL,
     )
-    if not result.hp_marked:
+    if not result.hp_marked or isinstance(target, AttackObject):
         return result
 
     fight.apply_condition(
@@ -6838,6 +6886,7 @@ CHOP_HAPPY_TARGETS = 3
 
 @action(
     CHOP_HAPPY,
+    attack_target="object_allowed",
     unmodelled=[
         "'up to three targets' names no range, so the Butcher's own printed band "
         "answers it - Melee, which is what its Meat Cleaver reaches. The area rule "
@@ -6871,7 +6920,7 @@ def chop_happy(adversary, target, fight: Fight):
     if not adversary.will_spend_stress(1):
         return None
 
-    caught = targets_in_area(Range.MELEE, fight.conscious_party)[:CHOP_HAPPY_TARGETS]
+    caught = adversary_area_targets(Range.MELEE, fight, target, limit=CHOP_HAPPY_TARGETS)
     if not caught:
         return None
 
@@ -6897,7 +6946,7 @@ def chop_happy(adversary, target, fight: Fight):
 KNIFE_THROWER = qualified(ADVERSARY, "Knife Thrower")
 
 
-@action(KNIFE_THROWER)
+@action(KNIFE_THROWER, attack_target="object_allowed")
 def knife_thrower(adversary, target, fight: Fight):
     """Mark a Stress for a standard attack at Far, with Advantage while Hidden.
 
@@ -7394,7 +7443,7 @@ DIVE_BOMB = qualified(ADVERSARY, "Dive Bomb")
 DIVE_BOMB_BONUS = 2
 
 
-@action(DIVE_BOMB)
+@action(DIVE_BOMB, attack_target="object_allowed")
 def dive_bomb(adversary, target, fight: Fight):
     """Mark a Stress for a standard attack at +2 to both rolls.
 
@@ -7598,6 +7647,7 @@ SWOOPING_DIE = 6
 
 @action(
     SWOOPING_ATTACK,
+    attack_target="object_allowed",
     unmodelled=[
         "The Harpy's flight path - it moves in a straight line to a point within "
         "Far range - has no representation, so the attack simply reaches whoever "
@@ -7843,7 +7893,7 @@ def libre(adversary, condition, fight: Fight = None) -> bool:
 HEEL_TURN = qualified(ADVERSARY, "Heel Turn")
 
 
-@action(HEEL_TURN)
+@action(HEEL_TURN, attack_target="creature")
 def heel_turn(adversary, target, fight: Fight):
     """Mark a Stress: a Close attack that costs a Stress and leaves them Vulnerable.
 
@@ -8293,6 +8343,7 @@ FLAIL_SWIPE_MODIFIER = 2
 
 @action(
     FLAIL_SWIPE,
+    attack_target="object_allowed",
     unmodelled=[
         "'In front of the Troll' is a facing, and none is tracked - so the band "
         "reaches whoever the area rule puts inside it rather than whoever is "
@@ -8317,7 +8368,7 @@ def flail_swipe(adversary, target, fight: Fight):
     if fight is None or not adversary.will_spend_stress(1):
         return None
 
-    caught = targets_in_area(Range.VERY_CLOSE, fight.conscious_party)
+    caught = adversary_area_targets(Range.VERY_CLOSE, fight, target)
     if not caught:
         return None
 
@@ -8340,7 +8391,7 @@ DOUBLE_SWIPE_FEAR = 1
 DOUBLE_SWIPE_ATTACKS = 2
 
 
-@action(DOUBLE_SWIPE)
+@action(DOUBLE_SWIPE, attack_target="object_allowed")
 def double_swipe(adversary, target, fight: Fight):
     """Spend a Fear for two claw swipes, combined into one wound if both land.
 
@@ -8371,9 +8422,10 @@ def double_swipe(adversary, target, fight: Fight):
             evasion=target.evasion,
         )
 
-    hits = 0
+    object_target = isinstance(target, AttackObject)
+    hits = DOUBLE_SWIPE_ATTACKS if object_target else 0
     critical = False
-    for _ in range(DOUBLE_SWIPE_ATTACKS):
+    for _ in range(0 if object_target else DOUBLE_SWIPE_ATTACKS):
         blow = force_adversary_reroll(adversary, target, swing(), swing, fight)
         if blow.is_success:
             hits += 1
@@ -8391,7 +8443,7 @@ def double_swipe(adversary, target, fight: Fight):
         modifier=adversary.damage_modifier * hits,
         is_critical=critical,
     )
-    marked = target.take_damage(
+    marked = target.take_damage(damage.total) if object_target else target.take_damage(
         damage.total,
         fight,
         direct=deals_direct_damage(adversary, fight),
@@ -8401,16 +8453,16 @@ def double_swipe(adversary, target, fight: Fight):
         f"{hits} of the double swipe lands on {target.name} for {damage.total}"
     )
 
-    if hits == DOUBLE_SWIPE_ATTACKS and target.can_spend_hope(1):
+    if not object_target and hits == DOUBLE_SWIPE_ATTACKS and target.can_spend_hope(1):
         target.spend_hope(1)
         fight.note(f"{target.name} is rattled and loses a Hope")
-    return AttackResult(attack_roll=None, damage_roll=damage, hp_marked=marked)
+    return AttackResult(None, damage, marked, automatic_hit=object_target)
 
 
 GRAPPLE = qualified(ADVERSARY, "Grapple")
 
 
-@action(GRAPPLE)
+@action(GRAPPLE, attack_target="object_allowed")
 def grapple(adversary, target, fight: Fight):
     """An attack that leaves the target held and Vulnerable until they break out.
 
@@ -8444,7 +8496,7 @@ def grapple(adversary, target, fight: Fight):
 
     fight.note(f"{adversary.name} wraps its arms around {target.name} (Grapple)")
     result = adversary.attack(target, fight=fight)
-    if not result.made_an_attack or not result.attack_roll.is_success:
+    if not result.hit or isinstance(target, AttackObject):
         return result
 
     fight.apply_condition(
@@ -8600,7 +8652,7 @@ POUNCE_DIE = 12
 POUNCE_MODIFIER = 2
 
 
-@action(POUNCING_STRIKE)
+@action(POUNCING_STRIKE, attack_target="object_allowed")
 def pouncing_strike(adversary, target, fight: Fight):
     """Mark a Stress to cross the field and land on somebody for 1d12+2.
 
@@ -9108,7 +9160,7 @@ FLESH_RIPPER_DIE = 12
 FLESH_RIPPER_MODIFIER = 2
 
 
-@action(FLESH_RIPPER)
+@action(FLESH_RIPPER, attack_target="object_allowed")
 def flesh_ripper(adversary, target, fight: Fight):
     """Mark a Stress for 1d12+2 that no Armor Slot can soften.
 
@@ -9153,7 +9205,7 @@ KA_CHOMP_DICE = 1
 KA_CHOMP_DIE = 12
 
 
-@action(KA_CHOMP)
+@action(KA_CHOMP, attack_target="object_allowed")
 def ka_chomp(adversary, target, fight: Fight):
     """Mark a Stress: 1d12, and a wasted Armor Slot on top of it.
 
@@ -9181,7 +9233,7 @@ def ka_chomp(adversary, target, fight: Fight):
         damage_modifier=0,
         damage_type=DamageType.PHYSICAL,
     )
-    if not result.made_an_attack or not result.attack_roll.is_success:
+    if not result.hit or isinstance(target, AttackObject):
         return result
 
     _burn_an_armor_slot(target, fight)
@@ -9240,6 +9292,8 @@ def feeding_frenzy(adversary, target, amount: int, hp_marked: int, fight=None) -
     empty. The page describes one reaction to one wound.
     """
     if fight is None or hp_marked <= 0:
+        return
+    if fight.attack_targeting_is_blocked(target):
         return
     # A frenzy's own bites make their victim mark HP, which is this very trigger -
     # so without a guard the school would feed on itself until the Fear ran out.
@@ -9371,8 +9425,8 @@ DISCORDANT_DIE = 8
 DISCORDANT_TARGETS = 3
 
 
-@action(BROKEN_MAGIC)
-def broken_magic(adversary, target, fight: Fight):
+@action(BROKEN_MAGIC, attack_target="mixed")
+def broken_magic(adversary, target, fight: Fight, *, aim_attack=None, aim_effect=None):
     """Mark a Stress and roll a d6 for which of three broken spells comes out.
 
     SRD: "Mark a Stress to roll a d6. The Mage uses the corresponding move:
@@ -9397,6 +9451,8 @@ def broken_magic(adversary, target, fight: Fight):
     rolled = random.randint(1, BROKEN_MAGIC_DIE)
 
     if rolled <= 2:
+        if aim_effect is not None:
+            target = aim_effect()
         damage = roll_damage(
             dice_groups=[DiceGroup(count=DIMENSION_RIFT_DICE, sides=DIMENSION_RIFT_DIE)],
             modifier=0,
@@ -9419,7 +9475,10 @@ def broken_magic(adversary, target, fight: Fight):
         fight.note(f"{adversary.name} stretches time around {len(caught)} (Slowed)")
         return AttackResult(attack_roll=None, damage_roll=None)
 
-    caught = party[: min(targets_reached(Range.CLOSE, len(party)), DISCORDANT_TARGETS)]
+    caught = adversary_area_targets(
+        Range.CLOSE, fight, aim_attack() if aim_attack is not None else target,
+        limit=DISCORDANT_TARGETS, wounded_first=False,
+    )
     if not caught:
         return AttackResult(attack_roll=None, damage_roll=None)
     fight.note(f"{adversary.name} shows {len(caught)} something they cannot unsee")
@@ -9645,7 +9704,7 @@ WAX_BALL_MODIFIER = 2
 WAX_BALL_DIFFICULTY = 15
 
 
-@action(WAX_BALL)
+@action(WAX_BALL, attack_target="object_allowed")
 def wax_ball(adversary, target, fight: Fight):
     """Mark a Stress to throw a ball of wax that sticks whoever it hits.
 
@@ -9676,7 +9735,7 @@ def wax_ball(adversary, target, fight: Fight):
         damage_modifier=WAX_BALL_MODIFIER,
         damage_type=DamageType.PHYSICAL,
     )
-    if not result.made_an_attack or not result.attack_roll.is_success:
+    if not result.hit or isinstance(target, AttackObject):
         return result
 
     fight.apply_condition(

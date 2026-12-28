@@ -174,15 +174,6 @@ STUNNED = "Stunned"
 # it and the coverage report still says the card fired.
 SILENCED = "Silenced"
 
-# **Sheltered**, from Sage's *Wild Fortress*: a creature inside the dome "can't be
-# targeted by attacks and can't make attacks". The second half is
-# `prevents_action`, which makes this the first condition ever applied to a **PC**
-# that stops them acting - and the reason `combat/fight.py` now skips a PC who
-# cannot act rather than spotlighting them. The first half is the dome soaking
-# what would have hit them, which is the card's own damage-reduction hook rather
-# than anything this name carries.
-SHELTERED = "Sheltered"
-
 # **Cloaked**, from Arcana's *Cloaking Blast*: a PC nobody can aim at until they
 # attack. Ruled by the user rather than read off the page, which describes staying
 # unseen when an adversary moves to where they would normally see you - line of
@@ -525,10 +516,7 @@ class Condition:
     #
     # Deliberately separate from `prevents_action` next door, which is its exact
     # opposite number - one stops the holder acting, this stops anybody acting on
-    # them - and a condition can carry either without the other. Sage's *Wild
-    # Fortress* is the case that makes the pair worth having: its `SHELTERED`
-    # prints both halves, and only the first is modelled, which stays a declared
-    # gap on that card rather than being quietly closed here.
+    # them - and a condition can carry either without the other.
     untargetable: bool = False
 
     # Whether this condition stops its holder marking Armor Slots against damage.
