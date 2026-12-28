@@ -59,7 +59,7 @@ from content.aoe import (
     targets_beaten,
     targets_in_area,
 )
-from content.conditions import STUNNED, VULNERABLE, Condition, when_the_gm_pays
+from content.conditions import VULNERABLE, Condition, stunned_by, when_the_gm_pays
 from content.damage_types import DamageType
 from content.help import help_with_roll
 from content.registry import (
@@ -1563,8 +1563,8 @@ def stunning_sunlight(caster: Holder, target, fight: Fight) -> AttackResult | No
     3d20+3 and everything that failed the same 4d20+5.
 
     *Stunned* is the condition Hypnotic Shimmer brought in, and the card prints the
-    same rule, so nothing had to be ruled: it stops the adversary acting until the
-    GM pays a Fear to clear it.
+    same rule: it stops the adversary from acting or using Reactions until the GM
+    pays a Fear to clear it.
     """
     if fight is None or caster.hope_marked <= 0:
         return None
@@ -1611,15 +1611,7 @@ def stunning_sunlight(caster: Holder, target, fight: Fight) -> AttackResult | No
 
         damage.deal(adversary, struck.total, fight, damage_type=DamageType.MAGIC)
         if not adversary.is_defeated:
-            fight.apply_condition(
-                adversary,
-                Condition(
-                    name=STUNNED,
-                    end=when_the_gm_pays,
-                    source=caster,
-                    prevents_action=True,
-                ),
-            )
+            fight.apply_condition(adversary, stunned_by(caster))
             stunned += 1
 
     fight.note(

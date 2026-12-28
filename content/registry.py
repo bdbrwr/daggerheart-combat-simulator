@@ -261,6 +261,8 @@ class Fight(Protocol):
     def consume_activation(self, holder) -> None: ...
     def apply_condition(self, holder, condition) -> None: ...
     def has_condition(self, holder, name: str) -> bool: ...
+
+    def cannot_react(self, holder) -> bool: ...
     def condition_on(self, holder, name: str): ...
     def conditions_on(self, holder) -> list: ...
     def clear_condition(self, holder, name: str) -> None: ...
@@ -2604,6 +2606,17 @@ def _calling_module() -> str:
     return caller.f_globals.get("__name__", "") if caller else ""
 
 
+def adversary_reaction[F: Callable](function: F) -> F:
+    """Mark a hook that uses a Reaction, below its hook registration decorator.
+
+    Mark the trigger, not callbacks that resolve an already-applied effect. A
+    dispatch that can host these hooks uses `_available_hook`, so suppression
+    leaves the hook's normal no-answer behavior.
+    """
+    function._adversary_reaction = True
+    return function
+
+
 def _registered(table: dict[str, Callable], name: str):
     """The content registered for `name`, allowing for a parameter in the name.
 
@@ -2621,6 +2634,15 @@ def _registered(table: dict[str, Callable], name: str):
         return found
     base = base_name(name)
     return table.get(canonical(base)) if base != name else None
+
+
+def _available_hook(table: dict[str, Callable], name: str, holder, fight):
+    """Look up a callback, treating a blocked Reaction as no answer."""
+    found = _registered(table, name)
+    if fight is not None and getattr(found, "_adversary_reaction", False):
+        if fight.cannot_react(holder):
+            return None
+    return found
 
 
 def feature_parameter(holder, name: str) -> str | None:
@@ -3233,7 +3255,7 @@ def _gm_offers(fight: Fight, table: dict[str, Callable]) -> list[tuple[object, C
         (adversary, found)
         for adversary in standing
         for name in adversary.named_features
-        if (found := _registered(table, name)) is not None
+        if (found := _available_hook(table, name, adversary, fight)) is not None
     ]
     if len(offers) > 1:
         random.shuffle(offers)
@@ -3590,7 +3612,7 @@ def total_damage_bonus(holder: Holder, target, fight: Fight) -> int:
     _discover()
     total = 0
     for name in holder.named_features:
-        contribute = _registered(_damage_bonuses, name)
+        contribute = _available_hook(_damage_bonuses, name, holder, fight)
         if contribute is not None:
             total += contribute(holder, target, fight)
     return total
@@ -3881,7 +3903,7 @@ def apply_on_hit(holder: Holder, target, result, fight: Fight) -> None:
     """Let every on-hit ability in the loadout respond to a landed attack."""
     _discover()
     for name in holder.named_features:
-        respond = _registered(_on_hits, name)
+        respond = _available_hook(_on_hits, name, holder, fight)
         if respond is not None:
             respond(holder, target, result, fight)
 
@@ -4016,7 +4038,7 @@ def apply_stress_marked(holder, amount: int, fight: Fight = None) -> None:
     """
     _discover()
     for name in holder.named_features:
-        respond = _registered(_on_stress_marked, name)
+        respond = _available_hook(_on_stress_marked, name, holder, fight)
         if respond is not None:
             respond(holder, amount, fight)
 
@@ -4175,7 +4197,7 @@ def soften_damage(
     """
     _discover()
     for name in character.named_features:
-        respond = _registered(_severity_responses, name)
+        respond = _available_hook(_severity_responses, name, character, fight)
         if respond is not None:
             hp_to_mark = respond(character, amount, hp_to_mark, fight, damage_type)
     return hp_to_mark
@@ -4231,7 +4253,7 @@ def apply_on_damaged(
     """
     _discover()
     for name in holder.named_features:
-        respond = _registered(_on_damaged, name)
+        respond = _available_hook(_on_damaged, name, holder, fight)
         if respond is not None:
             respond(holder, amount, hp_marked, fight, marked_armor, damage_type)
 
@@ -4242,7 +4264,7 @@ def apply_on_attacked(
     """Let content the *target* carries respond to a successful attack on them."""
     _discover()
     for name in holder.named_features:
-        respond = _registered(_on_attacked, name)
+        respond = _available_hook(_on_attacked, name, holder, fight)
         if respond is not None:
             respond(holder, attacker, weapon, damage, hp_marked, fight)
 
@@ -4254,7 +4276,7 @@ def apply_before_attacked(holder, attacker, weapon, fight=None) -> None:
     """
     _discover()
     for name in holder.named_features:
-        respond = _registered(_before_attacked, name)
+        respond = _available_hook(_before_attacked, name, holder, fight)
         if respond is not None:
             respond(holder, attacker, weapon, fight)
 
@@ -4263,7 +4285,7 @@ def apply_on_spotlight(holder, fight=None) -> None:
     """Let content fire on its holder taking the spotlight, before they act."""
     _discover()
     for name in holder.named_features:
-        respond = _registered(_on_spotlight, name)
+        respond = _available_hook(_on_spotlight, name, holder, fight)
         if respond is not None:
             respond(holder, fight)
 
@@ -4312,7 +4334,7 @@ def standard_attack_damage(holder, target, roll=None, fight=None):
     """
     _discover()
     for name in holder.named_features:
-        swap = _registered(_standard_damage, name)
+        swap = _available_hook(_standard_damage, name, holder, fight)
         if swap is not None:
             replacement = swap(holder, target, roll, fight)
             if replacement is not None:
@@ -4408,7 +4430,7 @@ def refuses_condition(holder, condition, fight=None) -> bool:
     """
     _discover()
     for name in holder.named_features:
-        refuse = _registered(_condition_refusals, name)
+        refuse = _available_hook(_condition_refusals, name, holder, fight)
         if refuse is not None and refuse(holder, condition, fight):
             return True
     return False

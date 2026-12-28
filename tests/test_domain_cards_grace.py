@@ -31,6 +31,7 @@ import pytest
 
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
+from combat.common import Side
 from combat.policy import choose_adversary_target, take_pc_turn
 from combat.results import AttackResult
 from combat.rest import Rest
@@ -46,6 +47,7 @@ from content.conditions import (
     CLOAKED,
     ENRAPTURED,
     ON_A_GM_TURN,
+    STUNNED,
     Condition,
     when_the_gm_pays,
 )
@@ -60,6 +62,7 @@ from domain_cards.grace import (
     ENRAPTURE,
     encore,
     GRACE_TOUCHED,
+    HYPNOTIC_SHIMMER,
     MASS_ENRAPTURE,
     MASS_ENRAPTURE_WORTH_IT,
     enrapture,
@@ -200,6 +203,61 @@ def _make_adversary(**overrides) -> Adversary:
     )
     defaults.update(overrides)
     return Adversary(**defaults)
+
+
+def test_hypnotic_shimmer_blocks_bolt_until_the_gm_clears_stunned():
+    caster = _make_level_2_pc(level=3, domain_cards_loadout=[HYPNOTIC_SHIMMER])
+    elk = _make_adversary(name="Elk", features=["Bolt"])
+    fight = FightState(
+        "Shimmer and Bolt",
+        party=[caster],
+        adversaries=[elk, _make_adversary(), _make_adversary()],
+    )
+
+    with patch("features.adversaries.roll_d20") as roll:
+        roll.return_value.is_success = False
+        take_action(caster, elk, fight)
+        assert elk.stress_marked == 1
+        assert elk in fight.living_adversaries
+
+        fight.spotlight = Side.GM
+        fight.spotlighted = elk
+        assert fight.expire_conditions(elk, ON_A_GM_TURN) == []
+        elk.take_damage(1, fight=fight)
+        assert elk in fight.living_adversaries
+
+        fight.gain_fear(1)
+        assert fight.expire_conditions(elk, ON_A_GM_TURN) == [STUNNED]
+        assert fight.fear == 0
+        elk.take_damage(1, fight=fight)
+        assert elk not in fight.living_adversaries
+        assert not elk.is_defeated
+
+
+def test_stunned_gillbeast_does_not_stop_the_rest_of_the_school_reacting():
+    caster = _make_level_2_pc(level=3, domain_cards_loadout=[HYPNOTIC_SHIMMER])
+    school = [
+        _make_adversary(name="Sawtoothed Gillbeast", features=["Feeding Frenzy"])
+        for _ in range(2)
+    ]
+    victim = _make_adversary()
+    fight = FightState(
+        "Shimmer and Feeding Frenzy",
+        party=[caster],
+        adversaries=[school[0], victim, school[1]],
+    )
+    take_action(caster, school[0], fight)
+    assert fight.has_condition(school[0], STUNNED)
+    assert not fight.has_condition(school[1], STUNNED)
+
+    fight.gain_fear(1)
+    with patch("features.adversaries.roll_d20") as roll:
+        roll.return_value.is_success = False
+        victim.take_damage(1, fight=fight)
+
+    assert fight.fear == 0
+    assert fight.consumed_activations(school[0]) == 0
+    assert fight.consumed_activations(school[1]) == 1
 
 
 def _make_woundable_adversary(**overrides) -> Adversary:

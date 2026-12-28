@@ -321,7 +321,7 @@ def _take_gm_turn(state: FightState) -> None:
     # A condition the party put on an adversary gets its chance to end here,
     # which for most of them means the GM paying a Fear to shake it off. Done
     # before anything is spotlighted, so an adversary freed this turn can act.
-    for adversary in state.living_adversaries:
+    for adversary in _spotlightable_adversaries(state):
         for ended in state.expire_conditions(adversary, ON_A_GM_TURN):
             state.note(f"{adversary.name} is no longer {ended}")
 
@@ -408,6 +408,15 @@ def _take_gm_turn(state: FightState) -> None:
     state.spotlight = Side.PCS
 
 
+def _spotlightable_adversaries(state: FightState):
+    """Include defeated adversaries that are still in play, including for expiry."""
+    return state.living_adversaries + [
+        adversary
+        for adversary in state.defeated_adversaries
+        if spotlights_while_defeated(adversary, state)
+    ]
+
+
 def _next_adversary(state: FightState, taken: dict[int, int], paid_allowed: bool = True):
     """Which adversary the GM spotlights next, or None if nobody is left.
 
@@ -452,14 +461,9 @@ def _next_adversary(state: FightState, taken: dict[int, int], paid_allowed: bool
             + state.free_activations(adversary)
         )
 
-    standing = state.living_adversaries + [
-        adversary
-        for adversary in state.adversaries
-        if adversary.is_defeated and spotlights_while_defeated(adversary, state)
-    ]
     available = [
         adversary
-        for adversary in standing
+        for adversary in _spotlightable_adversaries(state)
         if spent(adversary) < allowance(adversary)
         and (paid_allowed or state.has_free_activation(adversary))
     ]

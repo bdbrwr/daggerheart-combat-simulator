@@ -46,10 +46,8 @@ each one prints what it does. *Hypnotic Shimmer* spells out "they can't use
 reactions and can't take any other actions", and *Invisibility* spells out
 "attack rolls against them are made with disadvantage".
 
-With those two in, **every condition the SRD names now has a representation
-here.** What is still declared as a gap is one clause of Stunned - "can't use
-reactions" - since an adversary's Reaction features fire from a dozen dispatch
-points rather than from the spotlight.
+Stunned blocks adversary Reaction features at registry dispatch, independently
+of whose spotlight it is.
 
 **Silenced**, from Midnight's *Hush*, is the first condition whose effect is
 decided **per holder, at the moment it lands**. "They can't cast spells" has
@@ -158,9 +156,8 @@ UNSEEN = (HIDDEN, INVISIBLE)
 # any other actions until they clear this condition", so nothing had to be
 # invented.
 #
-# Read through `Condition.prevents_action` rather than by name, so the fight loop
-# never learns this word - and so a future condition that also stops somebody
-# acting needs no new branch.
+# Read through `Condition.prevents_action` and `Condition.prevents_reaction`,
+# rather than by name.
 STUNNED = "Stunned"
 
 # **Silenced**, from Midnight's *Hush*: "while Silenced, they can't make noise and
@@ -498,13 +495,16 @@ class Condition:
     # Whether this condition stops its holder acting at all. Data rather than a
     # callable, for `disadvantage_on`'s reason: it isn't something that *happens*
     # at an announced moment but a standing fact about whether a spotlight can be
-    # spent, read where that is decided (`combat/policy.py`). Stunned is the
-    # first and only user.
+    # spent, read where that is decided (`combat/policy.py`).
     #
     # The activation is still spent and the Fear it cost is still gone - the GM
     # turn charges before an adversary is asked what it does, which is the same
     # weight the Green Ooze's `Slow` carries.
     prevents_action: bool = False
+
+    # Separate from actions: Silenced can block an activation without blocking
+    # Reaction features. This does not prevent making a required Reaction Roll.
+    prevents_reaction: bool = False
 
     # Whether this condition stops its holder attacking with a weapon, while
     # leaving everything else they could do alone. Data rather than a callable, for
@@ -659,3 +659,14 @@ def when_the_gm_pays(holder, fight, moment: str) -> bool:
     if moment != ON_A_GM_TURN:
         return False
     return fight.spend_fear(1)
+
+
+def stunned_by(source) -> Condition:
+    """The temporary Stunned condition shared by Shimmer and Sunlight."""
+    return Condition(
+        name=STUNNED,
+        end=when_the_gm_pays,
+        source=source,
+        prevents_action=True,
+        prevents_reaction=True,
+    )
