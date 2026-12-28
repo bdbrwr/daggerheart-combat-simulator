@@ -1678,9 +1678,9 @@ def ally_severity_response(name: str, unmodelled: Iterable[str] = ()):
 def attack_missed(name: str, unmodelled: Iterable[str] = ()):
     """Register content on a *target* that responds to an incoming attack failing.
 
-    Signature: `(holder, attacker, roll, fight) -> None`. Holder-scoped on
-    whoever was swung at, because that is how the SRD writes it: the Bone card
-    Redirect is "when an attack made against **you** from beyond Melee range
+    Signature: `(holder, attacker, roll, fight, *, area_miss=None) -> None`.
+    Holder-scoped on whoever was swung at: Bone's Redirect is
+    "when an attack made against **you** from beyond Melee range
     fails". Nothing is returned - the attack has already missed, and there is
     nothing left to change about it.
 
@@ -1694,9 +1694,10 @@ def attack_missed(name: str, unmodelled: Iterable[str] = ()):
     `attacker` is the adversary that swung, which is what carries the printed
     range band a card like Redirect has to read.
 
-    Asked once per activation, of the PC the attack was aimed at. An **area**
-    attack that catches several PCs announces only that one, which is declared as
-    a gap where content registers.
+    For an adversary area attack, each missed PC is offered the final roll against
+    their own Evasion after all hits land. `area_miss` carries the damage type
+    the attack would have dealt, including feature overrides. It is None for
+    other attacks.
     """
 
     return _register_hook(_attack_misses, name, unmodelled)
@@ -3842,7 +3843,9 @@ def adversary_attack_is_hobbled(attacker, target, fight: Fight = None) -> bool:
     return False
 
 
-def apply_attack_missed(target, attacker, roll, fight: Fight = None) -> None:
+def apply_attack_missed(
+    target, attacker, roll, fight: Fight = None, *, area_miss=None
+) -> None:
     """Let the target's own content respond to an attack that just failed.
 
     Holder-scoped on `target`, which is who the SRD writes such a Reaction for -
@@ -3853,7 +3856,7 @@ def apply_attack_missed(target, attacker, roll, fight: Fight = None) -> None:
     for name in target.named_features:
         respond = _registered(_attack_misses, name)
         if respond is not None:
-            respond(target, attacker, roll, fight)
+            respond(target, attacker, roll, fight, area_miss=area_miss)
 
 
 def apply_on_hit(holder: Holder, target, result, fight: Fight) -> None:

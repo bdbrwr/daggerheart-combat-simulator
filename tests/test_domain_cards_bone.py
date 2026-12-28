@@ -23,7 +23,7 @@ import pytest
 
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
-from combat.policy import take_pc_turn
+from combat.policy import take_adversary_turn, take_pc_turn
 from combat.rest import Rest
 from combat.results import AttackResult
 from combat.state import FightState
@@ -1036,6 +1036,187 @@ def test_it_reaches_the_missed_attack_trigger_through_dispatch():
     apply_attack_missed(holder, attacker, _roll(2, 3, 20), fight)
 
     assert holder.stress_marked == 1
+
+
+@pytest.mark.parametrize(
+    "face, chosen_index, remaining_stress, marked_hp",
+    [(12, 0, (2, 2, 1), (0, 2, 1)), (5, 1, (2, 1, 1), (0, 1, 1))],
+    ids=["mixed-hit-and-miss", "all-miss"],
+)
+def test_standard_sweep_offers_one_reaction_to_each_missed_pc(
+    face, chosen_index, remaining_stress, marked_hp
+):
+    party = [
+        _make_level_2_pc(
+            name=name,
+            evasion=evasion,
+            domain_cards_loadout=[SWIFT_STEP],
+            stress_marked=2,
+            hp_marked=hp_marked,
+        )
+        for name, evasion, hp_marked in (
+            ("Outside the sweep", 30, 0),
+            ("Lower Evasion", 12, 1),
+            ("Higher Evasion", 16, 1),
+        )
+    ]
+    attacker = _make_adversary(features=["Ramp Up"], range="Melee")
+    fight = _state(
+        party, [attacker], last_pc_to_attack=party[chosen_index], logging=True
+    )
+
+    with (
+        patch("random.random", return_value=0.1),  # Melee reaches two.
+        patch("random.randint", side_effect=lambda lo, hi: face if hi == 20 else 1),
+    ):
+        take_adversary_turn(attacker, fight)
+
+    assert tuple(pc.stress_marked for pc in party) == remaining_stress
+    assert tuple(pc.hp_marked for pc in party) == marked_hp
+    assert not any("Outside the sweep" in line for line in fight.log)
+
+
+@pytest.mark.parametrize("death_quake", [True, False], ids=["magic", "physical"])
+def test_vanishing_dodge_reads_the_area_attacks_damage_type(death_quake):
+    pc = _make_level_2_pc(
+        domain_cards_loadout=[SWIFT_STEP, "Vanishing Dodge"],
+        hope_marked=2,
+        stress_marked=1,
+    )
+    construct = _make_adversary(
+        name="Construct", hp_max=1, features=["Death Quake"], damage_type="physical"
+    )
+    fight = _state([pc], [construct])
+
+    with patch("random.randint", return_value=2):
+        if death_quake:
+            construct.take_damage(1, fight)
+        else:
+            construct.area_attack([pc], fight=fight)
+
+    assert pc.stress_marked == 0
+    assert pc.hope_marked == (2 if death_quake else 1)
+    assert fight.is_hidden(pc) is not death_quake
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_ripostes_follow_the_shuffled_miss_order_after_hits_land(reverse):
+    riposte_holders = [
+        _make_level_2_pc(
+            name=name,
+            evasion=18,
+            hope_marked=2,
+            domain_cards_loadout=["Rapid Riposte", SWIFT_STEP],
+        )
+        for name in ("First", "Second")
+    ]
+    hit = _make_level_2_pc(name="Hit", evasion=10)
+    attacker = _make_adversary(hp_max=1, range="Melee")
+    party = [*riposte_holders, hit]
+    fight = _state(party, [attacker])
+
+    def roll(lo, hi):
+        if hi == 20:
+            return 10
+        if hi == 6:  # Shortbow damage from Rapid Riposte.
+            assert hit.hp_marked == 1
+        return 1
+
+    def shuffle(targets):
+        if reverse:
+            targets.reverse()
+
+    with (
+        patch("random.randint", side_effect=roll),
+        patch("random.shuffle", side_effect=shuffle),
+    ):
+        attacker.area_attack(party, fight=fight)
+
+    riposting, other = riposte_holders[::-1] if reverse else riposte_holders
+    assert attacker.is_defeated
+    assert riposting.hope_marked == 2  # Swift Step cleared the Stress just spent.
+    assert other.hope_marked == 3  # No Stress spent, so Swift Step gives Hope.
+    assert hit.hp_marked == 1
+
+
+@pytest.mark.parametrize("reroll", [False, True], ids=["natural-20", "forced-reroll"])
+def test_only_the_final_area_roll_determines_who_was_missed(reroll):
+    low, high = [
+        _make_level_2_pc(
+            name=name, evasion=evasion, stress_marked=1, domain_cards_loadout=[SWIFT_STEP]
+        )
+        for name, evasion in (("Lower Evasion", 12), ("Higher Evasion", 25))
+    ]
+    attacker = _make_adversary()
+    party = [low, high]
+    if reroll:
+        wizard = _make_level_2_pc(name="Wizard", character_class="Wizard", hope_marked=3)
+        party.append(wizard)
+    fight = _state(party, [attacker])
+    faces = iter([20, 12] if reroll else [20])
+
+    with patch("random.randint", side_effect=lambda lo, hi: next(faces) if hi == 20 else 1):
+        _, struck = attacker.area_attack([low, high], fight=fight)
+
+    if reroll:
+        assert wizard.hope_marked == 0
+        assert struck == [low]
+        assert (low.stress_marked, high.stress_marked) == (1, 0)
+    else:
+        assert struck == [low, high]
+        assert (low.stress_marked, high.stress_marked) == (1, 1)
+
+
+def test_redirect_can_answer_a_ranged_sweep_that_hit_someone_else():
+    holder = _make_level_2_pc(
+        name="Redirect holder", evasion=18, domain_cards_loadout=["Redirect"]
+    )
+    hit = _make_level_2_pc(name="Hit", evasion=10)
+    attacker = _make_adversary(name="Attacker", range="Close")
+    victim = _make_adversary(name="Nearby adversary")
+    fight = _state([hit, holder], [attacker, victim])
+
+    def roll(lo, hi):
+        return {20: 10, 6: 6, 4: 1}[hi]
+
+    with patch("random.randint", side_effect=roll):
+        attacker.area_attack([hit, holder], fight=fight)
+
+    assert hit.hp_marked == 1
+    assert holder.stress_marked == 1
+    assert victim.hp_marked == 1
+    assert attacker.hp_marked == 0
+
+
+def test_spit_acids_extra_hp_is_marked_before_a_missed_pc_can_redirect():
+    hit = _make_level_2_pc(name="Hit", evasion=10, armor_max=0)
+    holder = _make_level_2_pc(
+        name="Missed", evasion=18, domain_cards_loadout=["Redirect"]
+    )
+    attacker = _make_adversary(name="Acid Burrower", features=["Spit Acid"], range="Close")
+    victim = _make_adversary(name="Nearby adversary")
+    outside = _make_level_2_pc(name="Outside")
+    fight = _state([hit, holder, outside], [attacker, victim])
+    d6_faces = iter([1, 1, 6, 6])
+
+    def roll(lo, hi):
+        if hi == 20:
+            return 10
+        if hi == 6:
+            return next(d6_faces)
+        if hi == 4:  # Redirect's damage roll, not Spit Acid's.
+            assert hit.hp_marked == 2
+        return 1
+
+    with (
+        patch("random.random", return_value=0.1),  # Close reaches both PCs.
+        patch("random.shuffle"),
+        patch("random.randint", side_effect=roll),
+    ):
+        take_adversary_turn(attacker, fight)
+
+    assert hit.hp_marked == 2
+    assert victim.hp_marked == 1
 
 
 # --- Assessed and dismissed --------------------------------------------------

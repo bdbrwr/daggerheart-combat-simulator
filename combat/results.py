@@ -15,7 +15,17 @@ from dice.damage import DamageRollResult
 from dice.duality import DualityRollResult
 
 if TYPE_CHECKING:
+    from characters.player_character import PlayerCharacter
     from content.damage_types import DamageType
+
+
+@dataclass(frozen=True)
+class AreaMiss:
+    """One target's miss on a shared adversary attack roll."""
+
+    target: "PlayerCharacter"
+    roll: D20RollResult
+    damage_type: "DamageType | frozenset[DamageType] | None"
 
 
 @dataclass(frozen=True)
@@ -49,6 +59,9 @@ class AttackResult:
     # For a PC area attack, the total newly marked on adversary HP tracks.
     # Keep the existing hp_marked value for other on-hit consumers.
     area_adversary_hp_marked: int | None = None
+
+    # None for other attacks; an empty tuple means the sweep missed nobody.
+    area_misses: tuple[AreaMiss, ...] | None = None
 
     @property
     def made_an_attack(self) -> bool:

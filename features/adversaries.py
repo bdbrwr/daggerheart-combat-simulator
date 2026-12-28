@@ -601,6 +601,7 @@ def spit_acid(adversary, target, fight: Fight):
     result, struck = adversary.area_attack(
         caught,
         fight=fight,
+        defer_miss_reactions=True,
         damage_dice=[DiceGroup(count=2, sides=6)],
         damage_modifier=0,
         damage_type=DamageType.PHYSICAL,
@@ -823,6 +824,7 @@ def hail_of_boulders(adversary, target, fight: Fight):
     result, struck = adversary.area_attack(
         caught,
         fight=fight,
+        defer_miss_reactions=True,
         damage_dice=[DiceGroup(count=1, sides=10)],
         damage_modifier=2,
         damage_type=DamageType.PHYSICAL,
@@ -913,6 +915,7 @@ def trample(adversary, target, fight: Fight):
     result, _ = adversary.area_attack(
         caught,
         fight=fight,
+        defer_miss_reactions=True,
         damage_dice=[DiceGroup(count=1, sides=8)],
         damage_modifier=0,
         damage_type=DamageType.PHYSICAL,
@@ -1522,7 +1525,7 @@ def double_strike(adversary, target, fight: Fight):
 
     adversary.spend_stress(1)
     fight.note(f"{adversary.name} strikes with both pincers (Double Strike)")
-    result, _ = adversary.area_attack(caught, fight=fight)
+    result, _ = adversary.area_attack(caught, fight=fight, defer_miss_reactions=True)
     return result
 
 
@@ -1782,6 +1785,7 @@ def spinning_serpent(adversary, target, fight: Fight):
     result, _ = adversary.area_attack(
         caught,
         fight=fight,
+        defer_miss_reactions=True,
         damage_dice=[DiceGroup(count=1, sides=6)],
         damage_modifier=1,
         damage_type=DamageType.PHYSICAL,
@@ -2335,6 +2339,7 @@ def chaotic_flux(adversary, target, fight: Fight):
     result, _ = adversary.area_attack(
         caught,
         fight=fight,
+        defer_miss_reactions=True,
         damage_dice=[DiceGroup(count=2, sides=6)],
         damage_modifier=3,
         damage_type=DamageType.MAGIC,
@@ -2997,6 +3002,7 @@ def explosion(adversary, target, fight: Fight):
     result, _ = adversary.area_attack(
         caught,
         fight=fight,
+        defer_miss_reactions=True,
         damage_dice=[DiceGroup(count=1, sides=8)],
         damage_modifier=0,
         damage_type=DamageType.MAGIC,
@@ -4009,6 +4015,7 @@ def cut_to_the_bone(adversary, target, fight: Fight):
     result, struck = adversary.area_attack(
         caught,
         fight=fight,
+        defer_miss_reactions=True,
         damage_dice=[DiceGroup(count=1, sides=8)],
         damage_modifier=2,
         damage_type=DamageType.PHYSICAL,
@@ -6346,7 +6353,9 @@ TERRIFYING_ON_A_MISS = "Miss"
 
 
 @attack_missed(TERRIFYING)
-def terrifying_on_a_miss(adversary, attacker, roll, fight: Fight = None) -> None:
+def terrifying_on_a_miss(
+    adversary, attacker, roll, fight: Fight = None, *, area_miss=None
+) -> None:
     """Every attack that comes up short against this adversary banks the GM a Fear.
 
     SRD: "When a PC fails an attack roll against the Queen, you gain a Fear."
@@ -6844,7 +6853,7 @@ def chop_happy(adversary, target, fight: Fight):
     # anything. `area_attack` returns one combined total rather than a figure per
     # target, so the comparison has to be made here.
     before = {id(pc): pc.hp_marked for pc in caught}
-    result, struck = adversary.area_attack(caught, fight=fight)
+    result, struck = adversary.area_attack(caught, fight=fight, defer_miss_reactions=True)
 
     gained = 0
     for pc in struck:
@@ -8282,6 +8291,7 @@ def flail_swipe(adversary, target, fight: Fight):
     result, _ = adversary.area_attack(
         caught,
         fight=fight,
+        defer_miss_reactions=True,
         damage_dice=[DiceGroup(count=FLAIL_SWIPE_DICE, sides=FLAIL_SWIPE_DIE)],
         damage_modifier=FLAIL_SWIPE_MODIFIER,
         damage_type=DamageType.PHYSICAL,
@@ -9375,6 +9385,7 @@ def broken_magic(adversary, target, fight: Fight):
     result, _ = adversary.area_attack(
         caught,
         fight=fight,
+        defer_miss_reactions=True,
         damage_dice=[DiceGroup(count=DISCORDANT_DICE, sides=DISCORDANT_DIE)],
         damage_modifier=0,
         direct=True,

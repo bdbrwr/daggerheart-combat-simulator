@@ -941,13 +941,11 @@ VANISHING_DODGE = "Vanishing Dodge"
         "'teleporting to a point within Close range of the attacker' - pure "
         "repositioning, and no positions are tracked. What is modelled is the "
         "Hidden it comes wrapped in",
-        "An adversary's **area** attack. Only the PC the attack was aimed at is "
-        "announced as having been missed, so a swept attack that failed against "
-        "several is dodged by at most one of them. Redirect and Rapid Riposte "
-        "declare the same gap for the same reason",
     ],
 )
-def vanishing_dodge(holder: Holder, attacker, roll, fight: Fight = None) -> None:
+def vanishing_dodge(
+    holder: Holder, attacker, roll, fight: Fight = None, *, area_miss=None
+) -> None:
     """Vanishing Dodge (Midnight, level 7). A miss buys a Hope's worth of shadow.
 
     SRD: "When an attack made against you that would deal physical damage fails,
@@ -955,12 +953,9 @@ def vanishing_dodge(holder: Holder, attacker, roll, fight: Fight = None) -> None
     teleporting to a point within Close range of the attacker. You remain Hidden
     until the next time you make an action roll."
 
-    **The third card on this trigger**, after Redirect and Rapid Riposte, and the
-    first that answers a miss with something other than damage. All three read what
-    they need off the attacker's stat block rather than off any position: those two
-    read the printed range band, and this one reads the printed **damage type**,
-    since "would deal physical damage" is a fact about the attack that never
-    landed.
+    An area attack provides the damage type it would have dealt, which can differ
+    from the stat block's standard attack. Other misses still use the standard
+    attack's type.
 
     "Until the next time you make an action roll" is the `WHEN_THEY_ATTACK` moment,
     and this is the card that moment is **literally** right for - Cloaking Blast,
@@ -976,10 +971,12 @@ def vanishing_dodge(holder: Holder, attacker, roll, fight: Fight = None) -> None
         return
     if fight.is_hidden(holder):
         return
-    # Parsed before it is read - `Adversary.damage_type` is the string a catalogue
-    # entry wrote, and `includes` wants a resolved type. See `_casts_with_magic`,
-    # which had this wrong.
-    if not includes(damage_type_named(attacker.type_of_damage()), DamageType.PHYSICAL):
+    kind = (
+        area_miss.damage_type
+        if area_miss is not None
+        else damage_type_named(attacker.type_of_damage())
+    )
+    if not includes(kind, DamageType.PHYSICAL):
         return
 
     holder.spend_hope(1)
