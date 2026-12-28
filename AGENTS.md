@@ -19,7 +19,7 @@ Read [README.md](README.md) for what the simulator does and how to run it. This 
 1. **Get the spec.** Use the GitHub issue when there is one; otherwise, use the spec the user provides. Confirm the scope and resolve ambiguities before building.
 2. **Build on a new branch.** Create and switch to it before editing. Verify the changes and leave them unstaged for review. Never commit directly to `main`.
 3. **Stage and commit only on the user's explicit go-ahead.** Use a short, single-sentence Conventional Commit message.
-4. **Push and open the PR only on a separate, explicit go-ahead.** Approval to commit is not approval to publish.
+4. **Push and open the PR only on the user's explicit go-ahead.** One message can authorize both steps 3 and 4: “Stage and commit, then open a PR” authorizes staging, committing, pushing the feature branch, and opening the PR in that order. Proceed without asking again. If the user only approves staging and committing, stop after the commit.
 5. **Leave approval and merge to the user on GitHub.** Wait for the user to confirm the PR was merged.
 6. **Clean up after merge confirmation.** Verify GitHub shows the PR as merged, then delete only its feature branch locally and on GitHub, skipping either copy if it is already gone. If deletion would require force, stop and ask.
 

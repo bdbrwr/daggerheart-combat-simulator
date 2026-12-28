@@ -355,7 +355,7 @@ mark any number of Armor Slots is not implemented. Those are different things.
 | **Codex-Touched** | **Modelled**: Spellcast bonus. **Insignificant**: free vault swap, once per rest. The four-card rule is assumed satisfied when the card is in the loadout. |
 | **Transcendent Union** | **Modelled**: HP transfer. **Insignificant**: Stress transfer, which changes who marks Stress, not how much is marked. |
 | **Conjured Steeds** | **Out of combat**: conjuring. **Movement**: travel. **Insignificant**: the rider's −2 attack/+2 damage trade. |
-| **Natural Familiar** | **Modelled**: damage rider. **No effect**: scouting. Summoning was ruled **Out of combat**, but still runs during a fight today; see [#28](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/28). |
+| **Natural Familiar** | **Out of combat**: summoning; loadout holders start each fight with their own familiar and no combat Hope spend. **Modelled**: damage rider. **No effect**: scouting. The familiar is not targetable, so being targeted by an attack does not end the spell in the simulator. The optional flying familiar remains unmodelled. |
 
 ## Level 9
 
@@ -874,14 +874,14 @@ Both domains finished, and with them every domain the Immareth sheets draw from.
 |---|---|
 | **Bolt Beacon** (Spl 1) | Modelled. Proficiency d8+2 magic at a target, leaving it Vulnerable. Declines without a Hope - the Hope is what sends the bolt, not an upgrade to it |
 | **Reassurance** (Spl 1) | Modelled. Once per rest, rerolls any failed roll by an **ally**. The card's own trigger, so no floor of any kind |
-| **Natural Familiar** (Sage 2) | Modelled. A Hope to summon; its d6 rides an attack when the area rule says the familiar is beside that adversary |
+| **Natural Familiar** (Sage 2) | **Out of combat**: summoning, represented by an already-summoned familiar at fight start. **Modelled**: its d6 rides an attack when the area rule puts the holder's familiar beside the adversary. **No effect**: scouting. Flight and the attack-targeted ending remain unmodelled. |
 | **Mending Touch** (Spl 1) | **Out of combat** - gated on "a few minutes to focus", so it runs when sequenced encounters do. The second card in that state |
 | **Gifted Tracker** (Sage 1) | No combat effect. The +1 Evasion is real and representable, but it applies only against creatures the party tracked and nothing records that they did |
 | **Final Words** (Spl 2) | No combat effect |
 
-**No new machinery.** Natural Familiar's positional half is answered by
-`chance_within`, which already existed for exactly this shape of question, and
-Reassurance is the second registrant on the `reroll` hook after Luckbender.
+Natural Familiar uses the fight-start hook for setup and `chance_within` for
+the rider's range. Reassurance is the second registrant on the `reroll` hook
+after Luckbender.
 
 Worth knowing about **Gifted Tracker**: the dismissal rests on the *trigger*
 having no representation, not on the effect being small. Modelling it as always

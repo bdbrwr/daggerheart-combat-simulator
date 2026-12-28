@@ -34,9 +34,11 @@ from combat.results import AttackResult
 from combat.state import FightState
 from content import (
     apply_ally_on_hit,
+    apply_fight_start,
     assess,
     remake_action_roll,
     take_action,
+    total_extra_damage,
     use_free_abilities,
 )
 from content.conditions import VULNERABLE
@@ -52,7 +54,6 @@ from domain_cards.codex import (
     wall_of_flame,
     wild_flame,
 )
-from domain_cards.sage import FAMILIAR, familiar_flanks
 from domain_cards.splendor import bolt_beacon
 
 WIZARD_LOADOUT = ["Book of Ava", "Book of Illiat", "Healing Hands"]
@@ -712,65 +713,46 @@ def test_reassurance_is_spent_after_one_use():
 # --- Natural Familiar --------------------------------------------------------
 
 
-def test_the_familiar_costs_a_hope_to_summon():
+def test_natural_familiar_cannot_be_summoned_as_a_free_ability():
     caster = _make_caster(domain_cards_loadout=["Natural Familiar"], hope_marked=6)
     state = _state([caster], [_make_adversary()])
-
-    assert use_free_abilities(caster, state, limit=1) == ["Natural Familiar"]
-    assert caster.hope_marked == 5
-    assert state.token_count(caster, FAMILIAR) == 1
-
-
-def test_a_second_familiar_is_not_summoned():
-    caster = _make_caster(domain_cards_loadout=["Natural Familiar"], hope_marked=6)
-    state = _state([caster], [_make_adversary()])
-
-    use_free_abilities(caster, state, limit=1)
-
-    assert use_free_abilities(caster, state, limit=1) == []
-    assert caster.hope_marked == 5
-
-
-def test_nothing_is_summoned_into_an_empty_field():
-    caster = _make_caster(domain_cards_loadout=["Natural Familiar"], hope_marked=6)
-    state = _state([caster], [])
 
     assert use_free_abilities(caster, state, limit=1) == []
     assert caster.hope_marked == 6
+    assert caster.hope_spent == 0
 
 
-def test_the_familiars_die_rides_an_attack_it_is_standing_beside():
-    caster = _make_caster(domain_cards_loadout=["Natural Familiar"])
-    target = _make_adversary()
-    state = _state([caster], [target])
-    state.add_token(caster, FAMILIAR, cap=1)
+def test_starting_with_a_familiar_leaves_the_free_ability_available():
+    caster = _make_caster(domain_cards_loadout=["Natural Familiar", "Conjure Swarm"])
+    state = _state([caster], [_make_adversary()])
+    apply_fight_start(caster, state)
 
-    # Against a single adversary the familiar is always beside it, so any draw
-    # under 1.0 is in range.
-    with patch("domain_cards.sage.random.random", return_value=0.0):
-        dice = familiar_flanks(caster, target, None, state)
-
-    assert [(group.count, group.sides) for group in dice] == [(1, 6)]
-    assert dice[0].discardable is False
+    assert use_free_abilities(caster, state, limit=1) == ["Conjure Swarm"]
 
 
-def test_the_familiars_die_stays_home_when_the_field_is_spread_out():
+def test_the_familiars_die_checks_melee_range_on_each_damage_roll():
     caster = _make_caster(domain_cards_loadout=["Natural Familiar"])
     mob = [_make_adversary(name=f"A{n}") for n in range(12)]
     state = _state([caster], mob)
-    state.add_token(caster, FAMILIAR, cap=1)
+    apply_fight_start(caster, state)
 
-    with patch("domain_cards.sage.random.random", return_value=0.999):
-        assert familiar_flanks(caster, mob[0], None, state) == []
+    with patch("domain_cards.sage.random.random", side_effect=[0.0, 0.999]):
+        assert total_extra_damage(caster, mob[0], None, state) == [
+            DiceGroup(count=1, sides=6, discardable=False)
+        ]
+        assert total_extra_damage(caster, mob[0], None, state) == []
 
 
-def test_no_familiar_means_no_die():
+def test_another_pcs_familiar_does_not_add_a_damage_die():
     caster = _make_caster(domain_cards_loadout=["Natural Familiar"])
+    ally = _make_caster(domain_cards_loadout=["Natural Familiar"])
     target = _make_adversary()
-    state = _state([caster], [target])
+    state = _state([caster, ally], [target])
+    apply_fight_start(ally, state)
 
     with patch("domain_cards.sage.random.random", return_value=0.0):
-        assert familiar_flanks(caster, target, None, state) == []
+        assert total_extra_damage(ally, target, None, state)
+        assert total_extra_damage(caster, target, None, state) == []
 
 
 # --- Wall of Flame -----------------------------------------------------------

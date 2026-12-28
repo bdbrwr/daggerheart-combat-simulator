@@ -6,6 +6,7 @@ so the assertions hold on every run rather than most of them. Whether the
 crit rate or the win rate looks right is validation/'s job.
 """
 
+import json
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from combat.common import FightOutcome, Side
 from combat.fight import run_fight
 from combat.policy import choose_adversary_target, choose_pc_target
 from combat.report import FightResult
+from combat.rest import Rest
 from combat.state import MAX_FEAR, FightState
 from dice.damage import DiceGroup
 from encounters.encounter import Encounter, Group
@@ -177,6 +179,59 @@ def _one_on_one(adversary_overrides: dict | None = None, **encounter_overrides) 
 HARMLESS = {"damage_dice": [], "damage_modifier": 0}
 UNKILLABLE = {"hp_max": 1000}
 FRAGILE = {"difficulty": 0, "hp_max": 1}
+
+
+@pytest.mark.parametrize("rest", list(Rest))
+@pytest.mark.parametrize("spotlight", list(Side))
+def test_natural_familiar_holders_start_each_fight_with_their_own_familiar(
+    tmp_path, rest, spotlight
+):
+    baseline = json.loads(EXAMPLE_CHARACTER_PATH.read_text())
+    paths = []
+    for name, hope, in_loadout in [
+        ("Rowan", 0, True),
+        ("Ash", 3, True),
+        ("Hazel", 0, False),
+    ]:
+        path = tmp_path / f"{name}.json"
+        card = ["Natural Familiar"]
+        path.write_text(
+            json.dumps({
+                **baseline,
+                "name": name,
+                "hope": {"max": 6, "marked": hope},
+                "domain_cards": {
+                    "loadout": card if in_loadout else [],
+                    "vault": [] if in_loadout else card,
+                },
+            })
+        )
+        paths.append(path)
+    encounter = Encounter(
+        name="Familiar setup",
+        party=paths,
+        groups=[Group("Jagged Knife Bandit", count=1, **FRAGILE, **HARMLESS)],
+        rest=rest,
+        starting_spotlight=spotlight,
+    )
+
+    for _ in range(2):
+        result = run_fight(encounter, logging=True)
+
+        opening = next(
+            i for i, line in enumerate(result.log) if "hold the spotlight" in line
+        )
+        assert sorted(
+            line for line in result.log[:opening] if "with a familiar" in line
+        ) == [
+            "Ash starts with a familiar",
+            "Rowan starts with a familiar",
+        ]
+        assert result.pc_actions == 1
+        assert result.adversary_activations == (1 if spotlight is Side.GM else 0)
+        assert len(result.party) == 3
+        assert [pc.hope_spent for pc in result.party] == [0, 0, 0]
+        assert [pc.hope_marked - pc.hope_gained for pc in result.party] == [0, 3, 0]
 
 
 def test_party_wins_against_a_fragile_adversary():

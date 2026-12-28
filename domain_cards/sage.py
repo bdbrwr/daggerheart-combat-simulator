@@ -91,6 +91,7 @@ from content.registry import (
     free,
     movement_effect,
     no_combat_effect,
+    on_fight_start,
     on_hit,
     out_of_combat_ability,
     reroll,
@@ -801,47 +802,26 @@ FAMILIAR = "Natural Familiar summoned"
 FAMILIAR_DIE = 6
 
 
-@free(
+@on_fight_start(NATURAL_FAMILIAR)
+def start_with_familiar(caster: Holder, fight: Fight) -> None:
+    """Out of combat: the caster already summoned it after any declared rest.
+
+    Starting Hope is the balance after that summoning, not a budget for this
+    setup. Scouting (commanding the familiar or seeing through its eyes) has
+    no effect on a fight.
+    """
+    if fight.add_token(caster, FAMILIAR, cap=1):
+        fight.note(f"{caster.name} starts with a familiar")
+
+
+@extra_damage(
     NATURAL_FAMILIAR,
     unmodelled=[
-        "The extra Hope for a familiar that flies - flight has no "
-        "representation here",
-        "Commanding it with a Spellcast Roll, and marking a Stress to see "
-        "through its eyes - both produce information rather than an effect",
-        "'or the familiar is targeted by an attack' - nothing ever targets it, "
-        "the same gap the Beastbound companion declares, so once summoned it "
-        "stays for the whole fight",
+        "The optional flying familiar is not modelled",
+        "The familiar is not a combatant or an adversary target, so the SRD's "
+        "attack-targeted ending is not modelled",
     ],
 )
-def natural_familiar(caster: Holder, fight: Fight) -> bool:
-    """Natural Familiar (Sage, level 2). Spend a Hope to summon it.
-
-    SRD: spend a Hope to summon a small nature spirit or forest critter to your
-    side until your next rest, you cast Natural Familiar again, or the familiar
-    is targeted by an attack. When you deal damage to an adversary within Melee
-    range of your familiar, you add a d6 to your damage roll.
-
-    Summoning is all that happens here; the d6 arrives with the damage, which is
-    why the other half of this card is an `extra_damage` rider.
-
-    Fires whenever the Hope can be paid and it isn't already out, which is the
-    standing default. The one thing it won't do is summon into an empty field -
-    a familiar with nothing to stand next to buys nothing at all.
-    """
-    if fight.token_count(caster, FAMILIAR):
-        return False
-    if not fight.living_adversaries:
-        return False
-    if not caster.can_spend_hope(1):
-        return False
-
-    caster.spend_hope(1)
-    fight.add_token(caster, FAMILIAR, cap=1)
-    fight.note(f"{caster.name} summons a familiar")
-    return True
-
-
-@extra_damage(NATURAL_FAMILIAR)
 def familiar_flanks(attacker: Holder, target, roll, fight: Fight = None) -> list:
     """Natural Familiar's d6, when the familiar happens to be next to the target.
 
