@@ -14,14 +14,14 @@ Read [README.md](README.md) for what the simulator does and how to run it. This 
 - Check the relevant [adversary](adversaries/PORTED.md) or [domain card](domain_cards/PORTED.md) porting notes and verify mechanics against the current SRD. `.reference/` is optional, local, and Git-ignored. If a necessary reference is missing, ask for it rather than guessing.
 - Ask before deciding an ambiguous rule, content usage policy, dismissal, or intentional gap. Distinguish modelled, dismissed, out-of-combat, and unimplemented content using the registry and [coverage report](simulation/coverage.py).
 
-## Git workflow
+## Git and GitHub workflow
 
-1. Start from a GitHub issue. If the spec is incomplete, clarify it with the user. Confirm which issue to work on before starting implementation.
-2. Create and switch to a new branch before making any changes. Never commit directly to `main`.
-3. Build and verify the agreed changes. Leave them unstaged for the user to review.
-4. After the user's review, wait for explicit approval to stage and commit. Use a short, single-sentence Conventional Commit message.
-5. Wait for separate, explicit approval before pushing the branch or opening a pull request.
-6. Leave pull request approval to the user on GitHub.
+1. **Get the spec.** Use the GitHub issue when there is one; otherwise, use the spec the user provides. Confirm the scope and resolve ambiguities before building.
+2. **Build on a new branch.** Create and switch to it before editing. Verify the changes and leave them unstaged for review. Never commit directly to `main`.
+3. **Stage and commit only on the user's explicit go-ahead.** Use a short, single-sentence Conventional Commit message.
+4. **Push and open the PR only on a separate, explicit go-ahead.** Approval to commit is not approval to publish.
+5. **Leave approval and merge to the user on GitHub.** Wait for the user to confirm the PR was merged.
+6. **Clean up after merge confirmation.** Verify GitHub shows the PR as merged, then delete only its feature branch locally and on GitHub, skipping either copy if it is already gone. If deletion would require force, stop and ask.
 
 ## OpenCode workflow
 
@@ -35,7 +35,7 @@ For implementation, load the OpenCode skill ID `implement` or `implement-spec` (
 
 ### Issue tracker
 
-Issues and specs live in GitHub Issues for `bdbrwr/daggerheart-combat-simulator`. See [issue-tracker.md](docs/agents/issue-tracker.md).
+For GitHub issues in `bdbrwr/daggerheart-combat-simulator`, see [issue-tracker.md](docs/agents/issue-tracker.md).
 
 ### Triage labels
 
