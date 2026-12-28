@@ -390,11 +390,6 @@ FANE_OF_THE_WILDS = "Fane of the Wilds"
 FANE_TOKENS = "Fane of the Wilds tokens"
 FANE_PRIMED = "Fane of the Wilds primed"
 
-# Set while a Spellcast Roll is in flight, so the reroll hook below can tell a cast
-# from a weapon swing. Cloaking Blast's arrangement, and the only thing that can:
-# `reroll` is offered every action roll and cannot otherwise see which it is.
-FANE_CASTING = "Fane of the Wilds cast in flight"
-
 # The module a Sage card is registered in. Read off the assessment rather than
 # written down per card, so a card added later counts itself.
 SAGE_MODULE = __name__
@@ -438,19 +433,10 @@ def _prime_fane(caster: Holder, fight: Fight) -> None:
 
 
 @spellcast_bonus(FANE_OF_THE_WILDS)
-def fane_watches(caster: Holder, target, fight: Fight = None) -> int:
-    """Marks that a Spellcast Roll is being made, and adds nothing to it.
-
-    A bonus hook used as a *notice*, exactly as Cloaking Blast uses one: this is
-    asked from `content/spellcast.py` and nowhere else, so being asked is the fact
-    the card needs. The tokens are only ever spent on a cast, so this is also where
-    the pool is filled.
-
-    Returns 0 always - what the card grants is spent afterwards, not before.
-    """
+def fane_prepares(caster: Holder, target, fight: Fight = None) -> int:
+    """Prime the pool on the first shared Spellcast Roll, without adding a bonus."""
     if fight is not None:
         _prime_fane(caster, fight)
-        fight.set_token(caster, FANE_CASTING, 1)
     return 0
 
 
@@ -497,14 +483,8 @@ def fane_of_the_wilds(
     Scoped to its own holder with `holder is roller`: the card says *your*
     Spellcast Rolls.
     """
-    if fight is None or holder is not roller or roll is None:
+    if fight is None or holder is not roller or roll is None or not roll.is_spellcast:
         return None
-    if not fight.token_count(holder, FANE_CASTING):
-        return None
-
-    # Cleared whichever way the roll went, so a later weapon swing cannot read a
-    # stale mark as a cast of its own.
-    fight.set_token(holder, FANE_CASTING, 0)
 
     if roll.is_critical:
         held = fight.token_count(holder, FANE_TOKENS) + 1

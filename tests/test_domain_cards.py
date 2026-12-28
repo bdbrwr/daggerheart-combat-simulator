@@ -19,18 +19,28 @@ instead:
 """
 
 import random
+from unittest.mock import patch
+
+import pytest
 
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
+from combat.fight import _take_pc_spotlight
+from combat.policy import take_pc_turn
 from combat.state import FightState
-from content import Status, assess, find_guard, find_severity_response
-from content.spellcast import spellcast
+from content import Status, apply_on_roll, assess, find_guard, find_severity_response
+from content.conditions import CLOAKED
+from content.spellcast import spellcast, trait_action_roll
+from dice.common import AdvantageState
 from dice.damage import DiceGroup
-from dice.duality import roll_duality
-from domain_cards.arcana import ARCANA_TOUCHED
-from domain_cards.blade import BLADE_TOUCHED, get_back_up
-from domain_cards.bone import BONE_TOUCHED
-from domain_cards.valor import i_am_your_shield
+from dice.duality import DualityOutcome, DualityRollResult, roll_duality
+from domain_cards.arcana import ARCANA_TOUCHED, CLOAKING_BLAST, cinder_grasp
+from domain_cards.blade import BLADE_TOUCHED, battle_monster, get_back_up, reapers_strike
+from domain_cards.bone import BONE_TOUCHED, deathrun, splintering_strike
+from domain_cards.codex import CODEX_TOUCHED
+from domain_cards.grace import troublemaker
+from domain_cards.sage import FANE_OF_THE_WILDS, FANE_TOKENS, SAGE_TOUCHED
+from domain_cards.valor import goad_them_on, ground_pound, i_am_your_shield
 from items.registry import find_weapon
 from items.weapons import attack_with
 
@@ -222,6 +232,159 @@ def test_spending_stress_is_not_itself_gated_on_wanting_to():
 
 # --- The trait travelling with the roll --------------------------------------
 
+SPELLCAST_RIDERS = [
+    ARCANA_TOUCHED,
+    SAGE_TOUCHED,
+    CODEX_TOUCHED,
+    CLOAKING_BLAST,
+    FANE_OF_THE_WILDS,
+]
+
+
+@pytest.mark.parametrize(
+    "action, trait, hope_cost, stress_cost",
+    [
+        (troublemaker, "presence", 0, 0),
+        (goad_them_on, "presence", 0, 0),
+        (ground_pound, "strength", 2, 0),
+        (reapers_strike, "strength", 1, 0),
+        (battle_monster, "strength", 0, 4),
+        (splintering_strike, "strength", 1, 0),
+        (deathrun, "strength", 3, 0),
+    ],
+)
+def test_ordinary_card_rolls_skip_spellcast_riders(action, trait, hope_cost, stress_cost):
+    caster = _make_caster(
+        spellcast_trait=trait,
+        hp_marked=4,
+        primary_weapon="Greatsword",
+        domain_cards_loadout=SPELLCAST_RIDERS,
+    )
+    field = [_make_adversary(name=f"Dummy {index}", difficulty=10) for index in range(6)]
+    target = field[0]
+    fight = _state([caster], field)
+
+    with patch("dice.duality.random") as dice:
+        dice.randint.return_value = 6
+        result = action(caster, target, fight)
+    assert result is not None
+    roll = result.attack_roll
+    assert roll.is_success
+    assert roll.trait == trait
+    assert roll.difficulty == 10
+    assert roll.modifier == caster.traits[trait]
+    apply_on_roll(caster, roll, fight)
+    assert caster.hope_marked == 6 - hope_cost
+    assert caster.stress_marked == stress_cost
+    assert not fight.has_condition(caster, CLOAKED)
+    assert fight.token_count(caster, FANE_TOKENS) == 0
+
+
+def test_ordinary_card_roll_keeps_trait_doubling_and_die_swap():
+    caster = _make_caster(
+        spellcast_trait="agility", domain_cards_loadout=[SAGE_TOUCHED, ARCANA_TOUCHED]
+    )
+    target = _make_adversary(difficulty=10)
+    fight = _state([caster], [target])
+
+    with patch("dice.duality.random") as dice:
+        dice.randint.side_effect = [5, 6]
+        result = reapers_strike(caster, target, fight)
+
+    assert result is not None
+    assert result.attack_roll.modifier == 2 * caster.traits["agility"]
+    assert result.attack_roll.outcome is DualityOutcome.HOPE
+
+
+def test_genuine_spellcast_keeps_its_riders():
+    caster = _make_caster(domain_cards_loadout=SPELLCAST_RIDERS)
+    target = _make_adversary()
+    fight = _state([caster], [target])
+
+    with patch("dice.duality.random") as dice:
+        dice.randint.return_value = 6
+        result = cinder_grasp(caster, target, fight)
+    assert result is not None
+    roll = result.attack_roll
+    assert roll.modifier == caster.traits["knowledge"] + 1 + 2 + caster.proficiency
+    assert caster.stress_marked == 1
+    apply_on_roll(caster, roll, fight)
+    assert fight.has_condition(caster, CLOAKED)
+    assert fight.token_count(caster, FANE_TOKENS) == 3
+
+
+def _fixed_roll(hope, fear, difficulty=15):
+    return DualityRollResult(hope, fear, 0, AdvantageState.NONE, None, None, difficulty)
+
+
+def test_premonition_replaces_a_failed_cast_with_a_swing_without_cloaking():
+    caster = _make_caster(
+        domain_cards_loadout=[
+            "Unleash Chaos", "Premonition", CLOAKING_BLAST, CODEX_TOUCHED
+        ],
+        stress_max=2,
+        stress_marked=1,
+    )
+    target = _make_adversary(difficulty=15)
+    fight = _state([caster], [target])
+
+    # Try Unleash Chaos first. After it spends its tokens and Codex-Touched
+    # marks the last Stress, the second attempt cannot refill and must swing.
+    with (
+        patch("combat.policy.random.shuffle"),
+        patch("content.spellcast.roll_duality", return_value=_fixed_roll(2, 3)) as cast,
+        patch("items.weapons.roll_duality", return_value=_fixed_roll(10, 7)) as swing,
+    ):
+        _take_pc_spotlight(fight)
+
+    cast.assert_called_once()
+    swing.assert_called_once()
+    assert not fight.can_use_once_per_rest(caster, "Premonition", long=True)
+    assert caster.stress_marked == 2  # The rescinded cast's cost is not refunded.
+    assert not fight.has_condition(caster, CLOAKED)
+
+
+def test_luckbender_reuses_cast_preparation_and_cannot_pass_fane_to_a_swing():
+    caster = _make_caster(
+        ancestry="Faerie",
+        domain_cards_loadout=[
+            "Cinder Grasp", CODEX_TOUCHED, CLOAKING_BLAST, FANE_OF_THE_WILDS
+        ],
+    )
+    ally = _make_caster(name="Helper")
+    target = _make_adversary(difficulty=15)
+    fight = _state([caster, ally], [target])
+
+    # Luckbender wins the reroll offer, so Fane is never consulted for this cast.
+    with (
+        patch("combat.policy.random.shuffle"),
+        patch(
+            "content.spellcast.roll_duality",
+            side_effect=[_fixed_roll(6, 8), _fixed_roll(10, 7)],
+        ) as cast,
+    ):
+        result = take_pc_turn(caster, fight)
+
+    assert result is not None and result.attack_roll.is_success
+    assert cast.call_count == 2
+    assert cast.call_args_list[0] == cast.call_args_list[1]
+    assert caster.stress_marked == 1
+    assert ally.hope_marked == 5
+    assert caster.hope_marked == 3
+    apply_on_roll(caster, result.attack_roll, fight)
+    assert fight.has_condition(caster, CLOAKED)
+
+    # Choose the swing first on the next turn. Its one-point shortfall must
+    # remain a miss even though Fane has exactly enough tokens to buy it back.
+    with (
+        patch("combat.policy.random.shuffle", side_effect=lambda offers: offers.reverse()),
+        patch("items.weapons.roll_duality", return_value=_fixed_roll(6, 8)),
+    ):
+        result = take_pc_turn(caster, fight)
+
+    assert result is not None and not result.attack_roll.is_success
+    assert fight.token_count(caster, FANE_TOKENS) == 1
+
 
 def test_a_duality_roll_records_the_trait_it_was_made_with():
     random.seed(1)
@@ -248,7 +411,7 @@ def test_a_named_trait_reaches_the_roll_rather_than_the_spellcast_trait():
     target = _make_adversary()
     fight = _state([caster], [target])
 
-    assert spellcast(caster, target, fight, trait="presence").trait == "presence"
+    assert trait_action_roll(caster, target, fight, trait="presence").trait == "presence"
 
 
 def test_a_weapon_swing_carries_the_weapons_own_trait():

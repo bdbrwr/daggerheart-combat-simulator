@@ -493,12 +493,9 @@ which is two more than any damage roll can reach, since the thresholds cap a
 single hit at three. Champion's Edge already read that wording the same way, but
 this is the first card where the marking *is* the card.
 
-Worth watching when these are run: Splintering Strike's additional die is rolled
-**after** the pool is shared out, so it can carry a target's share over a
-threshold the share alone did not reach; and Reaper's Strike and Splintering
-Strike both roll through `content/spellcast.py` on the weapon's trait, which means
-`spellcast_bonus` content is asked about a weapon attack. Both are declared as
-gaps on the cards.
+Splintering Strike's additional die is rolled **after** the pool is shared out,
+so it can carry a target's share over a threshold the share alone did not reach.
+That is declared as a gap on the card.
 
 ## Level 10
 
@@ -1708,10 +1705,9 @@ Three pieces of shared machinery:
   else. `total_roll_bonus` is asked from `items/weapons.py` and
   `content/spellcast.py` with nothing to tell the two apart, so Arcana-Touched's
   "+1 to your Spellcast Rolls" registered there would have added itself to a
-  Wizard's Broadsword. One call site. It turned out to do second duty as the only
-  place content can learn that **a cast is happening at all**, which is what
-  Cloaking Blast reads for its trigger - `on_roll` fires for every action roll and
-  cannot tell a spell from a swing.
+  Wizard's Broadsword. Only `spellcast` invokes this hook; the shared
+  `trait_action_roll` entry point does not. Cloaking Blast reads the roll's
+  `is_spellcast` flag instead of storing a pending cast.
 - **`attack_failed`** - content on an **attacker** answering their own attack
   failing, and the mirror of `attack_missed`. That hook belongs to whoever was
   swung *at* - Redirect and Rapid Riposte both answer a miss made against you -

@@ -86,7 +86,7 @@ from content.registry import (
     out_of_combat_ability,
     stress_instead_of_hp,
 )
-from content.spellcast import spellcast
+from content.spellcast import spellcast, trait_action_roll
 from dice.duality import DualityOutcome
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
@@ -225,9 +225,8 @@ def troublemaker(caster: Holder, target, fight: Fight) -> AttackResult | None:
     your Proficiency. The target must mark Stress equal to the highest result
     rolled.
 
-    A **Presence** Roll, not a Spellcast Roll - the one action card in the port
-    that rolls a named trait rather than the caster's spellcasting one, so a PC
-    with no Spellcast trait at all can still use it.
+    A **Presence** Roll, not a Spellcast Roll, so a PC with no Spellcast trait
+    can still use it.
 
     The **highest** of the d4s, not their sum. At Proficiency 2 that averages a
     little over 3 Stress; at Proficiency 1 it is a flat d4. Against a stat block
@@ -246,7 +245,7 @@ def troublemaker(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not fight.can_use_once_per_rest(caster, TROUBLEMAKER):
         return None
 
-    attack_roll = spellcast(caster, target, fight, trait=trait)
+    attack_roll = trait_action_roll(caster, target, fight, trait=trait)
     if attack_roll is None:
         return None
 

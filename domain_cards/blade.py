@@ -82,7 +82,7 @@ from content.registry import (
     roll_bonus,
     severity_response,
 )
-from content.spellcast import spellcast
+from content.spellcast import trait_action_roll
 from dice.common import AdvantageState
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
@@ -1135,14 +1135,6 @@ REAPERS_STRIKE_HIT_POINTS = 5
 @action(
     REAPERS_STRIKE,
     unmodelled=[
-        "The roll is made through `content/spellcast.py` on the **weapon's** "
-        "trait, which is the shared shape for an action roll that is not a swing - "
-        "Grace's Troublemaker already rolls Presence through it. The cost is that "
-        "content registered on `spellcast_bonus` is asked about a weapon attack: "
-        "Arcana-Touched would add its +1 and Codex-Touched would mark a Stress. "
-        "Empty in practice, since an *X*-Touched card needs four of its own "
-        "domain in the loadout and this needs a Blade one, and declared because "
-        "nothing enforces it",
         "'The GM tells you which targets within range it would succeed against' - "
         "the information half is exactly what `targets_beaten` computes, so "
         "nothing is lost. What is not modelled is a player declining to strike "
@@ -1204,7 +1196,7 @@ def reapers_strike(holder: Holder, target, fight: Fight) -> AttackResult | None:
     holder.spend_hope(REAPERS_STRIKE_HOPE)
     fight.use_once_per_rest(holder, REAPERS_STRIKE, long=True)
 
-    attack_roll = spellcast(
+    attack_roll = trait_action_roll(
         holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area)
     )
     if attack_roll is None:
@@ -1271,8 +1263,7 @@ BATTLE_MONSTER_WORTH_IT = 4
         "trait rather than through `items/weapons.py`, since the card replaces the "
         "damage roll entirely and `attack_with` always makes one. So the swing "
         "collects none of a weapon's own features and none of the on-hit riders - "
-        "the same route and the same cost Reaper's Strike carries, plus the "
-        "`spellcast_bonus` overreach it declares",
+        "the same route Reaper's Strike takes",
     ],
 )
 def battle_monster(holder: Holder, target, fight: Fight) -> AttackResult | None:
@@ -1315,7 +1306,7 @@ def battle_monster(holder: Holder, target, fight: Fight) -> AttackResult | None:
     if not holder.will_spend_stress(BATTLE_MONSTER_STRESS):
         return None
 
-    attack_roll = spellcast(holder, target, fight, trait=weapon.trait)
+    attack_roll = trait_action_roll(holder, target, fight, trait=weapon.trait)
     if attack_roll is None:
         return None
     if not attack_roll.is_success:
