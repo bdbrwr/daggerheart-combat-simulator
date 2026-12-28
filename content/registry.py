@@ -346,6 +346,7 @@ _roll_bonuses: dict[str, Callable] = {}
 _on_rolls: dict[str, Callable] = {}
 _rerolls: dict[str, Callable] = {}
 _force_rerolls: dict[str, Callable] = {}
+_fight_starts: dict[str, Callable] = {}
 _free_abilities: dict[str, Callable] = {}
 _ally_free_abilities: dict[str, Callable] = {}
 _damage_bonuses: dict[str, Callable] = {}
@@ -1119,6 +1120,15 @@ def action(name: str, unmodelled: Iterable[str] = ()):
     """
 
     return _register_hook(_actions, name, unmodelled)
+
+
+def on_fight_start(name: str, unmodelled: Iterable[str] = ()):
+    """Register starting state for a holder: `(holder, fight) -> None`.
+
+    Applied after the encounter's opening conditions are set and before the
+    first spotlight. Setup does not use a spotlight or its free-ability budget.
+    """
+    return _register_hook(_fight_starts, name, unmodelled)
 
 
 def free(name: str, unmodelled: Iterable[str] = ()):
@@ -2832,6 +2842,15 @@ def take_action(holder: Holder, target, fight: Fight):
         if result is not None:
             return result
     return None
+
+
+def apply_fight_start(holder: Holder, fight: Fight) -> None:
+    """Initialize the holder's named content for this fresh fight."""
+    _discover()
+    for name in holder.named_features:
+        setup = _registered(_fight_starts, name)
+        if setup is not None:
+            setup(holder, fight)
 
 
 def use_free_abilities(holder: Holder, fight: Fight, limit: int) -> list[str]:

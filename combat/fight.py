@@ -31,6 +31,7 @@ from content import (
     apply_adversary_on_spotlight,
     apply_ally_on_roll,
     apply_ally_on_spotlight,
+    apply_fight_start,
     apply_on_party_attack_roll,
     apply_on_roll,
     apply_party_spotlight,
@@ -70,6 +71,8 @@ def run_fight(encounter, logging: bool = False) -> FightResult:
         session=encounter.session,
         logging=logging,
     )
+    for pc in party:
+        apply_fight_start(pc, state)
     state.note(
         f"{encounter.name}: {len(party)} PC(s) vs {len(adversaries)} adversaries, "
         f"GM starts with {state.fear} Fear, {state.spotlight.value} hold the spotlight"
