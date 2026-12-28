@@ -472,15 +472,10 @@ REDIRECT_DIE = 6
 REDIRECT_FACE = 6
 
 
-@attack_missed(
-    REDIRECT,
-    unmodelled=[
-        "An adversary's **area** attack. Only the PC the attack was aimed at is "
-        "announced as having been missed, so a swept attack that failed against "
-        "several can be redirected by at most one of them",
-    ],
-)
-def redirect(holder: Holder, attacker, roll, fight: Fight = None) -> None:
+@attack_missed(REDIRECT)
+def redirect(
+    holder: Holder, attacker, roll, fight: Fight = None, *, area_miss=None
+) -> None:
     """Redirect (Bone, level 4). Send a failed attack into somebody else.
 
     SRD: "When an attack made against you from beyond Melee range fails, roll a
@@ -635,10 +630,6 @@ RAPID_RIPOSTE = "Rapid Riposte"
 @attack_missed(
     RAPID_RIPOSTE,
     unmodelled=[
-        "An adversary's **area** attack. Only the PC the attack was aimed at is "
-        "announced as having been missed, so a swept attack that failed against "
-        "several is riposted by at most one of them. Redirect declares the same "
-        "gap for the same reason",
         "'one of your active weapons' - a sheet can carry a secondary weapon and "
         "nothing in the simulator resolves one (SIMULATION-RULES.md, section 3), "
         "so the riposte is always made with the primary. Ruled: the primary is "
@@ -646,7 +637,9 @@ RAPID_RIPOSTE = "Rapid Riposte"
         "attacks deal",
     ],
 )
-def rapid_riposte(holder: Holder, attacker, roll, fight: Fight = None) -> None:
+def rapid_riposte(
+    holder: Holder, attacker, roll, fight: Fight = None, *, area_miss=None
+) -> None:
     """Rapid Riposte (Bone, level 6). Punish a melee attack that missed.
 
     SRD: "When an attack made against you from within Melee range fails, you can
@@ -681,10 +674,17 @@ def rapid_riposte(holder: Holder, attacker, roll, fight: Fight = None) -> None:
     SIMULATION RULE - policy. A Reaction, so the standing rule applies: it fires
     whenever its trigger happens and the cost can be paid, with no desperation
     gate. The Stress is the shared last-slot rule, as every PC Stress cost is.
+    On an area miss, the holder keeps their Stress slot if an earlier reaction
+    has already defeated or removed the attacker.
     """
     if fight is None or holder.proficiency <= 0:
         return
     if attacker.attack_band is not Range.MELEE:
+        return
+    if area_miss is not None and (
+        attacker.is_defeated
+        or any(other is attacker for other in fight.removed_adversaries)
+    ):
         return
     carried = getattr(holder, "primary_weapon", "")
     if not carried:
@@ -1375,16 +1375,10 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
 SWIFT_STEP = "Swift Step"
 
 
-@attack_missed(
-    SWIFT_STEP,
-    unmodelled=[
-        "An adversary's **area** attack. Only the PC the attack was aimed at is "
-        "announced as having been missed, so a swept attack that failed against "
-        "several lifts at most one of them. Redirect, Rapid Riposte and Vanishing "
-        "Dodge all declare the same gap",
-    ],
-)
-def swift_step(holder: Holder, attacker, roll, fight: Fight = None) -> None:
+@attack_missed(SWIFT_STEP)
+def swift_step(
+    holder: Holder, attacker, roll, fight: Fight = None, *, area_miss=None
+) -> None:
     """Swift Step (Bone, level 10). Every miss is worth something.
 
     SRD: "When an attack made against you fails, clear a Stress. If you can't clear

@@ -26,10 +26,11 @@ Adversaries get none of the PC death-move machinery; that asymmetry is in the
 rules, not a shortcut.
 """
 
+import random
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
-from combat.results import AttackResult
+from combat.results import AreaMiss, AttackResult
 from content.names import ADVERSARY, qualified
 from content.aoe import Range, band_named, targets_hit
 from content.damage_types import damage_type_named, reduced
@@ -37,6 +38,7 @@ from content.registry import (
     apply_adversary_on_damaged,
     apply_ally_defeated,
     apply_attack_failed,
+    apply_attack_missed,
     apply_on_damaged,
     apply_stress_marked,
     deals_direct_damage,
@@ -399,6 +401,8 @@ class Adversary:
         damage_modifier=None,
         direct: bool | None = None,
         damage_type=None,
+        *,
+        defer_miss_reactions: bool = False,
     ) -> tuple[AttackResult, list]:
         """One attack roll measured against every target's Evasion.
 
@@ -415,6 +419,9 @@ class Adversary:
         yet, so replacing it is indistinguishable from having rolled that way. The
         PC handed to the dispatch is whoever the roll hit who is closest to
         going down, so a miss against a near-death PC cannot prompt a reroll.
+
+        A spotlight action defers miss reactions to the turn policy so the
+        feature and the turn's on-hit effects can finish resolving first.
         """
         if not targets:
             return AttackResult(attack_roll=None, damage_roll=None), []
@@ -460,34 +467,49 @@ class Adversary:
         attack_roll = replace(attack_roll, evasion=area_evasion)
 
         struck = targets_hit(attack_roll, targets, evasions)
-        if not struck:
-            return AttackResult(attack_roll=attack_roll, damage_roll=None), []
-
-        damage_roll = self._damage_for(
-            damage_dice, damage_modifier, attack_roll, struck[0], fight
-        )
-        # Unstated means "whatever this adversary's features say", so Bone
-        # Breaker reaches a swept attack the same way it reaches a single one.
-        if direct is None:
-            direct = deals_direct_damage(self, fight)
-
+        kind = damage_type_named(self.type_of_damage(damage_type))
+        damage_roll = None
         marked = 0
-        for target in struck:
-            # Asked per target: a multiplier keyed on a condition applies to
-            # whoever carries it, not to everyone the sweep caught.
-            marked += target.take_damage(
-                self._dealt(damage_roll, target, fight),
-                fight,
-                direct=direct,
-                damage_type=self.type_of_damage(damage_type),
+        if struck:
+            damage_roll = self._damage_for(
+                damage_dice, damage_modifier, attack_roll, struck[0], fight
             )
+            # Unstated means "whatever this adversary's features say", so Bone
+            # Breaker reaches a swept attack the same way it reaches a single one.
+            if direct is None:
+                direct = deals_direct_damage(self, fight)
+            for target in struck:
+                # A multiplier keyed on a condition applies only to its holder.
+                dealt = self._dealt(damage_roll, target, fight)
+                marked += target.take_damage(
+                    dealt, fight, direct=direct, damage_type=kind
+                )
+                if fight is not None:
+                    fight.note(
+                        f"{self.name} hits {target.name} for {dealt} "
+                        f"({target.hp_marked}/{target.hp_max} HP marked)"
+                    )
+                    if not target.is_conscious:
+                        fight.note(f"{target.name} avoids death and drops unconscious")
 
-        return (
-            AttackResult(
-                attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
-            ),
-            struck,
+        hit_ids = {id(target) for target in struck}
+        misses = tuple(
+            AreaMiss(target, replace(attack_roll, evasion=evasions[id(target)]), kind)
+            for target in targets
+            if id(target) not in hit_ids
         )
+        if fight is not None and not defer_miss_reactions:
+            self.offer_area_miss_reactions(misses, fight)
+
+        return AttackResult(attack_roll, damage_roll, marked, area_misses=misses), struck
+
+    def offer_area_miss_reactions(self, misses: tuple[AreaMiss, ...], fight) -> None:
+        """Offer each recorded miss after the sweep and its hit effects settle."""
+        shuffled = list(misses)
+        random.shuffle(shuffled)
+        for miss in shuffled:
+            fight.note(f"{self.name} misses {miss.target.name} ({miss.roll})")
+            apply_attack_missed(miss.target, self, miss.roll, fight, area_miss=miss)
 
     def attack(
         self,

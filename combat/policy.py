@@ -695,9 +695,9 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
             # The same list the single-target rule draws from, so a cloaked PC is
             # out of reach of a sweep as well as of a swing.
             caught = targets_in_area(band, _targetable(fight))
-            result, struck = attacker.area_attack(caught, advantage, fight)
-            for hit in struck:
-                fight.note(f"{attacker.name} catches {hit.name} in its swing")
+            result, _ = attacker.area_attack(
+                caught, advantage, fight, defer_miss_reactions=True
+            )
             return result
 
         return attacker.attack(at, advantage, fight)
@@ -729,7 +729,9 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
     # until now; `before_attacked` and `on_attacked` cover the other two, and
     # both of those are asked from `items/weapons.py`, which only ever sees the
     # party swinging. Nothing here knows what any of it is.
-    if result.made_an_attack and result.damage_roll is None:
+    if result.area_misses is not None:
+        adversary.offer_area_miss_reactions(result.area_misses, state)
+    elif result.made_an_attack and result.damage_roll is None:
         apply_attack_missed(target, adversary, result.attack_roll, state)
 
     # And content the target carries that answers simply having been **aimed at**,
@@ -740,13 +742,13 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
     # alone. Asked once the activation is known to have attacked, since a feature
     # can resolve into no attack at all. Nothing here knows what any of it is.
     #
-    # A swept attack announces only the PC the loop chose, so a sweep is answered
-    # by at most one of them - the gap Redirect and Rapid Riposte already declare.
+    # Unlike misses, being targeted by a sweep is still only announced to the
+    # PC the loop chose.
     if result.made_an_attack:
         apply_on_targeted(target, adversary, result.attack_roll, state)
 
-    if not result.made_an_attack:
-        pass  # the feature narrated itself; there is no roll to report
+    if not result.made_an_attack or result.area_misses is not None:
+        pass  # the feature or area attack narrated itself
     elif result.damage_roll is None:
         state.note(f"{adversary.name} misses {target.name} ({result.attack_roll})")
     else:

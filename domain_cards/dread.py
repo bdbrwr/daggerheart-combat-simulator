@@ -234,8 +234,7 @@ def blighting_strike(caster: Holder, target, fight: Fight) -> AttackResult | Non
         "narrower reading would need the attack itself announced to party content, "
         "which nothing does",
         "A swept attack marks one PC's damage and spends the blight there, so the "
-        "rest of an area attack lands in full - the gap Redirect and Rapid Riposte "
-        "already declare about a sweep announcing only one target",
+        "rest of an area attack lands in full",
     ],
 )
 def blighting_strike_halves(
