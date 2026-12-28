@@ -64,9 +64,9 @@ from content.aoe import Range, area_difficulty, targets_beaten, targets_in_area
 from content.conditions import (
     ENRAPTURED,
     INVISIBLE,
-    STUNNED,
     WHEN_THEY_ACT,
     Condition,
+    stunned_by,
     when_the_gm_pays,
 )
 from content.help import help_with_roll
@@ -273,10 +273,6 @@ def troublemaker(caster: Holder, target, fight: Fight) -> AttackResult | None:
         "the area rule in SIMULATION-RULES.md decides how many are caught and "
         "nothing distinguishes what is in front of the caster from what is "
         "behind them",
-        "Stunned's 'they can't use reactions' - only the acting half is "
-        "modelled. An adversary's Reaction features fire from a dozen dispatch "
-        "points rather than from the spotlight, so gating them would mean a "
-        "check at every one",
     ],
 )
 def hypnotic_shimmer(caster: Holder, target, fight: Fight) -> AttackResult | None:
@@ -331,15 +327,7 @@ def hypnotic_shimmer(caster: Holder, target, fight: Fight) -> AttackResult | Non
 
     dazzled = targets_beaten(attack_roll, area)
     for adversary in dazzled:
-        fight.apply_condition(
-            adversary,
-            Condition(
-                name=STUNNED,
-                end=when_the_gm_pays,
-                source=caster,
-                prevents_action=True,
-            ),
-        )
+        fight.apply_condition(adversary, stunned_by(caster))
         adversary.mark_stress(1, fight)
 
     if dazzled:

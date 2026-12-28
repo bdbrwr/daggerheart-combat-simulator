@@ -76,6 +76,7 @@ from content.registry import (
     activation_limit,
     adversary_on_damaged,
     adversary_on_spotlight,
+    adversary_reaction,
     ally_damage_bonus,
     apply_on_hit,
     attack_advantage,
@@ -243,6 +244,7 @@ MOMENTUM = qualified(ADVERSARY, "Momentum")
 
 
 @on_hit(MOMENTUM)
+@adversary_reaction
 def momentum(adversary, target, result, fight: Fight) -> None:
     """When this adversary makes a successful attack against a PC, gain a Fear.
 
@@ -628,6 +630,7 @@ ACID_BATH = qualified(ADVERSARY, "Acid Bath")
         "through anything",
     ],
 )
+@adversary_reaction
 def acid_bath(
     adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False, damage_type=None
 ) -> None:
@@ -846,6 +849,7 @@ RAMPAGING_FURY = qualified(ADVERSARY, "Rampaging Fury")
         "stands in for it",
     ],
 )
+@adversary_reaction
 def rampaging_fury(
     adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False, damage_type=None
 ) -> None:
@@ -927,6 +931,7 @@ OVERLOAD = qualified(ADVERSARY, "Overload")
 
 
 @damage_bonus(OVERLOAD)
+@adversary_reaction
 def overload(adversary, target, fight: Fight) -> int:
     """Mark a Stress for +10 damage, and take the spotlight again.
 
@@ -968,6 +973,7 @@ DEATH_QUAKE = qualified(ADVERSARY, "Death Quake")
 
 
 @on_damaged(DEATH_QUAKE)
+@adversary_reaction
 def death_quake(
     adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False, damage_type=None
 ) -> None:
@@ -1309,6 +1315,7 @@ BLOODSUCKER = qualified(ADVERSARY, "Bloodsucker")
 
 
 @on_hit(BLOODSUCKER)
+@adversary_reaction
 def bloodsucker(adversary, target, result, fight: Fight) -> None:
     """When an attack makes the target mark HP, mark a Stress to force one more.
 
@@ -1809,6 +1816,7 @@ FALL_BACK = qualified(ADVERSARY, "Fall Back")
         "unwound",
     ],
 )
+@adversary_reaction
 def fall_back(adversary, attacker, weapon, fight=None) -> None:
     """Mark a Stress to counterattack whoever closes to Melee, for 1d10+2.
 
@@ -2079,6 +2087,7 @@ ARCHER_GUARD = "Archer Guard"
 
 
 @on_spotlight(ON_MY_SIGNAL)
+@adversary_reaction
 def on_my_signal_arms(adversary, fight=None) -> None:
     """Start the countdown the first time this adversary is spotlighted.
 
@@ -2856,6 +2865,7 @@ WITHIN_CLOSE = (Range.MELEE, Range.VERY_CLOSE, Range.CLOSE)
         "weapon and so no range to read, and never triggers it",
     ],
 )
+@adversary_reaction
 def magical_reflection(
     adversary, attacker, weapon, damage=0, hp_marked=0, fight=None
 ) -> None:
@@ -3019,6 +3029,7 @@ CONSUME_KINDLING_USES = 3
 
 
 @on_spotlight(CONSUME_KINDLING)
+@adversary_reaction
 def consume_kindling(adversary, fight=None) -> None:
     """Three times a fight, clear an HP - or a Stress once the HP track is clean.
 
@@ -3155,6 +3166,7 @@ REAPER = qualified(ADVERSARY, "Reaper")
 
 
 @damage_bonus(REAPER)
+@adversary_reaction
 def reaper(adversary, target, fight: Fight) -> int:
     """Mark a Stress for damage equal to this adversary's own marked HP.
 
@@ -3364,6 +3376,7 @@ SPLIT_COUNT = 2
 
 
 @on_damaged(SPLIT)
+@adversary_reaction
 def split(
     adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False, damage_type=None
 ) -> None:
@@ -3525,6 +3538,7 @@ BURNING = qualified(ADVERSARY, "Burning")
         "triggers it",
     ],
 )
+@adversary_reaction
 def burning(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None) -> None:
     """Hurting this adversary in Melee costs the attacker 1d6 direct damage.
 
@@ -4043,6 +4057,7 @@ DIG_TWO_GRAVES_HOPE_DIE = 4
         "declares",
     ],
 )
+@adversary_reaction
 def dig_two_graves(
     adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False, damage_type=None
 ) -> None:
@@ -4179,6 +4194,7 @@ def wont_stay_dead_waits(adversary, fight=None) -> bool:
 
 
 @on_spotlight(WONT_STAY_DEAD)
+@adversary_reaction
 def wont_stay_dead(adversary, fight=None) -> None:
     """Roll a d6 on being spotlighted while defeated; on a 6, re-form.
 
@@ -4490,6 +4506,7 @@ BLEND_IN_FOUND_BY = ("instinct", 14)
 
 
 @on_hit(BLEND_IN)
+@adversary_reaction
 def blend_in(adversary, target, result, fight: Fight) -> None:
     """Mark a Stress on a landed attack to vanish until this adversary strikes again.
 
@@ -4640,6 +4657,7 @@ def _bramble_up(adversary, target, fight) -> None:
         "Finesse Roll out and the Minions it spawns are all modelled",
     ],
 )
+@adversary_reaction
 def encumber(adversary, target, result, fight: Fight) -> None:
     """A landed attack leaves a bramble token; three of them make the target Vulnerable.
 
@@ -4756,6 +4774,7 @@ def crush(adversary, target, fight: Fight):
         "Tactics and No Quarter",
     ],
 )
+@adversary_reaction
 def drain_and_multiply(adversary, target, result, fight: Fight) -> None:
     """Three or more of these Minions can merge into a Horde when one draws blood.
 
@@ -5292,6 +5311,7 @@ RIP_AND_TEAR_STRESS = 2
         "Asunder can key on it, and the forced Stress is modelled in full",
     ],
 )
+@adversary_reaction
 def rip_and_tear(adversary, target, roll=None, fight=None):
     """Mark a Stress on a landed standard attack to hold the target and cost them 2.
 
@@ -5654,6 +5674,7 @@ OVERWHELM = qualified(ADVERSARY, "Overwhelm")
         "never counterattacked",
     ],
 )
+@adversary_reaction
 def overwhelm(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None) -> None:
     """A Melee hit that wounds this adversary buys the attacker a swing back.
 
@@ -5919,6 +5940,7 @@ BEYOND_CLOSE = (Range.FAR, Range.VERY_FAR)
         "still takes the damage it reflects",
     ],
 )
+@adversary_reaction
 def archers_bane(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None) -> None:
     """Spend a Fear to throw a distant attacker's own damage back at them.
 
@@ -6048,6 +6070,7 @@ BRUTAL_DIE = 6
 
 
 @damage_bonus(BRUTAL)
+@adversary_reaction
 def brutal(adversary, target, fight=None) -> int:
     """Mark a Stress on a landed attack for an extra 1d6.
 
@@ -6077,6 +6100,7 @@ WARHEART_FEAR = 1
 
 
 @condition_refusal(WARHEART)
+@adversary_reaction
 def warheart(adversary, condition, fight=None) -> bool:
     """Spend a Fear to shrug off a condition as it lands.
 
@@ -6125,6 +6149,7 @@ SURVIVAL_ROLLED = "Survival Instinct rolled"
 
 
 @on_damaged(SURVIVAL_INSTINCT)
+@adversary_reaction
 def survival_instinct(
     adversary, amount, hp_marked, fight=None, marked_armor=False, damage_type=None
 ) -> None:
@@ -6297,6 +6322,7 @@ def _exhaustion_bites(holder, fight, moment: str) -> None:
 
 
 @on_hit(DARKWEAVE_VENOM)
+@adversary_reaction
 def darkweave_venom(adversary, target, result, fight: Fight) -> None:
     """Mark a Stress on a landed bite to leave the target *Exhausted*.
 
@@ -6510,6 +6536,7 @@ DARKFANG_ESCAPE = 12
         "that ever bites",
     ],
 )
+@adversary_reaction
 def darkfang_envenomation(adversary, target, result, fight: Fight) -> None:
     """Spend a Fear on a landed bite: Vulnerable and Restrained at once.
 
@@ -6586,6 +6613,7 @@ SHADOW_FANG_ESCAPE = 10
         "qualifies and nothing is lost on this stat block",
     ],
 )
+@adversary_reaction
 def shadow_fang(adversary, target, result, fight: Fight) -> None:
     """Spend a Fear on a landed bite to leave the target *Shaky*.
 
@@ -6657,6 +6685,7 @@ def _spiders_crawl(holder, fight, moment: str) -> None:
 
 
 @on_hit(GET_EM_OFF)
+@adversary_reaction
 def get_em_off(adversary, target, result, fight: Fight) -> None:
     """Mark a Stress on a wound to leave the target Covered in Spiders.
 
@@ -6771,6 +6800,7 @@ KNEECAPPER_FEAR = 1
 
 
 @on_hit(KNEECAPPER)
+@adversary_reaction
 def kneecapper(adversary, target, result, fight: Fight) -> None:
     """Spend a Fear on a landed standard attack to leave the target Vulnerable.
 
@@ -7278,6 +7308,7 @@ def _bolts(adversary, fight) -> None:
 
 
 @on_damaged(BOLT)
+@adversary_reaction
 def bolt_when_wounded(
     adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False,
     damage_type=None,
@@ -7305,6 +7336,7 @@ def bolt_when_wounded(
 
 
 @on_stress_marked(BOLT)
+@adversary_reaction
 def bolt_when_stressed(adversary, amount: int, fight=None) -> None:
     """The other half of *Bolt*, and the reason `on_stress_marked` exists.
 
@@ -7430,6 +7462,7 @@ def _loses_nerve(adversary, fight, because: str) -> None:
 
 
 @on_stress_marked(COWARDLY)
+@adversary_reaction
 def cowardly_at_the_last_stress(adversary, amount: int, fight=None) -> None:
     """Half of *Cowardly*: the Warband may scatter when its Stress track fills.
 
@@ -7450,6 +7483,7 @@ def cowardly_at_the_last_stress(adversary, amount: int, fight=None) -> None:
 
 
 @on_ally_defeated(COWARDLY)
+@adversary_reaction
 def cowardly_when_a_leader_falls(adversary, defeated, fight=None) -> None:
     """The other half of *Cowardly*, and the reason `on_ally_defeated` exists.
 
@@ -7954,6 +7988,7 @@ PIN_DIE = 12
 
 
 @on_hit(TAG_TEAM)
+@adversary_reaction
 def tag_team(adversary, target, result, fight: Fight) -> None:
     """Spend a Fear on a landed hit to Pin the target until they wrestle free.
 
@@ -8720,6 +8755,7 @@ LINGERING_HAUNT_SPENT = "Lingering Haunt spent"
 
 
 @on_damaged(LINGERING_HAUNT)
+@adversary_reaction
 def lingering_haunt_arms(
     adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False,
     damage_type=None,
@@ -8821,6 +8857,7 @@ COME_BACK_TIMES = "Come Back Worse uses"
 
 
 @on_damaged(COME_BACK_WORSE)
+@adversary_reaction
 def come_back_worse(
     adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False,
     damage_type=None,
@@ -9163,6 +9200,7 @@ FRENZY_UNDERWAY = "Feeding Frenzy underway"
 
 
 @adversary_on_damaged(FEEDING_FRENZY)
+@adversary_reaction
 def feeding_frenzy(adversary, target, amount: int, hp_marked: int, fight=None) -> None:
     """Blood in the water: every Gillbeast nearby piles onto whoever is bleeding.
 
@@ -9213,7 +9251,9 @@ def feeding_frenzy(adversary, target, amount: int, hp_marked: int, fight=None) -
     school = [
         other
         for other in fight.living_adversaries
-        if canonical(other.name) == canonical(adversary.name) and other is not target
+        if canonical(other.name) == canonical(adversary.name)
+        and other is not target
+        and not fight.cannot_react(other)
     ]
     if not school or school[0] is not adversary:
         return
@@ -9287,6 +9327,7 @@ SCALY_SAVES_ON = 6
 
 
 @severity_response(SCALY)
+@adversary_reaction
 def scaly(adversary, amount: int, hp_to_mark: int, fight=None, damage_type=None) -> int:
     """A one-in-six chance the scales turn a wound into a Stress instead.
 
@@ -9420,6 +9461,7 @@ FEEL_MY_PAIN_DIE = 6
 
 
 @on_damaged(FEEL_MY_PAIN)
+@adversary_reaction
 def feel_my_pain(
     adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False,
     damage_type=None,
@@ -9492,6 +9534,7 @@ CLATTER_CLEARS = 2
 
 
 @on_damaged(CLATTER_AND_RECOMBOBULATE)
+@adversary_reaction
 def clatter_and_recombobulate(
     adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False,
     damage_type=None,
@@ -9656,6 +9699,7 @@ SPLUTCH_DIFFICULTY = 15
 
 
 @on_attacked(SPLUTCH)
+@adversary_reaction
 def splutch(adversary, attacker, weapon, damage, hp_marked, fight=None) -> None:
     """A weapon swung into the wax has a fair chance of staying there.
 
@@ -9704,6 +9748,7 @@ SMOTHERING_FEAR = 1
 
 
 @on_hit(SMOTHERING_GRAPPLE)
+@adversary_reaction
 def smothering_grapple(adversary, target, result, fight: Fight) -> None:
     """Spend a Fear on a landed standard attack to pull somebody inside the wax.
 

@@ -653,6 +653,13 @@ class FightState:
         """
         return any(self.has_condition(combatant, name) for name in UNSEEN)
 
+    def cannot_react(self, combatant) -> bool:
+        """Whether a condition prevents this combatant from using Reactions."""
+        return any(
+            holder_id == id(combatant) and condition.prevents_reaction
+            for (holder_id, _), condition in self.conditions.items()
+        )
+
     def cannot_act(self, combatant) -> bool:
         """Whether a condition currently stops `combatant` acting at all.
 
