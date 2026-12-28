@@ -14,6 +14,7 @@ from characters.player_character import PlayerCharacter
 from combat.common import Side
 from combat.rest import Rest
 from combat.session import Session
+from content.attack_targets import AttackObject
 from content.conditions import UNNERVED, UNSEEN, Condition
 from content.names import canonical
 from content.registry import refuses_condition
@@ -89,6 +90,19 @@ class FightState:
     # tokens because a condition is a record rather than a count - it carries the
     # predicate that says when it's over.
     conditions: dict[tuple[int, str], Condition] = field(default_factory=dict)
+    attack_objects: list[AttackObject] = field(default_factory=list)
+
+    @property
+    def intact_attack_objects(self) -> list[AttackObject]:
+        return [target for target in self.attack_objects if target.intact]
+
+    def attack_targeting_is_blocked(self, pc: PlayerCharacter) -> bool:
+        """Shelter is physical cover and lasts exactly as long as its object."""
+        return any(
+            occupant is pc
+            for target in self.intact_attack_objects
+            for occupant in target.occupants
+        )
 
     # Extra spotlights content handed out during the current GM turn, by id().
     # Cleared at the start of each one - "take the spotlight again" means this
@@ -676,9 +690,9 @@ class FightState:
         activation, so it is spent on nothing; the party's spotlight is not bought,
         so `combat/fight.py` skips a PC who cannot act and gives it to somebody who
         can - passing it to the GM only when nobody in the party can use it. Sage's
-        *Wild Fortress* is the first thing that puts a PC in this state.
+        *Wild Fortress* also puts a PC in this state while their shelter stands.
         """
-        return any(
+        return self.attack_targeting_is_blocked(combatant) or any(
             holder_id == id(combatant) and condition.prevents_action
             for (holder_id, _), condition in self.conditions.items()
         )

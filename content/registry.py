@@ -86,8 +86,9 @@ import pkgutil
 import random
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Callable, Iterable, NamedTuple, Protocol
+from typing import Callable, Iterable, Literal, NamedTuple, Protocol
 
+from content.attack_targets import AttackObject
 from content.damage_types import UNREDUCED, strongest, types_in
 from content.names import base_name, canonical, parameter
 from dice.common import AdvantageState, combined
@@ -253,6 +254,13 @@ class Fight(Protocol):
     # outside a GM activation is the party's own (On Fire burning its holder),
     # and content asking about an adversary should decline on it.
     spotlighted: object | None
+    attack_objects: list[AttackObject]
+
+    @property
+    def intact_attack_objects(self) -> list[AttackObject]: ...
+
+    def attack_targeting_is_blocked(self, holder) -> bool: ...
+    def cannot_be_targeted(self, holder) -> bool: ...
 
     def note(self, message: str) -> None: ...
     def acting_freely(self, combatant) -> bool: ...
@@ -1112,16 +1120,38 @@ def guard(name: str, unmodelled: Iterable[str] = ()):
     return _register_hook(_guards, name, unmodelled)
 
 
-def action(name: str, unmodelled: Iterable[str] = ()):
+AttackTargetKind = Literal["creature", "object_allowed", "mixed"]
+
+
+def action(
+    name: str, unmodelled: Iterable[str] = (), *,
+    attack_target: AttackTargetKind | None = None,
+):
     """Register content that makes an action roll of its own.
 
     Signature: `(holder, target, fight) -> AttackResult | None`. Returning None
     declines - the content had its chance and passed, so the PC falls through to
     the next option and ultimately to their weapon. Whether the content is a
     better use of the roll than a weapon attack is its own decision to make.
+
+    Adversary attacks declare whether a creature is required, an object is
+    also legal, or the action can resolve into either an attack or an effect.
+    With attackable objects in play, a mixed action receives `aim_attack` and
+    `aim_effect` callbacks so it can resolve only the type of target it needs.
     """
 
-    return _register_hook(_actions, name, unmodelled)
+    register = _register_hook(_actions, name, unmodelled)
+
+    def decorate(handler):
+        if attack_target is not None:
+            handler.attack_target_kind = attack_target
+        return register(handler)
+
+    return decorate
+
+
+def attack_target_kind(option: Callable) -> AttackTargetKind | None:
+    return getattr(option, "attack_target_kind", None)
 
 
 def on_fight_start(name: str, unmodelled: Iterable[str] = ()):
@@ -2187,14 +2217,22 @@ def direct_damage(name: str, unmodelled: Iterable[str] = ()):
     return _register_hook(_direct_damage, name, unmodelled)
 
 
-def on_hit(name: str, unmodelled: Iterable[str] = ()):
+def on_hit(name: str, unmodelled: Iterable[str] = (), *, accepts_objects: bool = False):
     """Register content that fires after an attack has landed.
 
     Signature: `(holder, target, result, fight) -> None`. For content that
     extends a successful attack rather than being an attack of its own.
+    Target-independent effects can opt in to hits against objects.
     """
 
-    return _register_hook(_on_hits, name, unmodelled)
+    register = _register_hook(_on_hits, name, unmodelled)
+
+    def decorate(handler):
+        if accepts_objects:
+            handler.accepts_objects = True
+        return register(handler)
+
+    return decorate
 
 
 def ally_on_hit(name: str, unmodelled: Iterable[str] = ()):
@@ -3904,8 +3942,16 @@ def apply_on_hit(holder: Holder, target, result, fight: Fight) -> None:
     _discover()
     for name in holder.named_features:
         respond = _available_hook(_on_hits, name, holder, fight)
-        if respond is not None:
+        if respond is None:
+            continue
+        if not isinstance(target, AttackObject) or getattr(respond, "accepts_objects", False):
             respond(holder, target, result, fight)
+        elif result.area_pc_hits:
+            respond(
+                holder, result.area_pc_hits[0],
+                replace(result, hp_marked=result.area_pc_hp_marked, automatic_hit=False),
+                fight,
+            )
 
 
 def forced_adversary_target(adversary, fight: Fight = None):

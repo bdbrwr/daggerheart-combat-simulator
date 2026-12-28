@@ -63,19 +63,27 @@ class AttackResult:
     # None for other attacks; an empty tuple means the sweep missed nobody.
     area_misses: tuple[AreaMiss, ...] | None = None
 
+    # An attack can succeed against an object without a to-hit roll.
+    automatic_hit: bool = False
+
+    # Separate the PCs from the objects hit by a sweep for creature-only riders.
+    area_pc_hits: tuple["PlayerCharacter", ...] = ()
+    area_pc_hp_marked: int = 0
+
     @property
     def made_an_attack(self) -> bool:
-        """Whether this action rolled to hit at all.
+        """Whether this action attacked (possibly without rolling).
 
-        The question a loop has to ask before reading the roll - and the reason
-        it's a property here rather than an `is not None` check at each site is
-        that "there was no roll" is a fact about the action, not a null check.
+        This distinguishes attacks from effects. Callers that need the roll
+        itself must still check `attack_roll`.
         """
-        return self.attack_roll is not None
+        return self.attack_roll is not None or self.automatic_hit
 
     @property
     def hit(self) -> bool:
-        return self.made_an_attack and bool(self.attack_roll.is_success)
+        return self.automatic_hit or (
+            self.attack_roll is not None and self.attack_roll.is_success
+        )
 
 
 @dataclass

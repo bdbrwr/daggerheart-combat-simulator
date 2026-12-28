@@ -75,10 +75,11 @@ from content import (
     use_ally_free_abilities,
     use_free_abilities,
 )
-from content.aoe import targets_in_area
+from content.attack_targets import AttackObject, adversary_area_targets, exposed_pcs
 from content.conditions import BEFORE_AN_ACTION_ROLL, VULNERABLE
 from content.help import help_with_roll
 from content.names import canonical
+from content.registry import attack_target_kind
 from content.rolls import (
     EXPERIENCE_HOPE_FLOOR,
     clear_experience_utilised,
@@ -152,7 +153,14 @@ def choose_pc_target(
 
 def choose_adversary_target(
     adversary: Adversary, state: FightState
-) -> PlayerCharacter | None:
+) -> PlayerCharacter | AttackObject | None:
+    """Choose one legal attack target; intact objects displace attack memory."""
+    standing = exposed_pcs(state)
+    objects = state.intact_attack_objects
+    return _choose_adversary_target(adversary, state, standing, objects)
+
+
+def _choose_adversary_target(adversary, state, standing, objects=()):
     """Which PC an adversary swings at, following the fiction.
 
     Whoever hit this adversary last, failing that whoever last hit anything on
@@ -177,8 +185,7 @@ def choose_adversary_target(
     is out of reach even of an adversary they enraptured, so the compulsion falls
     through to the memory rather than reaching through the cloak.
     """
-    standing = _targetable(state)
-    if not standing:
+    if not standing and not objects:
         return None
 
     reachable = {id(pc) for pc in standing}
@@ -191,6 +198,9 @@ def choose_adversary_target(
     compelled = forced_adversary_target(adversary, state)
     if visible(compelled):
         return compelled
+
+    if objects:
+        return random.choice([*standing, *objects])
 
     remembered = state.last_attacker_of.get(id(adversary))
     if visible(remembered):
@@ -221,7 +231,9 @@ def _targetable(state: FightState) -> list[PlayerCharacter]:
     return unseen or conscious
 
 
-def _shield(target: PlayerCharacter, state: FightState) -> PlayerCharacter:
+def _shield(
+    target: PlayerCharacter, state: FightState, *, attack: bool = True,
+) -> PlayerCharacter:
     """Let a domain card move this attack onto a different PC.
 
     Whether any card does, which one, and whether it's a good idea are all
@@ -229,7 +241,9 @@ def _shield(target: PlayerCharacter, state: FightState) -> PlayerCharacter:
     stays this size however many cards get written; see
     domain_cards/registry.py for why that's the rule.
     """
-    interception = find_shielder(target, state.conscious_party)
+    interception = find_shielder(target, [
+        pc for pc in state.conscious_party if not attack or not state.attack_targeting_is_blocked(pc)
+    ])
     if interception is None:
         return target
 
@@ -579,7 +593,7 @@ def _make_the_roll(
 
 
 def adversary_attack_advantage(
-    adversary: Adversary, target: PlayerCharacter, state: FightState
+    adversary: Adversary, target: PlayerCharacter | AttackObject, state: FightState
 ) -> AdvantageState:
     """The state an adversary's attack on `target` is rolled in.
 
@@ -602,6 +616,10 @@ def adversary_attack_advantage(
     *had* Advantage reads it off the roll rather than working it out again -
     asking twice would consume Cloaked's token twice.
     """
+    if isinstance(target, AttackObject):
+        # Some grants also consume or record an attack, even without a d20.
+        granted_attack_advantage(adversary, target, state)
+        return AdvantageState.NONE
     vulnerable = state.is_vulnerable(target) and not is_immune_to(
         target, VULNERABLE, state
     )
@@ -626,7 +644,7 @@ def adversary_attack_advantage(
 
 
 def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult | None:
-    """Spotlight one adversary: pick a PC and swing at them.
+    """Spotlight one adversary: choose a legal target and resolve an action.
 
     A Vulnerable PC (all Stress marked) is attacked with Advantage, per the
     SRD's condition - unless something the PC carries turns the condition off,
@@ -669,11 +687,31 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
         state.note(f"{adversary.name} cannot act, and the spotlight is spent")
         return None
 
-    target = choose_adversary_target(adversary, state)
-    if target is None:
+    objects_present = bool(state.intact_attack_objects)
+    attack_target = choose_adversary_target(adversary, state)
+    if attack_target is None:
         return None
 
-    target = _shield(target, state)
+    if not objects_present and not isinstance(attack_target, AttackObject):
+        attack_target = _shield(attack_target, state)
+
+    attack_redirected = not objects_present
+    effect_target = None
+
+    def aim_attack():
+        nonlocal attack_target, attack_redirected
+        if not attack_redirected and not isinstance(attack_target, AttackObject):
+            attack_target = _shield(attack_target, state)
+            attack_redirected = True
+        return attack_target
+
+    def aim_effect():
+        nonlocal effect_target
+        if effect_target is None:
+            pc = _choose_adversary_target(adversary, state, _targetable(state))
+            if pc is not None:
+                effect_target = _shield(pc, state, attack=False)
+        return effect_target
 
     def standard_attack(attacker, at, fight):
         """The stat block's printed attack - what an adversary does by default.
@@ -685,8 +723,6 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
         Never declines, exactly like the PC's weapon swing, so a spotlight always
         resolves into something.
         """
-        advantage = adversary_attack_advantage(attacker, at, fight)
-
         # A passive can turn the printed attack into an area one - the Cave
         # Ogre's Ramp Up. Asked here rather than being an action option, because
         # it changes what the standard attack *is* rather than replacing it.
@@ -694,13 +730,18 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
         if band is not None:
             # The same list the single-target rule draws from, so a cloaked PC is
             # out of reach of a sweep as well as of a swing.
-            caught = targets_in_area(band, _targetable(fight))
+            caught = adversary_area_targets(band, fight, at, include_cloaked=False)
+            compare_at = (
+                next((pc for pc in caught if not isinstance(pc, AttackObject)), at)
+                if isinstance(at, AttackObject) else at
+            )
+            advantage = adversary_attack_advantage(attacker, compare_at, fight)
             result, _ = attacker.area_attack(
                 caught, advantage, fight, defer_miss_reactions=True
             )
             return result
 
-        return attacker.attack(at, advantage, fight)
+        return attacker.attack(at, adversary_attack_advantage(attacker, at, fight), fight)
 
     # An SRD "Action" feature is what the adversary does *instead of* its
     # standard attack, so the two are offered together and exactly one resolves -
@@ -712,7 +753,20 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
 
     result = None
     for option in options:
-        result = option(adversary, target, state)
+        kind = "object_allowed" if option is standard_attack else attack_target_kind(option)
+        if kind == "creature" and isinstance(attack_target, AttackObject):
+            continue
+        if kind == "mixed" and objects_present:
+            result = option(adversary, None, state, aim_attack=aim_attack, aim_effect=aim_effect)
+            target = (
+                attack_target if result is not None and result.area_misses is not None
+                else effect_target
+            )
+        else:
+            target = aim_attack() if kind is not None or not objects_present else aim_effect()
+            if target is None:
+                continue
+            result = option(adversary, target, state)
         if result is not None:
             break
 
@@ -720,7 +774,7 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
     # one dispatch call - the Bear's Momentum hands the GM a Fear off a landed
     # attack. Nothing here knows which feature that is, and an adversary carrying
     # none is unaffected.
-    if result.damage_roll is not None:
+    if result.damage_roll is not None and target is not None:
         apply_on_hit(adversary, target, result, state)
 
     # And the other half of that: content the *target* carries that responds to
@@ -744,7 +798,7 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
     #
     # Unlike misses, being targeted by a sweep is still only announced to the
     # PC the loop chose.
-    if result.made_an_attack:
+    if result.made_an_attack and not isinstance(target, AttackObject):
         apply_on_targeted(target, adversary, result.attack_roll, state)
 
     if not result.made_an_attack or result.area_misses is not None:
@@ -756,6 +810,6 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
             f"{adversary.name} hits {target.name} for {result.damage_roll.total} "
             f"({target.hp_marked}/{target.hp_max} HP marked)"
         )
-        if not target.is_conscious:
+        if not isinstance(target, AttackObject) and not target.is_conscious:
             state.note(f"{target.name} avoids death and drops unconscious")
     return result

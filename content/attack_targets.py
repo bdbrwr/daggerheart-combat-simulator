@@ -1,0 +1,70 @@
+"""Attackable objects are not combatants and do not take Spotlights."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from content.aoe import targets_reached
+
+if TYPE_CHECKING:
+    from characters.player_character import PlayerCharacter
+
+
+@dataclass(eq=False)
+class AttackObject:
+    name: str
+    major_threshold: int
+    severe_threshold: int
+    hp_max: int
+    on_break: Callable[[], None]
+    occupants: tuple["PlayerCharacter", ...] = ()
+    hp_marked: int = 0
+
+    @property
+    def intact(self) -> bool:
+        return self.hp_marked < self.hp_max
+
+    def take_damage(self, amount: int) -> int:
+        if not self.intact or amount <= 0:
+            return 0
+
+        if amount >= self.severe_threshold:
+            hp = 3
+        elif amount >= self.major_threshold:
+            hp = 2
+        else:
+            hp = 1
+        return self.mark_hp(hp)
+
+    def mark_hp(self, hp: int) -> int:
+        if not self.intact:
+            return 0
+        marked = min(hp, self.hp_max - self.hp_marked)
+        self.hp_marked += marked
+        if not self.intact:
+            self.on_break()
+        return marked
+
+
+def exposed_pcs(fight, *, include_cloaked=False) -> list:
+    """Keep the caller's Cloaked policy unless a dome is available instead."""
+    pcs = [pc for pc in fight.conscious_party if not fight.attack_targeting_is_blocked(pc)]
+    visible = [pc for pc in pcs if not fight.cannot_be_targeted(pc)]
+    if fight.intact_attack_objects:
+        return visible
+    return pcs if include_cloaked else visible or pcs
+
+
+def adversary_area_targets(
+    band, fight, primary=None, *, include_cloaked=True, limit=None, wounded_first=True,
+) -> list:
+    """Snapshot a sweep's targets, reserving one place for the chosen object."""
+    pcs = exposed_pcs(fight, include_cloaked=include_cloaked)
+
+    objects = [primary] if isinstance(primary, AttackObject) and primary.intact else []
+    reach = targets_reached(band, len(pcs) + len(objects))
+    if limit is not None:
+        reach = min(reach, limit)
+    if wounded_first:
+        pcs.sort(key=lambda pc: pc.hp_marked, reverse=True)
+    return objects + pcs[: reach - len(objects)]

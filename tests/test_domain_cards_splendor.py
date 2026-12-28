@@ -51,7 +51,7 @@ from content import (
     take_action,
     use_free_abilities,
 )
-from content.conditions import RESTRAINED, SHELTERED, STUNNED, Condition
+from content.conditions import CLOAKED, RESTRAINED, STUNNED, Condition
 from content.damage_types import DamageType
 from dice.common import AdvantageState
 from dice.damage import DamageRollResult, DiceGroup
@@ -336,15 +336,14 @@ def test_a_token_lifts_a_condition_an_adversary_applied():
 
 
 def test_a_token_never_lifts_a_condition_the_party_put_there():
-    """Wild Fortress shelters two PCs on purpose; clearing that would be a bug."""
     caster = _make_level_6_pc(domain_cards_loadout=[RESTORATION])
-    sheltered = _make_level_6_pc(name="Sheltered", domain_cards_loadout=[])
-    fight = _state([caster, sheltered], [], rest=Rest.LONG)
-    fight.apply_condition(sheltered, Condition(name=SHELTERED, source=caster))
+    ally = _make_level_6_pc(name="Cloaked ally", domain_cards_loadout=[])
+    fight = _state([caster, ally], [], rest=Rest.LONG)
+    fight.apply_condition(ally, Condition(name=CLOAKED, source=caster))
 
     use_free_abilities(caster, fight, limit=1)
 
-    assert fight.has_condition(sheltered, SHELTERED) is True
+    assert fight.has_condition(ally, CLOAKED) is True
     assert fight.token_count(caster, RESTORATION_TOKENS) == 3
 
 
