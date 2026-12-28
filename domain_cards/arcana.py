@@ -1033,33 +1033,6 @@ def arcana_touched_switches(
 
 CLOAKING_BLAST = "Cloaking Blast"
 
-# Set while a cast is in flight, so the on-roll hook can tell a Spellcast Roll
-# from a weapon swing - which is the only thing it needs and the only thing it
-# cannot otherwise see. Cleared by that hook whichever way the roll came out.
-CASTING = "Cloaking Blast cast in flight"
-
-
-@spellcast_bonus(CLOAKING_BLAST)
-def cloaking_blast_watches(caster: Holder, target, fight: Fight = None) -> int:
-    """Marks that a Spellcast Roll is being made, and adds nothing to it.
-
-    A bonus hook used as a *notice*, which is worth being plain about: this is
-    asked from `content/spellcast.py` and nowhere else, so being asked is exactly
-    the fact the card's trigger needs - "when you make a successful Spellcast Roll
-    to cast a different spell". `on_roll` fires for every action roll a PC makes
-    and could not tell a cast from a swing.
-
-    Returns 0 always. The card grants no bonus; it only needs to know.
-
-    "A **different** spell" comes for free: Cloaking Blast is a rider rather than
-    a spell of its own, so it never casts anything and the roll being watched is
-    always somebody else's spell.
-    """
-    if fight is not None:
-        fight.set_token(caster, CASTING, 1)
-    return 0
-
-
 @on_roll(
     CLOAKING_BLAST,
     unmodelled=[
@@ -1073,9 +1046,6 @@ def cloaking_blast_watches(caster: Holder, target, fight: Fight = None) -> int:
         "nobody to swing at; `combat/policy.py` hands back the full list rather "
         "than nothing, so the last cloak in such a party protects nobody. No card "
         "can reach that state today",
-        "A move taken back by Premonition never reaches this hook, so the token "
-        "the cast left behind survives into the second attempt - a rescinded cast "
-        "followed by a weapon swing would cloak off the swing",
         "'When you ... make an attack, you are no longer Cloaked' is read as any "
         "spotlight that resolved into an **action roll**, because that is all the "
         "loop can see - `AttackResult.made_an_attack` means 'this action rolled'. "
@@ -1113,14 +1083,7 @@ def cloaking_blast(holder: Holder, roll, fight: Fight) -> None:
     there is the loop's approximation rather than the card's word; the gap above
     says so.
     """
-    if fight is None or not fight.token_count(holder, CASTING):
-        return
-
-    # Cleared whichever way the roll went, so a failed cast cannot leave a mark
-    # that a later weapon swing would read as a cast of its own.
-    fight.set_token(holder, CASTING, 0)
-
-    if roll is None or not roll.is_success:
+    if fight is None or roll is None or not roll.is_spellcast or not roll.is_success:
         return
     if fight.has_condition(holder, CLOAKED) or not holder.can_spend_hope(1):
         return

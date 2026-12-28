@@ -2356,9 +2356,8 @@ def spellcast_bonus(name: str, unmodelled: Iterable[str] = ()):
 
     **Being asked is the commitment**, the contract every pre-roll hook keeps: the
     roll follows immediately and a reroll re-makes the dice without asking again,
-    so content spending a resource here has spent it. It also makes this the one
-    hook that can tell content "a cast is happening right now", which Cloaking
-    Blast reads for its trigger.
+    so content spending a resource here has spent it. Hooks that read the roll
+    after the dice can check `DualityRollResult.is_spellcast` directly.
 
     Two Spellcast Rolls sit outside it and are declared as gaps where content
     registers: Splendor's *Healing Hands* and Grace's *Invisibility* both roll

@@ -112,7 +112,7 @@ from content.registry import (
     total_extra_damage,
     total_roll_bonus,
 )
-from content.spellcast import spellcast
+from content.spellcast import trait_action_roll
 from dice.common import AdvantageState
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
@@ -553,7 +553,7 @@ def goad_them_on(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if fight is None or fight.has_condition(target, TAUNTED):
         return None
 
-    attack_roll = spellcast(caster, target, fight, trait=GOAD_TRAIT)
+    attack_roll = trait_action_roll(caster, target, fight, trait=GOAD_TRAIT)
     if attack_roll is None:
         return None
 
@@ -1099,7 +1099,7 @@ def ground_pound(holder: Holder, target, fight: Fight) -> AttackResult | None:
     if len(area) < GROUND_POUND_WORTH_IT:
         return None
 
-    attack_roll = spellcast(
+    attack_roll = trait_action_roll(
         holder, target, fight, trait="strength", difficulty=area_difficulty(area)
     )
     if attack_roll is None:

@@ -31,7 +31,7 @@ import pytest
 
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
-from combat.policy import choose_adversary_target
+from combat.policy import choose_adversary_target, take_pc_turn
 from combat.results import AttackResult
 from combat.rest import Rest
 from combat.state import FightState
@@ -42,10 +42,18 @@ from content import (
     marks_armor_instead_of_stress,
     take_action,
 )
-from content.conditions import ENRAPTURED, ON_A_GM_TURN, Condition, when_the_gm_pays
+from content.conditions import (
+    CLOAKED,
+    ENRAPTURED,
+    ON_A_GM_TURN,
+    Condition,
+    when_the_gm_pays,
+)
+from content.registry import apply_ally_on_hit, apply_on_roll
 from dice.common import AdvantageState
 from dice.damage import DamageRollResult, DiceGroup
 from dice.duality import DualityRollResult
+from domain_cards.arcana import CLOAKING_BLAST
 from domain_cards.grace import (
     ENCORE,
     ENCORE_VAULTED,
@@ -645,6 +653,21 @@ def test_the_encore_repeats_an_allys_damage():
 
     assert target.hp_marked > 0
     assert fight.token_count(holder, ENCORE_VAULTED) == 0
+
+
+def test_encore_does_not_cloak_the_bards_next_weapon_swing():
+    holder, ally, target, fight = _encoring()
+    holder.domain_cards_loadout.append(CLOAKING_BLAST)
+    with _with_hope():
+        apply_ally_on_hit(ally, target, _an_ally_hit(), fight)
+    assert target.hp_marked > 0
+
+    with patch("items.weapons.roll_duality", return_value=_roll(9, 4, difficulty=5)):
+        result = take_pc_turn(holder, fight)
+    assert result is not None and result.attack_roll.is_success
+    apply_on_roll(holder, result.attack_roll, fight)
+
+    assert not fight.has_condition(holder, CLOAKED)
 
 
 def test_a_success_with_fear_vaults_the_card():

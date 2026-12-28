@@ -92,7 +92,7 @@ from content.registry import (
     total_roll_bonus,
 )
 from content.rolls import EXPERIENCE_HOPE_FLOOR
-from content.spellcast import spellcast
+from content.spellcast import trait_action_roll
 from dice.common import AdvantageState
 from dice.damage import DiceGroup, roll_damage
 from items.registry import find_weapon
@@ -984,11 +984,6 @@ SPLINTERING_STRIKE_HOPE = 1
 @action(
     SPLINTERING_STRIKE,
     unmodelled=[
-        "The roll is made through `content/spellcast.py` on the **weapon's** "
-        "trait, which is the shared shape for an action roll that is not a swing. "
-        "The cost is that content registered on `spellcast_bonus` is asked about a "
-        "weapon attack - the same gap Blade's Reaper's Strike declares, and empty "
-        "for the same reason",
         "'one of your active weapons' is not offered: a sheet can carry a "
         "secondary weapon and nothing resolves one (SIMULATION-RULES.md, section "
         "3), so the strike is always made with the primary. Rapid Riposte and "
@@ -1064,7 +1059,7 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
         return None
 
     holder.spend_hope(SPLINTERING_STRIKE_HOPE)
-    attack_roll = spellcast(
+    attack_roll = trait_action_roll(
         holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area)
     )
     if attack_roll is None:
@@ -1236,9 +1231,6 @@ def _marks(adversary, damage: int) -> int:
         "range' - the path is the whole shape of the card and no positions are "
         "tracked, so the area rule stands in for who is standing along it. A line "
         "is not a band, and nothing here can express one",
-        "The roll is made through `content/spellcast.py` on the weapon's trait, "
-        "which carries the `spellcast_bonus` overreach Reaper's Strike and "
-        "Splintering Strike both declare",
         "Which die is removed for each subsequent target is not stated on the "
         "card. The **lowest** is taken each time, which keeps every bundle as "
         "large as it can be - the reading that suits the run rather than one the "
@@ -1296,7 +1288,7 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
         return None
 
     holder.spend_hope(DEATHRUN_HOPE)
-    attack_roll = spellcast(
+    attack_roll = trait_action_roll(
         holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area)
     )
     if attack_roll is None:

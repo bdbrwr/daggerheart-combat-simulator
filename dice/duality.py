@@ -65,6 +65,9 @@ class DualityRollResult:
     # Defaulted, so nothing that builds one of these has to change.
     trait: str = ""
 
+    # What the action calls for, not whether it uses the caster's Spellcast trait.
+    is_spellcast: bool = False
+
     @property
     def outcome(self) -> DualityOutcome:
         """HOPE, FEAR, or CRIT depending on which die is higher (or tied)."""

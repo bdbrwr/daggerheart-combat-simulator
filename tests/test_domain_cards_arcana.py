@@ -64,7 +64,6 @@ from dice.duality import DualityRollResult
 from domain_cards.arcana import (
     ARCANA_TOUCHED,
     ARCANE_REFLECTION,
-    CASTING,
     CHAOS_TOKENS,
     CLOAKING_BLAST,
     ADJUST_REALITY,
@@ -574,15 +573,15 @@ def test_a_successful_cast_cloaks_the_caster_for_a_hope():
     target = _make_adversary()
     fight = _state([caster], [target])
 
-    spellcast(caster, target, fight)  # sets the "a cast is in flight" token
-    apply_on_roll(caster, _roll(9, 4, difficulty=5), fight)
+    with patch("content.spellcast.roll_duality", return_value=_roll(9, 4, difficulty=5)):
+        roll = spellcast(caster, target, fight)
+    apply_on_roll(caster, roll, fight)
 
     assert fight.has_condition(caster, CLOAKED) is True
     assert caster.hope_marked == 5
 
 
 def test_a_weapon_swing_never_cloaks():
-    """`on_roll` fires for every action roll; only a cast leaves the token."""
     caster = _make_level_7_pc(domain_cards_loadout=[CLOAKING_BLAST])
     fight = _state([caster], [])
 
@@ -592,16 +591,16 @@ def test_a_weapon_swing_never_cloaks():
     assert caster.hope_marked == 6
 
 
-def test_a_failed_cast_clears_the_token_without_cloaking():
+def test_a_failed_cast_does_not_cloak():
     caster = _make_level_7_pc(domain_cards_loadout=[CLOAKING_BLAST])
     target = _make_adversary()
     fight = _state([caster], [target])
 
-    spellcast(caster, target, fight)
-    apply_on_roll(caster, _roll(2, 3, difficulty=20), fight)
+    with patch("content.spellcast.roll_duality", return_value=_roll(2, 3, difficulty=20)):
+        roll = spellcast(caster, target, fight)
+    apply_on_roll(caster, roll, fight)
 
     assert fight.has_condition(caster, CLOAKED) is False
-    assert fight.token_count(caster, CASTING) == 0
 
 
 def test_a_cloaked_pc_is_not_chosen_as_a_target():
@@ -680,10 +679,9 @@ def test_the_cloak_is_not_re_bought_while_one_stands():
     target = _make_adversary()
     fight = _state([caster], [target])
 
-    spellcast(caster, target, fight)
-    apply_on_roll(caster, _roll(9, 4, difficulty=5), fight)
-    spellcast(caster, target, fight)
-    apply_on_roll(caster, _roll(9, 4, difficulty=5), fight)
+    with patch("content.spellcast.roll_duality", return_value=_roll(9, 4, difficulty=5)):
+        for _ in range(2):
+            apply_on_roll(caster, spellcast(caster, target, fight), fight)
 
     assert caster.hope_marked == 5  # one Hope, not two
 

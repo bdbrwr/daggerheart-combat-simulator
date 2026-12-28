@@ -76,7 +76,6 @@ from domain_cards.sage import (
     BLIZZARD,
     FANE_OF_THE_WILDS,
     FANE_TOKENS,
-    fane_watches,
     FORCE_OF_NATURE,
     FORCE_OF_NATURE_DAMAGE,
     FORCE_OF_NATURE_HOPE_FLOOR,
@@ -863,7 +862,8 @@ def test_the_pool_counts_sage_cards_in_loadout_and_vault():
     """The card itself, one more in the loadout, one in the vault."""
     caster, target, fight = _faning("Vicious Entangle", vault=("Wild Surge",))
 
-    fane_watches(caster, target, fight)
+    with _cast_coming_up(10):
+        spellcast(caster, target, fight)
 
     assert fight.token_count(caster, FANE_TOKENS) == 3
 
@@ -871,7 +871,8 @@ def test_the_pool_counts_sage_cards_in_loadout_and_vault():
 def test_a_card_from_another_domain_does_not_count():
     caster, target, fight = _faning("Get Back Up")
 
-    fane_watches(caster, target, fight)
+    with _cast_coming_up(10):
+        spellcast(caster, target, fight)
 
     assert fight.token_count(caster, FANE_TOKENS) == 1
 
@@ -880,7 +881,8 @@ def test_a_dismissed_sage_card_still_counts():
     """The card counts what is carried, not what this simulator runs."""
     caster, target, fight = _faning("Plant Dominion")
 
-    fane_watches(caster, target, fight)
+    with _cast_coming_up(10):
+        spellcast(caster, target, fight)
 
     assert fight.token_count(caster, FANE_TOKENS) == 2
 
@@ -942,7 +944,8 @@ def test_a_party_that_did_not_long_rest_walks_in_with_an_empty_fane():
         encounter_name="Test", party=[caster], adversaries=[target], rest=Rest.NONE
     )
 
-    fane_watches(caster, target, fight)
+    with _cast_coming_up(10):
+        spellcast(caster, target, fight)
 
     assert fight.token_count(caster, FANE_TOKENS) == 0
 
