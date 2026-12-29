@@ -614,12 +614,15 @@ class FightState:
                 released.append(name)
         return released
 
-    def expire_conditions(self, holder, moment: str) -> list[str]:
+    def expire_conditions(self, holder, moment: str, *, narrate: bool = False) -> list[str]:
         """Offer every condition on `holder` the chance to end; return those that did.
 
         The loop announces a moment - a combatant acting, a GM turn coming round -
         and each condition decides for itself whether that is its cue. Nothing
         here knows what any condition is or how long it should last.
+
+        With `narrate=True`, add the standard expiry notes after all expiry
+        predicates and removal callbacks have run.
 
         A condition with no `end` never ends, which is how "until the scene ends"
         is expressed.
@@ -631,6 +634,9 @@ class FightState:
             if condition.end(holder, self, moment):
                 self.clear_condition(holder, name)
                 ended.append(name)
+        if narrate:
+            for name in ended:
+                self.note(f"{holder.name} is no longer {name}")
         return ended
 
     def apply_condition_effects(self, holder, moment: str) -> None:

@@ -185,14 +185,12 @@ def _take_pc_spotlight(state: FightState) -> None:
     # condition from `apply_on_roll`, which runs afterwards - so a cloak raised off
     # an attack spell is not broken by the very attack that raised it.
     if result is not None and result.made_an_attack:
-        for ended in state.expire_conditions(pc, WHEN_THEY_ATTACK):
-            state.note(f"{pc.name} is no longer {ended}")
+        state.expire_conditions(pc, WHEN_THEY_ATTACK, narrate=True)
 
     # "Until they next act" ends *after* the acting, so a PC knocked over is
     # still Vulnerable for the action that gets them back up - which is the whole
     # point of having been knocked over.
-    for ended in state.expire_conditions(pc, WHEN_THEY_ACT):
-        state.note(f"{pc.name} is no longer {ended}")
+    state.expire_conditions(pc, WHEN_THEY_ACT, narrate=True)
 
     if result is None:  # nothing left to attack; the loop will call it
         return
@@ -319,8 +317,7 @@ def _take_gm_turn(state: FightState) -> None:
     # which for most of them means the GM paying a Fear to shake it off. Done
     # before anything is spotlighted, so an adversary freed this turn can act.
     for adversary in _spotlightable_adversaries(state):
-        for ended in state.expire_conditions(adversary, ON_A_GM_TURN):
-            state.note(f"{adversary.name} is no longer {ended}")
+        state.expire_conditions(adversary, ON_A_GM_TURN, narrate=True)
 
     taken: dict[int, int] = {}
     paid = 0
@@ -396,8 +393,7 @@ def _take_gm_turn(state: FightState) -> None:
         # its own. Effects before expiry, for the reason `_take_pc_spotlight`
         # gives.
         state.apply_condition_effects(adversary, WHEN_THEY_ACT)
-        for ended in state.expire_conditions(adversary, WHEN_THEY_ACT):
-            state.note(f"{adversary.name} is no longer {ended}")
+        state.expire_conditions(adversary, WHEN_THEY_ACT, narrate=True)
 
         if state.party_is_down:
             break
