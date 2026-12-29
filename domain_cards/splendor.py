@@ -261,33 +261,25 @@ OVERWHELMING_AURA = "Overwhelming Aura"
 OVERWHELMING_AURA_DIFFICULTY = 15
 OVERWHELMING_AURA_HOPE = 2
 
-# Set on the caster while the aura is up. It carries no ender, so it stands for the
-# rest of the fight - "while this spell is active", with nothing printed to end it.
+# The aura lasts until a long rest in the SRD. The token currently lives only
+# for this fight; sequenced fights will need to carry it and the Presence change.
 AURA_STANDING = "Overwhelming Aura standing"
 
 
 @action(
     OVERWHELMING_AURA,
     unmodelled=[
-        "'make your Presence equal to your Spellcast trait' - a character sheet "
-        "carries its traits resolved, and the standing rule is that a temporary "
-        "change to one is recorded as a tracked bonus on the PC rather than "
-        "approximated through a roll hook. `PlayerCharacter.gain_trait_bonus` "
-        "grants to **every** trait at once (it was built for Full Surge), so a "
-        "per-trait version is what this clause needs and does not have yet. "
-        "Declared rather than approximated",
-        "'while this spell is active' prints no ender at all, so the aura runs to "
-        "the end of the fight - the same reading *Frenzied* gets of a state with "
-        "no printed way out",
+        "Carry-over until the next long rest: the aura ends with the fight in "
+        "the simulator. In sequenced fights, preserve both effects through no "
+        "rest or a short rest, and end them at the next long rest.",
     ],
 )
 def overwhelming_aura(caster: Holder, target, fight: Fight) -> AttackResult | None:
-    """Overwhelming Aura (Splendor, level 9). Charge an adversary for looking at you.
+    """Overwhelming Aura (Splendor, level 9). Replace Presence and tax attacks.
 
-    SRD: "Make a Spellcast Roll (15) to magically empower your aura. On a success,
-    spend 2 Hope to make your Presence equal to your Spellcast trait. While this
-    spell is active, an adversary must mark a Stress when they target you with an
-    attack."
+    SRD v2.0: Succeed on a Spellcast Roll (15) and spend 2 Hope to set your Presence
+    to your Spellcast trait until your next long rest. While the spell is active,
+    adversaries targeting you with an attack must mark a Stress.
 
     **The first content anywhere that charges for being *aimed at*.** Every other
     thing on this side of the table answers a hit or a miss; this one answers the
@@ -295,9 +287,8 @@ def overwhelming_aura(caster: Holder, target, fight: Fight) -> AttackResult | No
     lands. That is the whole reason `on_targeted` exists - see its docstring for
     the corner of the incoming-attack table it fills.
 
-    Worth knowing what filling an adversary's Stress track buys, since it is all
-    this does: an adversary with no free Stress cannot pay for its Action features,
-    and a forced Stress that will not fit marks an HP instead.
+    An adversary with no free Stress cannot pay for its Action features, and a
+    forced Stress that will not fit marks an HP instead.
 
     A flat Difficulty of 15 rather than anybody's own, printed on the card: the
     aura goes up around the caster and no adversary is resisting it. The roll still
@@ -316,6 +307,8 @@ def overwhelming_aura(caster: Holder, target, fight: Fight) -> AttackResult | No
         return None
     if fight.token_count(caster, AURA_STANDING):
         return None
+    if "presence" not in caster.traits:
+        return None
     if not caster.can_spend_hope(OVERWHELMING_AURA_HOPE):
         return None
 
@@ -329,6 +322,8 @@ def overwhelming_aura(caster: Holder, target, fight: Fight) -> AttackResult | No
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
     caster.spend_hope(OVERWHELMING_AURA_HOPE)
+    spellcast_value = caster.traits[caster.spellcast_trait]
+    caster.gain_trait_bonus(spellcast_value - caster.traits["presence"], ["presence"])
     fight.set_token(caster, AURA_STANDING, 1)
     fight.note(f"{caster.name}'s aura becomes overwhelming to look upon")
     return AttackResult(attack_roll=attack_roll, damage_roll=None)

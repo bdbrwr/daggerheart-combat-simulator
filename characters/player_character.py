@@ -333,7 +333,7 @@ class PlayerCharacter:
     def gain_trait_bonus(self, amount: int, traits: list[str] | None = None) -> None:
         """Add `amount` to some or all of this character's traits for the fight.
 
-        `traits` names which to raise, defaulting to **all of them** - which is
+        `traits` names which to adjust, defaulting to **all of them** - which is
         what Valor's *Full Surge* grants ("+2 bonus to all of your character
         traits"). Names are matched as the sheet keys them, lowercased, so a caller
         passing "Agility" would miss; content should pass the keys it read.
@@ -349,8 +349,8 @@ class PlayerCharacter:
         the record of what was granted, so the authored numbers stay recoverable
         and a report can tell a 4 that was written down from a 4 that was bought.
 
-        Additive if called twice, which nothing does today; there is no expiry
-        because nothing carries between fights.
+        Amounts can be negative, and multiple adjustments add together. There
+        is no expiry because nothing carries between fights.
         """
         for trait in self.traits if traits is None else traits:
             if trait not in self.traits:
