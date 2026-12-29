@@ -127,7 +127,8 @@ def test_declared_gaps_make_a_card_partly_modelled():
     assert shield.status is Status.MODELLED
     assert shield.is_partial is True
     assert shield.is_complete is False
-    assert any("Armor Slots" in gap for gap in shield.unmodelled)
+    assert len(shield.unmodelled) == 1
+    assert "Within Very Close range" in shield.unmodelled[0]
 
 
 def test_a_card_with_no_gaps_is_complete():

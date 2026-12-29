@@ -336,11 +336,12 @@ Rapid Riposte is built so the bonus reaches it for free when it lands.
 A ✅ means at least one effect runs. The registry still stores clause notes in
 `unmodelled`; that field mixes assumptions, assessed omissions, and real missing
 mechanics. For example, Whirlwind's range uses the Modelled area proxy, Healing
-Hands' HP-only choice is a simulation policy, and I Am Your Shield's choice to
-mark any number of Armor Slots is not implemented. Those are different things.
+Hands' HP-only choice is a simulation policy, and I Am Your Shield assumes reach
+rather than checking positions. Those are different things.
 
 | Card | Effect-level assessment |
 |---|---|
+| **I Am Your Shield** | **Modelled**: intercept an attack and spend multiple Armor Slots on that hit. Very Close range is assumed, not tracked. |
 | **Armorer** | **Character Sheet**: +1 Armor Score. **Out of combat**: restore allies' Armor Slots during downtime. |
 | **Rise Up** | **Character Sheet**: Severe threshold bonus. **Modelled**: the card's recovery effect. |
 | **Versatile Fighter** | **Character Sheet**: choose the weapon's trait with an equipment override. **Modelled**: pay a Stress to maximize a weapon damage die. Maximizing a non-weapon damage die is not implemented. |

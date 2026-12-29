@@ -36,6 +36,7 @@ from content import (
     soften_damage,
 )
 from content.damage_types import damage_type_named, reduced
+from content.registry import ArmorSlotPolicy
 from items.catalogue import Armor, Weapon
 from items.equipment import sheet_armor, sheet_weapon
 from items.registry import find_armor, find_weapon
@@ -571,7 +572,8 @@ class PlayerCharacter:
         return 1
 
     def take_damage(
-        self, amount: int, fight=None, direct: bool = False, damage_type=None
+        self, amount: int, fight=None, direct: bool = False, damage_type=None,
+        *, armor_for_hit: ArmorSlotPolicy | None = None,
     ) -> int:
         """Mark HP per the SRD's Damage Thresholds rule; return the HP marked.
 
@@ -608,6 +610,9 @@ class PlayerCharacter:
         many, and damage responses still get their say - only the free slot is
         skipped. Against this party that is worth roughly a whole HP on every
         such hit, since the policy marks a slot against everything otherwise.
+
+        `armor_for_hit` replaces both the ordinary slot and its extra-slot
+        responses for this hit only. It still obeys direct damage and armor denial.
 
         Marking the last HP triggers Avoid Death.
         """
@@ -647,7 +652,14 @@ class PlayerCharacter:
         # shut off with the free one and needs to know nothing about it.
         denied = fight is not None and fight.armor_is_denied(self)
 
-        if not direct and not denied and self.should_mark_armor_slot():
+        if not direct and not denied and armor_for_hit is not None:
+            wanted = armor_for_hit(self, hp_to_mark)
+            slots = min(max(wanted, 0), self.armor_unmarked, hp_to_mark)
+            if slots:
+                self.mark_armor_slot(slots)
+                hp_to_mark -= slots
+                marked_armor = True
+        elif not direct and not denied and self.should_mark_armor_slot():
             marked_armor = True
             self.mark_armor_slot(1)
             hp_to_mark = max(hp_to_mark - 1, 0)
@@ -655,8 +667,8 @@ class PlayerCharacter:
             # And content that marks *further* slots off the back of that one -
             # the Bone card Brace, which pays a Stress for a second. Asked here
             # rather than beside the severity hooks below, because the card's
-            # trigger is literally "when you mark an Armor Slot": inside this
-            # branch is the only place that has happened. So direct damage never
+            # trigger is literally "when you mark an Armor Slot": this is where
+            # the ordinary slot has been marked. So direct damage never
             # reaches it, and neither does a hit on a PC with no slots free.
             #
             # Clamped to what is actually left, so content asking for more slots

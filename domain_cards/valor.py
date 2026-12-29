@@ -163,14 +163,19 @@ def body_basher(attacker: Holder, target, fight: Fight) -> int:
     return max(attacker.traits["strength"], 0)
 
 
+def _shield_armor_for_hit(shielder: Holder, hp_to_mark: int) -> int:
+    # Buy away as much of the hit as possible at the armor step, without
+    # looking ahead to later damage responses.
+    return min(shielder.armor_unmarked, hp_to_mark)
+
+
 @guard(
     "I Am Your Shield",
     unmodelled=[
-        "Marking any number of Armor Slots against the redirected hit - "
-        "take_damage marks at most one slot per hit",
         "'Within Very Close range' - no positioning is tracked, so every "
         "conscious PC is assumed able to reach the ally",
     ],
+    armor_for_hit=_shield_armor_for_hit,
 )
 def i_am_your_shield(shielder: Holder, ally: Holder) -> bool:
     """I Am Your Shield (Valor, level 1). Returns whether `shielder` steps in.
@@ -188,8 +193,7 @@ def i_am_your_shield(shielder: Holder, ally: Holder) -> bool:
     ally's Evasion would decide it and the shielder would simply eat the damage.
     Worth revisiting; it changes how often stepping in is a good idea.
 
-    The parts left out are declared on the decorator above rather than only
-    here, so they reach the coverage report.
+    The range assumption is declared above so it reaches the coverage report.
     """
     if not _worth_shielding(shielder, ally):
         return False

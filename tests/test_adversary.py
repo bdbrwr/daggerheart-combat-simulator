@@ -46,7 +46,8 @@ class FakeTarget:
         return self.hp_unmarked <= NEAR_DEATH_HP_UNMARKED
 
     def take_damage(
-        self, amount: int, fight=None, direct: bool = False, damage_type=None
+        self, amount: int, fight=None, direct: bool = False, damage_type=None,
+        *, armor_for_hit=None,
     ) -> int:
         """`fight` is part of the protocol so a PC's damage responses can reach
         per-fight state; a fake has none, and records only the damage.

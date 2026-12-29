@@ -206,11 +206,15 @@ class Holder(Protocol):
     def clear_armor_slot(self, amount: int) -> None: ...
 
 
+ArmorSlotPolicy = Callable[[Holder, int], int]
+
+
 class Interception(NamedTuple):
     """A PC stepping in front of another, and the content that let them."""
 
     shielder: Holder
     card: str
+    armor_for_hit: ArmorSlotPolicy | None = None
 
 
 class DamagePool(NamedTuple):
@@ -238,6 +242,8 @@ class Fight(Protocol):
 
     fear: int
     gm_turns: int
+
+    def take_intercepted_attack_armor(self, attacker, target) -> ArmorSlotPolicy | None: ...
 
     # The adversary taking a spotlight at this very moment, or None - which is
     # what it is for the whole of a PC's spotlight, and between activations on a
@@ -1113,10 +1119,22 @@ def immunity(name: str, unmodelled: Iterable[str] = ()):
     return _register_hook(_immunities, name, unmodelled)
 
 
-def guard(name: str, unmodelled: Iterable[str] = ()):
-    """Register content that lets its holder take a hit aimed at an ally."""
+def guard(
+    name: str, unmodelled: Iterable[str] = (), *, armor_for_hit: ArmorSlotPolicy | None = None
+):
+    """Register a guard that can intercept a single-target attack.
 
-    return _register_hook(_guards, name, unmodelled)
+    `armor_for_hit(holder, hp_to_mark)` optionally replaces ordinary armor
+    spending on that hit. It returns how many available slots to mark.
+    """
+
+    register = _register_hook(_guards, name, unmodelled)
+
+    def decorate(handler):
+        handler.armor_for_hit = armor_for_hit
+        return register(handler)
+
+    return decorate
 
 
 AttackTargetKind = Literal["creature", "object_allowed", "mixed"]
@@ -4512,5 +4530,7 @@ def find_shielder(target: Holder, party: list) -> Interception | None:
         for name in ally.named_features:
             steps_in = _registered(_guards, name)
             if steps_in is not None and steps_in(ally, target):
-                return Interception(shielder=ally, card=name)
+                return Interception(
+                    shielder=ally, card=name, armor_for_hit=steps_in.armor_for_hit,
+                )
     return None
