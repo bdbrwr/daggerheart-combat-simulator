@@ -6594,12 +6594,14 @@ def test_a_free_activation_is_tracked_apart_from_a_paid_one():
     thing = _adversary("Thing")
     fight = _fight(adversaries=[thing])
 
-    fight.grant_activation(thing, free=True)
+    fight.grant_activation(thing)
+    fight.grant_free_activation(thing)
 
     assert fight.free_activations(thing) == 1
-    assert fight.granted_activations(thing) == 0
+    assert fight.granted_activations(thing) == 1
     assert fight.take_free_activation(thing) is True
     assert fight.take_free_activation(thing) is False
+    assert fight.granted_activations(thing) == 1
 
 
 def test_the_gm_turn_takes_free_activations_past_its_cap_and_its_empty_pool():
@@ -6612,7 +6614,7 @@ def test_the_gm_turn_takes_free_activations_past_its_cap_and_its_empty_pool():
         """The first thing spotlighted rallies the rest, as the Dryad does."""
         if state.adversary_activations == 1:
             for other in adversaries[1:]:
-                state.grant_activation(other, free=True)
+                state.grant_free_activation(other)
 
     with patch("combat.fight.take_adversary_turn", side_effect=rally) as acted:
         _take_gm_turn(fight)
@@ -6623,16 +6625,26 @@ def test_the_gm_turn_takes_free_activations_past_its_cap_and_its_empty_pool():
     assert fight.fear == 0
 
 
-def test_the_cap_still_binds_when_nothing_is_free():
+def test_the_gm_turn_uses_a_free_grant_before_paid_grants():
     from combat.fight import _take_gm_turn
 
-    adversaries = [_adversary(f"Thing {index}") for index in range(6)]
-    fight = _fight(party=_party(size=2), adversaries=adversaries, fear=12)
+    thing = _adversary("Thing")
+    fight = _fight(party=_party(size=1), adversaries=[thing], fear=3)
+    spotlights = []
 
-    with patch("combat.fight.take_adversary_turn") as acted:
+    def act(adversary, state):
+        spotlights.append((state.acting_freely(adversary), state.fear))
+        if len(spotlights) == 1:
+            state.grant_activation(adversary)
+            state.grant_activation(adversary)
+            state.grant_free_activation(adversary)
+
+    with patch("combat.fight.take_adversary_turn", side_effect=act):
         _take_gm_turn(fight)
 
-    assert acted.call_count == 3, "party size + 1, unchanged"
+    # The first spotlight uses one cap slot but no Fear. The free grant goes
+    # next, then only one of the paid grants fits in the remaining cap slot.
+    assert spotlights == [(False, 3), (True, 3), (False, 2)]
 
 
 # --- Ahuizotl (SRD 2.0) ------------------------------------------------------

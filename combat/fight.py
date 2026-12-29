@@ -302,15 +302,12 @@ def _take_gm_turn(state: FightState) -> None:
     every activation past the first.
 
     **Some activations are free**, and those are outside both halves of that
-    rule: they cost no Fear and don't count toward the cap. Only the Young
-    Dryad's `Voice of the Forest` hands any out today - see
-    `FightState.grant_activation` - so for every other fight this loop behaves
-    exactly as it did before. `paid` rather than `taken` is what the cap and the
-    turn's one free-of-Fear activation are measured against, which is the whole
-    of the difference.
+    rule: they cost no Fear and don't count toward the cap. Features such as
+    Voice of the Forest and Den Mother hand them out via
+    `FightState.grant_free_activation`. The cap and the turn's one free-of-Fear
+    activation are measured against `paid`, not `taken`.
 
-    Fear left over is not spent on anything else yet - adversary Fear features
-    aren't implemented, and that's where the rest of the pool would go.
+    Any Fear left after the activations stays in the pool.
     """
     state.gm_turns += 1
     state.granted.clear()
