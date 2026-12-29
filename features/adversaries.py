@@ -130,6 +130,14 @@ from dice.damage import DiceGroup, roll_damage
 from dice.duality import DualityOutcome, roll_duality
 
 
+def _try_pay_one_stress_for_area_action(adversary, targets) -> bool:
+    """Pay one Stress if the Action has targets and the GM is willing."""
+    if not targets or not adversary.will_spend_stress(1):
+        return False
+    adversary.spend_stress(1)
+    return True
+
+
 def _damage_spec(written: str) -> tuple[list[DiceGroup], int]:
     """A printed damage expression like `1d4+1` as dice plus a flat modifier.
 
@@ -821,10 +829,9 @@ def hail_of_boulders(adversary, target, fight: Fight):
     opening spotlight and the rest arrive as it is worn down.
     """
     caught = adversary_area_targets(Range.FAR, fight, target)
-    if not caught or not adversary.will_spend_stress(1):
+    if not _try_pay_one_stress_for_area_action(adversary, caught):
         return None
 
-    adversary.spend_stress(1)
     fight.note(f"{adversary.name} hurls a hail of boulders")
     result, struck = adversary.area_attack(
         caught,
@@ -914,10 +921,9 @@ def trample(adversary, target, fight: Fight):
     of one for 1d20" - and there is deliberately no target-count threshold on top.
     """
     caught = adversary_area_targets(adversary.attack_band, fight, target)
-    if not caught or not adversary.will_spend_stress(1):
+    if not _try_pay_one_stress_for_area_action(adversary, caught):
         return None
 
-    adversary.spend_stress(1)
     fight.note(f"{adversary.name} tramples forward")
     result, _ = adversary.area_attack(
         caught,
@@ -1539,10 +1545,9 @@ def double_strike(adversary, target, fight: Fight):
     ruled behaviour rather than an oversight.
     """
     caught = adversary_area_targets(Range.MELEE, fight, target, limit=DOUBLE_STRIKE_TARGETS)
-    if not caught or not adversary.will_spend_stress(1):
+    if not _try_pay_one_stress_for_area_action(adversary, caught):
         return None
 
-    adversary.spend_stress(1)
     fight.note(f"{adversary.name} strikes with both pincers (Double Strike)")
     result, _ = adversary.area_attack(caught, fight=fight, defer_miss_reactions=True)
     return result
@@ -1797,10 +1802,9 @@ def spinning_serpent(adversary, target, fight: Fight):
     1d8+2 to the same one.
     """
     caught = adversary_area_targets(Range.VERY_CLOSE, fight, target)
-    if not caught or not adversary.will_spend_stress(1):
+    if not _try_pay_one_stress_for_area_action(adversary, caught):
         return None
 
-    adversary.spend_stress(1)
     fight.note(f"{adversary.name} whips into a spin (Spinning Serpent)")
     result, _ = adversary.area_attack(
         caught,
@@ -2364,10 +2368,9 @@ def chaotic_flux(adversary, target, fight: Fight):
     caught = adversary_area_targets(
         Range.VERY_CLOSE, fight, target, limit=CHAOTIC_FLUX_TARGETS,
     )
-    if not caught or not adversary.will_spend_stress(1):
+    if not _try_pay_one_stress_for_area_action(adversary, caught):
         return None
 
-    adversary.spend_stress(1)
     fight.note(f"{adversary.name} looses a wave of chaotic magic (Chaotic Flux)")
     result, _ = adversary.area_attack(
         caught,
@@ -2985,10 +2988,9 @@ def scorched_earth(adversary, target, fight: Fight):
         list(fight.conscious_party)
         + [other for other in fight.living_adversaries if other is not adversary],
     )
-    if not caught or not adversary.will_spend_stress(1):
+    if not _try_pay_one_stress_for_area_action(adversary, caught):
         return None
 
-    adversary.spend_stress(1)
     fight.note(f"{adversary.name} sets the ground alight (Scorched Earth)")
     return _flames(
         adversary,
@@ -4056,10 +4058,9 @@ def cut_to_the_bone(adversary, target, fight: Fight):
     attacker.
     """
     caught = adversary_area_targets(Range.VERY_CLOSE, fight, target)
-    if not caught or not adversary.will_spend_stress(1):
+    if not _try_pay_one_stress_for_area_action(adversary, caught):
         return None
 
-    adversary.spend_stress(1)
     fight.note(f"{adversary.name} sweeps the rusty greatsword (Cut to the Bone)")
     result, _ = adversary.area_attack(
         caught,
@@ -4358,10 +4359,9 @@ def suppressing_blast(adversary, target, fight: Fight):
     practice this is simply what it does until the Stress runs out.
     """
     caught = targets_in_area(Range.FAR, fight.conscious_party)
-    if not caught or not adversary.will_spend_stress(1):
+    if not _try_pay_one_stress_for_area_action(adversary, caught):
         return None
 
-    adversary.spend_stress(1)
     fight.note(f"{adversary.name} looses a suppressing blast")
 
     # One roll shared by everyone caught, the way `_flames` does it - the page
@@ -5578,10 +5578,9 @@ def tormented_screams(adversary, target, fight: Fight):
     opening spotlight.
     """
     caught = targets_in_area(Range.FAR, fight.conscious_party)
-    if not caught or not adversary.will_spend_stress(1):
+    if not _try_pay_one_stress_for_area_action(adversary, caught):
         return None
 
-    adversary.spend_stress(1)
     fight.note(f"{adversary.name} screams with a dozen stolen voices")
 
     for pc in caught:
