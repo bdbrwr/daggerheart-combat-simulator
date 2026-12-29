@@ -17,16 +17,22 @@ Read [README.md](README.md) for what the simulator does and how to run it. This 
 ## Git and GitHub workflow
 
 1. **Get the spec.** Use the GitHub issue when there is one; otherwise, use the spec the user provides. Confirm the scope and resolve ambiguities before building.
-2. **Build on a new branch.** Create and switch to it before editing. Verify the changes and leave them unstaged for review. Never commit directly to `main`.
-3. **Stage and commit only on the user's explicit go-ahead.** Use a short, single-sentence Conventional Commit message.
-4. **Push and open the PR only on the user's explicit go-ahead.** One message can authorize both steps 3 and 4: “Stage and commit, then open a PR” authorizes staging, committing, pushing the feature branch, and opening the PR in that order. Proceed without asking again. If the user only approves staging and committing, stop after the commit.
-5. **Leave approval and merge to the user on GitHub.** Wait for the user to confirm the PR was merged.
+2. **Build on a new branch.** Run `git fetch origin` before creating the feature branch from `origin/main` or setting up its worktree. For parallel work, give each agent its own branch and worktree. No checkout or pull of local `main` is needed. Verify the changes and leave them unstaged for review. Never commit directly to `main`.
+3. **Stage and commit only on the user's explicit go-ahead.** Use a short, single-sentence Conventional Commit message. Run the [merge-conflict check](#merge-conflict-checks) after committing.
+4. **Push and open the PR only on the user's explicit go-ahead.** One message can authorize both steps 3 and 4: “Stage and commit, then open a PR” authorizes staging, committing, pushing the feature branch, and opening the PR in that order. Proceed without asking again if the merge-conflict check passes. If the user only approves staging and committing, stop after reporting the check.
+5. **Leave approval and merge to the user on GitHub.** The user should wait for GitHub to confirm the PR is mergeable and can choose **Squash and merge** when enabled to put one commit on `main`. Wait for the user to confirm the PR was merged.
 6. **Clean up after merge confirmation.** Verify GitHub shows the PR as merged, then delete only its feature branch locally and on GitHub, skipping either copy if it is already gone. If deletion would require force, stop and ask.
+
+### Merge-conflict checks
+
+- On the feature branch, run `git fetch origin`, then `git merge-tree --write-tree origin/main HEAD`. Use a fresh result before pushing and opening a PR; recheck remaining branches after another PR merges into `main`.
+- Flag overlapping work early. Once both overlapping branches have commits to compare, replace `origin/main` with the other feature branch's ref to check the pair. These checks compare committed changes without modifying branches, the index, or worktree files. A clean result doesn't replace running tests together.
+- If fetching fails or the check reports a conflict or error, report the failure (including conflicting paths when available) and stop before pushing or opening the PR. Get the user's go-ahead before rebasing; checking for conflicts and squashing are separate operations.
 
 ## OpenCode workflow
 
 - Start `opencode` from the repo root. Use `/connect` if your provider needs sign-in and `/models` to choose a model. Keep personal provider endpoints and model choices in `~/.config/opencode/opencode.json(c)` and credentials in provider sign-in or environment variables, not in this checkout.
-- Use the built-in `plan` agent for investigation and planning and `build` for approved changes. The repo defines no custom agents or slash commands.
+- Use the built-in `plan` agent for investigation and planning and `build` for approved changes. The [`/commit` command](.opencode/commands/commit.md) follows the Git workflow above.
 - Leave approval prompts on; prefer **Allow once** for one-off work. Routine reads and searches keep OpenCode's default behavior. Do not stage local dotenv files, reference material, or the local OpenCode audit.
 
 ## Agent skills

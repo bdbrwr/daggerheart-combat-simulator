@@ -1,9 +1,9 @@
 ---
-description: Review and commit project changes, then rebase onto origin/main
+description: Review and commit project changes, then check for merge conflicts
 ---
 
 # Commit
 
-Review the diff and summarize the changes. Stage the approved project files and commit with this message: $ARGUMENTS
+Follow the branch and commit rules in `AGENTS.md`. Review the diff and summarize the changes. Stage only the approved project files on the feature branch and commit with this message: $ARGUMENTS
 
-Run `git pull --rebase origin main` and report the result. If it conflicts, stop and show the conflicting paths.
+Run the merge-conflict check in `AGENTS.md` and report the result. Stop without pushing or opening a PR.
