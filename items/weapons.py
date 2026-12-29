@@ -59,7 +59,7 @@ from content.registry import (
 )
 from dice.common import AdvantageState, combined
 from dice.damage import DiceGroup, roll_damage
-from dice.duality import roll_duality
+from dice.duality import DualityRollResult, roll_duality
 from items.catalogue import Weapon
 
 
@@ -91,6 +91,32 @@ class Target(Protocol):
     def take_damage(
         self, amount: int, fight=None, direct: bool = False, damage_type=None
     ) -> int: ...
+
+
+def prepare_weapon_damage_pool(
+    attacker: Attacker,
+    weapon: Weapon,
+    fight=None,
+    *,
+    dice_count: int,
+    attack_roll: DualityRollResult | None = None,
+) -> DamagePool:
+    """Build the weapon pool before rolling or adding separate damage dice.
+
+    The caller chooses the starting dice count and passes a successful attack
+    roll if there is one. Holder hooks go first so a bonus Proficiency die,
+    like Voice of Reason's, is already part of the weapon pool when Massive
+    or Powerful determines the discard.
+    """
+    pool = DamagePool(
+        dice_groups=[DiceGroup(count=dice_count, sides=weapon.damage_die)],
+        drop_lowest=0,
+        modifier=weapon.damage_modifier,
+    )
+    pool = adjust_damage_pool(attacker, weapon, pool, fight, roll=attack_roll)
+    return adjust_damage_pool(
+        attacker, weapon, pool, fight, names=weapon.named_features, roll=attack_roll
+    )
 
 
 def attack_with(
@@ -261,34 +287,8 @@ def attack_with(
         apply_attack_missed(target, attacker, attack_roll, fight)
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    # Content the *character* carries that changes the shape of the pool before
-    # the weapon's own features see it - Splendor's Voice of Reason adds a
-    # Proficiency die while all its holder's Stress is marked. Asked holder-wide,
-    # the same way `total_roll_bonus` is asked twice: once for the holder and
-    # once for the weapon.
-    #
-    # Before the weapon's own features rather than after, because a Proficiency
-    # bonus really is one more of the *weapon's* dice - so a Massive discard
-    # should see the bumped pool and take the lowest of all of them.
-    # The attack roll goes through so content can key on how it came out -
-    # Midnight-Touched adds the Fear Die's own result to the damage.
-    pool = adjust_damage_pool(
-        attacker,
-        weapon,
-        DamagePool(
-            dice_groups=[DiceGroup(count=attacker.proficiency, sides=weapon.damage_die)],
-            drop_lowest=0,
-            modifier=weapon.damage_modifier,
-        ),
-        fight,
-        roll=attack_roll,
-    )
-
-    # Then the weapon's own features - this is where Massive and Powerful roll
-    # their extra die and discard the lowest, and the discard is theirs alone,
-    # reaching only the dice the weapon rolled.
-    pool = adjust_damage_pool(
-        attacker, weapon, pool, fight, names=weapon.named_features, roll=attack_roll
+    pool = prepare_weapon_damage_pool(
+        attacker, weapon, fight, dice_count=attacker.proficiency, attack_roll=attack_roll
     )
 
     # Then content the *character* carries that adds dice conditional on how the

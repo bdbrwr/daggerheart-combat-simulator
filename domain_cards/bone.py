@@ -65,11 +65,9 @@ from content.aoe import (
 )
 from content.damage_types import damage_type_named
 from content.registry import (
-    DamagePool,
     Fight,
     Holder,
     action,
-    adjust_damage_pool,
     ally_damage_reduction,
     ally_extra_damage,
     attack_missed,
@@ -95,7 +93,7 @@ from content.rolls import EXPERIENCE_HOPE_FLOOR
 from content.spellcast import trait_action_roll
 from dice.common import AdvantageState
 from dice.damage import DiceGroup, roll_damage
-from items.weapons import attack_with
+from items.weapons import attack_with, prepare_weapon_damage_pool
 
 BRACE = "Brace"
 TACTICIAN = "Tactician"
@@ -655,9 +653,7 @@ def rapid_riposte(
     make an attack, so nothing is rolled to hit: the miss already happened, and
     what this buys is damage rather than a chance at it.
 
-    The damage is built the way `items/weapons.py` builds a swing's - Proficiency
-    dice of the weapon's size, the weapon's modifier, then `adjust_damage_pool`
-    asked twice, once holder-wide and once for the weapon's own features. That is
+    The card shares the standard weapon pool preparation. That is
     deliberate rather than incidental: "the weapon damage of one of your active
     weapons" is whatever that weapon does, so a Greatsword's Massive discards its
     lowest here exactly as it would on a swing, and anything that adds to a
@@ -690,18 +686,8 @@ def rapid_riposte(
         return
 
     weapon = holder.equipped_primary_weapon
-    pool = adjust_damage_pool(
-        holder,
-        weapon,
-        DamagePool(
-            dice_groups=[DiceGroup(count=holder.proficiency, sides=weapon.damage_die)],
-            drop_lowest=0,
-            modifier=weapon.damage_modifier,
-        ),
-        fight,
-    )
-    pool = adjust_damage_pool(
-        holder, weapon, pool, fight, names=weapon.named_features
+    pool = prepare_weapon_damage_pool(
+        holder, weapon, fight, dice_count=holder.proficiency
     )
 
     holder.spend_stress(1)
@@ -1005,12 +991,8 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
     area shape - over the band the *weapon* prints, read through `band_named` the
     way Reaper's Strike reads it.
 
-    The damage is built the way `items/weapons.py` builds a swing's: Proficiency
-    dice of the weapon's size, its modifier, then `adjust_damage_pool` asked
-    holder-wide and again for the weapon's own features. So a Greatsword's Massive
-    discards its lowest here exactly as it would on a swing, which is what "roll
-    your weapon's damage" asks for. Rapid Riposte and Glancing Blow are built the
-    same way.
+    The card shares the standard weapon pool preparation, so a Greatsword's
+    Massive discards its lowest here exactly as it would on a swing.
 
     What is deliberately **not** asked is `total_damage_bonus` and
     `total_extra_damage`: the first is paid "before you make an attack" and this
@@ -1068,19 +1050,8 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
 
     fight.use_once_per_rest(holder, SPLINTERING_STRIKE, long=True)
 
-    pool = adjust_damage_pool(
-        holder,
-        weapon,
-        DamagePool(
-            dice_groups=[DiceGroup(count=holder.proficiency, sides=weapon.damage_die)],
-            drop_lowest=0,
-            modifier=weapon.damage_modifier,
-        ),
-        fight,
-        roll=attack_roll,
-    )
-    pool = adjust_damage_pool(
-        holder, weapon, pool, fight, names=weapon.named_features, roll=attack_roll
+    pool = prepare_weapon_damage_pool(
+        holder, weapon, fight, dice_count=holder.proficiency, attack_roll=attack_roll
     )
     damage_roll = roll_damage(
         dice_groups=pool.dice_groups,
@@ -1294,24 +1265,12 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
         fight.note(f"{holder.name}'s deathrun finds nobody ({attack_roll})")
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    pool = adjust_damage_pool(
+    pool = prepare_weapon_damage_pool(
         holder,
         weapon,
-        DamagePool(
-            dice_groups=[
-                DiceGroup(
-                    count=holder.proficiency + DEATHRUN_PROFICIENCY,
-                    sides=weapon.damage_die,
-                )
-            ],
-            drop_lowest=0,
-            modifier=weapon.damage_modifier,
-        ),
         fight,
-        roll=attack_roll,
-    )
-    pool = adjust_damage_pool(
-        holder, weapon, pool, fight, names=weapon.named_features, roll=attack_roll
+        dice_count=holder.proficiency + DEATHRUN_PROFICIENCY,
+        attack_roll=attack_roll,
     )
     damage_roll = roll_damage(
         dice_groups=pool.dice_groups,
