@@ -10,6 +10,11 @@ is being more trustworthy than the official Battle Points math, and a number is
 only trustworthy if a reader can tell which parts of it are the rules and which
 parts are our assumptions.
 
+Call out **simplifications** explicitly: name what is approximated or omitted
+and what that changes in play. Distinguish the simplification from any player
+or GM choice it stands alongside. A modelled proxy is not missing coverage
+just because it simplifies the rule.
+
 **When you implement a mechanic, add its entry here in the same change**, and
 keep the reasoning next to the code as well. Entries name the code that
 implements them so the two can be checked against each other.
@@ -941,11 +946,12 @@ preparation and does not pay for it again.
 
 ## 3. Coverage and rules outside the current model
 
-Use the [glossary's coverage statuses](GLOSSARY.md#simulation-scope) per effect,
-not per card or feature:
+Assess [coverage](GLOSSARY.md#simulation-scope) per effect, not per card or
+feature. The porting ledgers use these labels:
 
-- **Modelled**: the fight represents the effect, including through a documented
-  proxy. Document policy choices and rules interpretations separately from coverage.
+- **Modelled**: the simulator represents the effect, including through a
+  documented proxy. Document policy choices and rules interpretations
+  separately from coverage.
 - **No effect**: assessed and omitted because it cannot change what happens
   in a fight or what state the next fight starts in.
 - **Movement**: omitted because the effect depends on positions, movement, or
@@ -954,8 +960,9 @@ not per card or feature:
   damage is Modelled.
 - **Insignificant**: assessed and omitted because the effect is too small to
   model. Record the reason and the size of the effect.
-- **Out of combat**: takes effect between fights and can change the starting
-  state of the next fight in a sequence.
+- **Out of combat**: describes when the effect takes place, not whether the
+  simulator represents it. The ledgers use this label for effects that take
+  place between fights and can change the starting state of the next fight.
 - **Character Sheet**: the fight reads the resolved value from the sheet;
   applying the effect again would count it twice.
 

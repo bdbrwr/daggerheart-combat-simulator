@@ -1,8 +1,8 @@
 # Daggerheart Combat Simulation
 
-The simulator helps tune Daggerheart adversaries against a particular party by
-comparing how often the party wins, how long fights last, and what they cost.
-It models combat, not the whole game.
+The simulator helps a GM tune the deadliness of a Daggerheart Session for a
+particular party by comparing combat outcomes, length, and cost across
+Variations. It models combat, not the whole game.
 
 ## Language
 
@@ -14,7 +14,7 @@ _Avoid_: Encounter (for the whole comparison)
 
 **Variation**:
 One named alternative within an **Experiment**, specifying the **Encounter**
-to evaluate.
+or **Encounter sequence** to evaluate.
 
 **Encounter**:
 The setup for a **Fight**: the party, the opposition, and the opening conditions.
@@ -24,13 +24,26 @@ _Avoid_: Fight (when referring to the setup)
 One playthrough of an **Encounter**. The same setup can produce different outcomes.
 _Avoid_: Run (when referring to a single playthrough)
 
+**Encounter sequence**:
+An ordered list of **Encounters** for the same party within one **Session**,
+where the outcome of one **Fight** can affect the starting state of the next.
+_Avoid_: Experiment (for the chain itself)
+
+**Simulation**:
+One playthrough of a **Variation**: a single **Fight** or one **Session** of
+sequenced **Fights**.
+
 **Simulation run**:
-A batch of independent **Fights** using the same **Encounter**, used to estimate
-its outcomes, length, and cost to the party.
+A batch of independent **Simulations** of the same **Variation**, used to
+estimate its outcomes, length, and cost to the party.
 
 **Stat block**:
-The baseline stats and features for a kind of adversary, distinct from any
-individual adversary in a **Fight**.
+The baseline stats and features of an adversary type or **Environment**,
+distinct from their state during a particular **Fight**.
+
+**Environment**:
+A **Stat block** for the setting or situation around the PCs and adversaries
+in a **Scene**, with its own Difficulty and features.
 
 **Adversary group**:
 A specified number of adversaries from the same **Stat block**, all sharing
@@ -41,6 +54,18 @@ A change to a **Stat block** for one **Adversary group**, leaving the baseline
 and other groups unchanged.
 
 ### Combat and reporting
+
+**Scene**:
+A unit of play in the fiction and the scope for scene-limited effects. When a
+**Fight** ends, its **Scene** ends even if the party stays in the same place.
+
+**Session**:
+One sitting of play at the table, which may contain multiple **Scenes** and
+**Rests**. A new **Session** does not imply a **Rest**.
+
+**Rest**:
+A short or long period of downtime in the fiction that can restore resources or
+refresh limited uses, distinct from a break between **Sessions**.
 
 **Spotlight**:
 The opportunity to act, which passes between the party and the GM instead of
@@ -66,8 +91,32 @@ by the party size, not the number of **GM turns**.
 
 **Unresolved fight**:
 A **Fight** that reaches the action limit without a party victory or defeat.
-We expect this to be resolved in another way in the fiction.
+Its outcome is left to the fiction; its state at the cap is the end state used
+to continue an **Encounter sequence**.
 _Avoid_: Draw, defeat
+
+**Total party kill (TPK)**:
+An outcome in which every PC dies. It is not the same as a party defeat in
+which all PCs are unconscious.
+
+**Death move**:
+The move a PC makes when they mark their last unmarked Hit Point, unless an
+effect prevents the move. Making a **Death move** does not necessarily mean
+the PC dies.
+
+**Barely survived**:
+A PC ended the **Session** with exactly one unmarked Hit Point and no unmarked
+Armor Slots.
+
+**Made a death move and survived**:
+A PC ended the **Session** alive after making a **Death move** in a **Fight**
+that ended with at least one other PC standing to get them back up.
+
+**Deadliness**:
+The risk of severe outcomes across **Simulations** of a **Variation**: that a
+given PC **Barely survived** or **Made a death move and survived**, and that
+the party suffered a **Total party kill**. Report these separately rather than
+combining them into a score.
 
 ### Simulation scope
 
@@ -81,16 +130,18 @@ The simulator's reading of an ambiguous or underspecified game rule, rather than
 a choice the rule leaves to a player or GM.
 
 **Coverage**:
-The account of what named content the simulator represents or leaves out for
-the party and the opposition. Different effects of the same ability can have
-different **Coverage** statuses.
+The account of which effects of named content the simulator represents or leaves
+out. Different effects of the same ability can have different **Coverage**
+statuses; a missing assessment is not a status.
 
 **Modelled**:
-A **Coverage** status for content whose effects are represented in a **Fight**.
+A **Coverage** status for an effect the simulator represents, whether during
+a **Fight** or between **Fights**.
 
 **No effect**:
 A **Coverage** status for an effect assessed as changing neither what happens
-in a **Fight** nor the starting state of the next **Fight** in a sequence.
+in a **Fight** nor the starting state of the next **Fight** in an
+**Encounter sequence**.
 Use **Movement** for omitted positioning effects themselves.
 _Avoid_: Declared Gap
 
@@ -104,8 +155,9 @@ A **Coverage** status for content assessed and omitted because its effect on a
 _Avoid_: Declared Gap
 
 **Out of combat**:
-A **Coverage** status for an effect that takes place between **Fights** and can
-change the starting state of the next **Fight** in the sequence.
+Describes an effect that takes place outside a **Fight**, not whether it is
+**Modelled**. It can change the starting state of the next **Fight** in an
+**Encounter sequence**.
 
 **Character Sheet**:
 A **Coverage** status for an effect represented directly on the character sheet

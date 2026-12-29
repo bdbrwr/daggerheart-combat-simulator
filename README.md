@@ -16,6 +16,9 @@ and rules knowingly skipped. All of those are catalogued in
 saying how much of each combatant it actually ran — because a win rate produced
 by a half-implemented party is misleading without it.
 
+See the [roadmap](docs/ROADMAP.md) for planned SRD coverage and sequenced
+combat, and the [glossary](GLOSSARY.md) for simulator terminology.
+
 ## Requirements
 
 Python 3.14+, managed with [uv](https://docs.astral.sh/uv/). No runtime
