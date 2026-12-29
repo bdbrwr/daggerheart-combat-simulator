@@ -769,19 +769,20 @@ def test_death_move_wards_apply_to_spit_acids_extra_hp(warded_pc):
     assert target.death_moves == target.scars == 0
 
 
-def test_spit_acid_only_transfers_the_damage_through_transcendent_union(monkeypatch):
+def test_spit_acid_transfers_both_hp_marks_and_still_grants_fear(monkeypatch):
     caster = _make_pc(
         "Caster", evasion=25, hope_marked=5, domain_cards_loadout=[TRANSCENDENT_UNION]
     )
     target = _make_pc("Target", armor_max=0, hp_marked=4)
-    fight = _fight(party=[target, caster], rest=Rest.LONG)
+    fight = _fight(party=[target, caster], rest=Rest.LONG, fear=0)
     assert transcendent_union(caster, fight)
     monkeypatch.setattr("random.randint", lambda low, high: 19 if high == 20 else 2)
 
     spit_acid(_adversary("Acid Burrower"), target, fight)
 
-    assert target.hp_marked == 5  # Extra HP from having no Armor Slot.
-    assert caster.hp_marked == 1  # Damage from the attack.
+    assert target.hp_marked == 4
+    assert caster.hp_marked == 2  # Damage plus the extra HP from having no Armor Slot.
+    assert fight.fear == 1
 
 
 # --- Acid Bath ---------------------------------------------------------------
@@ -1106,7 +1107,7 @@ def test_death_move_wards_apply_to_forced_stress_overflow(warded_pc):
     assert target.death_moves == 1
 
 
-def test_stress_overflow_does_not_transfer_hp_through_transcendent_union():
+def test_ground_slam_transfers_only_hp_through_transcendent_union():
     caster = _make_pc("Caster", hope_marked=5, domain_cards_loadout=[TRANSCENDENT_UNION])
     target = _make_pc("Target", hp_marked=4, stress_marked=6)
     fight = _fight(party=[target, caster], rest=Rest.LONG)
@@ -1114,8 +1115,36 @@ def test_stress_overflow_does_not_transfer_hp_through_transcendent_union():
 
     ground_slam(_adversary("Deeproot Defender"), target, fight)
 
-    assert target.hp_marked == 5
-    assert caster.hp_marked == 0
+    assert target.hp_marked == 4
+    assert target.stress_marked == 6
+    assert caster.hp_marked == 1
+    assert caster.stress_marked == 0
+
+
+@pytest.mark.parametrize("stress, caster_hp", [(1, 0), (3, 1)], ids=["fits", "overflows"])
+def test_transcendent_union_transfers_at_most_one_hp_from_forced_stress(stress, caster_hp):
+    caster = _make_pc("Caster", hope_marked=5, domain_cards_loadout=[TRANSCENDENT_UNION])
+    target = _make_pc("Target", hp_marked=4, stress_marked=5)
+    fight = _fight(party=[target, caster], rest=Rest.LONG)
+    assert transcendent_union(caster, fight)
+
+    target.mark_stress(stress, fight)
+
+    assert target.stress_marked == 6
+    assert target.hp_marked == 4
+    assert caster.stress_marked == 0
+    assert caster.hp_marked == caster_hp
+
+
+def test_forced_stress_overflow_without_a_fight_can_trigger_a_death_move(monkeypatch):
+    target = _make_pc("Target", hp_marked=5, stress_marked=6)
+    monkeypatch.setattr("random.randint", lambda low, high: 12)
+
+    target.mark_stress(1)
+
+    assert target.hp_unmarked == 0
+    assert target.unconscious
+    assert target.death_moves == 1
 
 
 def test_death_move_wards_apply_to_a_standard_attack(warded_pc):
@@ -1424,6 +1453,22 @@ def test_bloodsucker_forces_an_extra_hp_for_a_stress():
     assert swarm.stress_marked == 1
 
 
+def test_bloodsucker_transfers_the_extra_hp_through_transcendent_union():
+    from features.adversaries import bloodsucker
+
+    swarm = _mosquitoes()
+    target = _make_pc("Target", hp_marked=1)
+    caster = _make_pc("Caster", hope_marked=5, domain_cards_loadout=[TRANSCENDENT_UNION])
+    fight = _fight(party=[target, caster], adversaries=[swarm], rest=Rest.LONG)
+    assert transcendent_union(caster, fight)
+
+    bloodsucker(swarm, target, AttackResult(None, None, hp_marked=1), fight)
+
+    assert target.hp_marked == 1
+    assert caster.hp_marked == 1
+    assert swarm.stress_marked == 1
+
+
 def test_bloodsucker_does_not_fire_on_a_hit_that_marked_nothing():
     from features.adversaries import bloodsucker
 
@@ -1689,6 +1734,35 @@ def test_shards_cost_an_hp_when_there_is_no_armor_left():
     assert attacker.hp_marked == 1
 
 
+@pytest.mark.parametrize(
+    "armor_max, ally_hp_unmarked, expected_hp, expected_armor",
+    [
+        (0, 4, (2, 3), 0),
+        (0, 1, (1, 1), 0),
+        (1, 4, (2, 4), 1),
+    ],
+    ids=["transfers-hp", "attacker-can-bear-hp", "armor-stays-with-attacker"],
+)
+def test_shards_and_transcendent_union(
+    armor_max, ally_hp_unmarked, expected_hp, expected_armor
+):
+    from features.adversaries import armor_shredding_shards
+
+    snake = _snake()
+    attacker = _make_pc("Attacker", armor_max=armor_max, hp_marked=4)
+    ally = _make_pc(
+        "Ally", hp_marked=6 - ally_hp_unmarked,
+        hope_marked=5, domain_cards_loadout=[TRANSCENDENT_UNION],
+    )
+    fight = _fight(party=[attacker, ally], adversaries=[snake], rest=Rest.LONG)
+    assert transcendent_union(ally, fight)
+
+    armor_shredding_shards(snake, attacker, find_weapon("Broadsword"), 7, 1, fight)
+
+    assert (attacker.hp_unmarked, ally.hp_unmarked) == expected_hp
+    assert attacker.armor_marked == expected_armor
+
+
 def test_shards_can_trigger_a_death_move(monkeypatch):
     from features.adversaries import armor_shredding_shards
 
@@ -1715,6 +1789,44 @@ def test_death_move_wards_apply_to_shards(warded_pc):
     assert attacker.is_conscious
     assert attacker.hp_unmarked == hp_cleared
     assert attacker.death_moves == attacker.scars == 0
+
+
+@pytest.mark.parametrize("recipient_warded", [True, False], ids=["warded", "unwarded"])
+def test_shards_transferred_by_union_check_only_the_recipients_ward(
+    recipient_warded, monkeypatch
+):
+    from features.adversaries import armor_shredding_shards
+
+    snake = _snake()
+    attacker = _make_pc(
+        "Attacker", armor_max=0, hp_marked=5, domain_cards_loadout=[UNBREAKABLE],
+    )
+    cards = [TRANSCENDENT_UNION, UNBREAKABLE] if recipient_warded else [TRANSCENDENT_UNION]
+    recipient = _make_pc("Recipient", hp_marked=5, hope_marked=5, domain_cards_loadout=cards)
+    # Both have one HP left; the first PC in party order bears the mark.
+    fight = _fight(party=[recipient, attacker], adversaries=[snake], rest=Rest.LONG)
+    assert transcendent_union(recipient, fight)
+    monkeypatch.setattr("random.randint", lambda low, high: 12 if high == 12 else 2)
+    weapon = find_weapon("Broadsword")
+
+    armor_shredding_shards(snake, attacker, weapon, 7, 1, fight)
+
+    assert attacker.hp_unmarked == 1
+    assert attacker.death_moves == 0
+    if recipient_warded:
+        assert recipient.is_conscious
+        assert recipient.hp_unmarked == 2
+        assert recipient.death_moves == recipient.scars == 0
+    else:
+        assert recipient.unconscious
+        assert recipient.death_moves == 1
+
+        # With no other conscious PC to take it, the next mark tests the
+        # original attacker's still-unused ward.
+        armor_shredding_shards(snake, attacker, weapon, 7, 1, fight)
+        assert attacker.is_conscious
+        assert attacker.hp_unmarked == 2
+        assert attacker.death_moves == attacker.scars == 0
 
 
 def test_shards_do_not_trigger_without_a_fight():
