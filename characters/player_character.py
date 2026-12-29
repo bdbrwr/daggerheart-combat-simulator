@@ -36,6 +36,8 @@ from content import (
     soften_damage,
 )
 from content.damage_types import damage_type_named, reduced
+from items.catalogue import Armor, Weapon
+from items.equipment import sheet_armor, sheet_weapon
 from items.registry import find_armor, find_weapon
 
 # How little unmarked HP counts as being on the edge.
@@ -74,9 +76,9 @@ class PlayerCharacter:
     hope_max: int
     armor_max: int
 
-    primary_weapon: str
-    secondary_weapon: str | None
-    armor_item: str
+    primary_weapon: str | Weapon | None
+    secondary_weapon: str | Weapon | None
+    armor_item: str | Armor | None
 
     domain_cards_loadout: list[str]
     domain_cards_vault: list[str]
@@ -160,6 +162,8 @@ class PlayerCharacter:
     def from_json(cls, path: str | Path) -> "PlayerCharacter":
         """Build a PlayerCharacter at its starting state from a characters/*.json file."""
         data = json.loads(Path(path).read_text())
+        equipment = data["equipment"]
+        source = f"{path}: equipment"
         return cls(
             name=data["name"],
             level=data["level"],
@@ -180,9 +184,9 @@ class PlayerCharacter:
             stress_max=data["stress"]["max"],
             hope_max=data["hope"]["max"],
             armor_max=data["armor"]["max"],
-            primary_weapon=data["equipment"]["primary_weapon"],
-            secondary_weapon=data["equipment"]["secondary_weapon"],
-            armor_item=data["equipment"]["armor"],
+            primary_weapon=sheet_weapon(equipment["primary_weapon"], f"{source}.primary_weapon"),
+            secondary_weapon=sheet_weapon(equipment["secondary_weapon"], f"{source}.secondary_weapon"),
+            armor_item=sheet_armor(equipment["armor"], f"{source}.armor"),
             domain_cards_loadout=data["domain_cards"]["loadout"],
             domain_cards_vault=data["domain_cards"]["vault"],
             experiences=data["experiences"],
@@ -389,6 +393,14 @@ class PlayerCharacter:
         self.hope_spent += spent
 
     @property
+    def equipped_primary_weapon(self) -> Weapon | None:
+        """The primary weapon with this sheet's overrides, if any."""
+        weapon = self.primary_weapon
+        if isinstance(weapon, Weapon):
+            return weapon
+        return find_weapon(weapon) if weapon else None
+
+    @property
     def armor_features(self) -> list[str]:
         """The features of the armor this PC is wearing, namespaced.
 
@@ -404,10 +416,13 @@ class PlayerCharacter:
         "costs nothing" and "nobody has looked at it" are exactly the two things
         this project refuses to let look alike.
         """
-        armor = find_armor(self.armor_item) if self.armor_item else None
-        if armor is None:
-            return [self.armor_item] if self.armor_item else []
-        return armor.named_features
+        item = self.armor_item
+        if isinstance(item, Armor):
+            return item.named_features
+        if not item:
+            return []
+        armor = find_armor(item)
+        return armor.named_features if armor is not None else [item]
 
     @property
     def weapon_features(self) -> list[str]:
@@ -423,7 +438,8 @@ class PlayerCharacter:
         because a weapon feature nobody has written is a real gap and has to be
         visible.
         """
-        return find_weapon(self.primary_weapon).named_features if self.primary_weapon else []
+        weapon = self.equipped_primary_weapon
+        return weapon.named_features if weapon else []
 
     @property
     def weapon_damage_type(self) -> str:
@@ -438,7 +454,8 @@ class PlayerCharacter:
         Content that rolls damage of its own says so itself and never reads this;
         a Grimoire spell is magic whatever the caster is holding.
         """
-        return find_weapon(self.primary_weapon).damage_type if self.primary_weapon else ""
+        weapon = self.equipped_primary_weapon
+        return weapon.damage_type if weapon else ""
 
     @property
     def named_features(self) -> list[str]:

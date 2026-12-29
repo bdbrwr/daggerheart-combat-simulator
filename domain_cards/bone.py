@@ -95,7 +95,6 @@ from content.rolls import EXPERIENCE_HOPE_FLOOR
 from content.spellcast import trait_action_roll
 from dice.common import AdvantageState
 from dice.damage import DiceGroup, roll_damage
-from items.registry import find_weapon
 from items.weapons import attack_with
 
 BRACE = "Brace"
@@ -411,8 +410,7 @@ def boost(holder: Holder, target, fight: Fight) -> AttackResult | None:
     if fight is None:
         return None
 
-    carried = getattr(holder, "primary_weapon", "")
-    if not carried:
+    if not getattr(holder, "primary_weapon", ""):
         return None
 
     allies = [pc for pc in fight.conscious_party if pc is not holder]
@@ -426,7 +424,7 @@ def boost(holder: Holder, target, fight: Fight) -> AttackResult | None:
     holder.spend_stress(1)
     fight.note(f"{holder.name} boosts off an ally and comes down on {target.name}")
 
-    weapon = find_weapon(carried)
+    weapon = holder.equipped_primary_weapon
     fight.set_token(holder, BOOST_AERIAL, 1)
     try:
         return attack_with(
@@ -686,13 +684,12 @@ def rapid_riposte(
         or any(other is attacker for other in fight.removed_adversaries)
     ):
         return
-    carried = getattr(holder, "primary_weapon", "")
-    if not carried:
+    if not getattr(holder, "primary_weapon", ""):
         return
     if not holder.will_spend_stress(1):
         return
 
-    weapon = find_weapon(carried)
+    weapon = holder.equipped_primary_weapon
     pool = adjust_damage_pool(
         holder,
         weapon,
@@ -1042,11 +1039,10 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
     if fight is None or holder.proficiency <= 0:
         return None
 
-    carried = getattr(holder, "primary_weapon", "")
-    if not carried:
+    weapon = getattr(holder, "equipped_primary_weapon", None)
+    if weapon is None:
         return None
 
-    weapon = find_weapon(carried)
     if weapon.trait not in holder.traits:
         return None
     if not holder.can_spend_hope(SPLINTERING_STRIKE_HOPE):
@@ -1273,11 +1269,10 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
     if fight is None or holder.proficiency <= 0:
         return None
 
-    carried = getattr(holder, "primary_weapon", "")
-    if not carried:
+    weapon = getattr(holder, "equipped_primary_weapon", None)
+    if weapon is None:
         return None
 
-    weapon = find_weapon(carried)
     if weapon.trait not in holder.traits:
         return None
     if not holder.can_spend_hope(DEATHRUN_HOPE):

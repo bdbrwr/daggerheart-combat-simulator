@@ -87,7 +87,7 @@ from content.rolls import (
 )
 from dice.common import AdvantageState, combined
 from dice.duality import roll_duality
-from items.registry import find_consumable, find_weapon
+from items.registry import find_consumable
 from items.weapons import attack_with
 
 # A PC drinks at this much unmarked HP or less. Two is the point where the next
@@ -495,7 +495,7 @@ def _make_the_roll(
         because the holder-wide roll bonus has to be told **which trait** the
         swing rolls, and the weapon is what says so.
         """
-        swung = find_weapon(attacker.primary_weapon)
+        swung = attacker.equipped_primary_weapon
         return attack_with(
             attacker,
             swung,

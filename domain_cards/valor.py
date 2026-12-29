@@ -240,17 +240,15 @@ def forceful_push(attacker: Holder, target, fight: Fight) -> AttackResult | None
     state in which making it is a wasted roll - which means it is simply one more
     option in the spotlight's shuffle alongside the plain swing.
     """
-    from items.registry import find_weapon
     from items.weapons import attack_with
 
-    carrying = getattr(attacker, "primary_weapon", "")
-    if not carrying:
+    weapon = getattr(attacker, "equipped_primary_weapon", None)
+    if weapon is None:
         return None
 
     # Set around the swing and cleared afterwards, so the extra die can tell this
     # attack from every other one this PC makes. In a `finally` because an
     # exception mid-attack would otherwise leave the token set for the fight.
-    weapon = find_weapon(carrying)
     fight.set_token(attacker, PUSHING, 1)
     try:
         result = attack_with(

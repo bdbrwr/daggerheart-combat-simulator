@@ -121,6 +121,50 @@ flat bonus going in `damage_modifier` rather than into the dice string. As in
 the catalogue, `null` or `"None"` means no threshold. Omit a key to inherit its
 value from the stat block.
 
+### Customizing a character's equipment
+
+On a character sheet, `equipment.primary_weapon`, `equipment.secondary_weapon`,
+and `equipment.armor` can use a catalogue name as before, or an object with
+`name` and `overrides`. Use `null` for an empty slot. An object must name an
+existing item in `items/*.json`; put wholly new items in a homebrew catalogue.
+
+```json
+{
+  "equipment": {
+    "primary_weapon": {
+      "name": "Broadsword",
+      "overrides": { "trait": "finesse", "damage_die": 10, "damage_modifier": 2 }
+    },
+    "secondary_weapon": {
+      "name": "Greatsword",
+      "overrides": { "features": [] }
+    },
+    "armor": {
+      "name": "Gambeson Armor",
+      "overrides": { "features": ["Flexible", "Reinforced"] }
+    }
+  }
+}
+```
+
+- **Weapons:** `trait`, `damage_die`, `damage_modifier`, `damage_type`, `range`,
+  `burden`, `tier`, and `features`. Write `10` for d10s; Proficiency still
+  determines how many dice to roll. Use a single die size, not a dice
+  expression. Damage types include `phy`, `mag`, and `phy/mag`. Secondary
+  weapons can be customized but still don't contribute attacks or features.
+- **Armor:** `tier` and `features` only. Combat still uses the sheet's
+  `armor.max` and `thresholds`, not the catalogue's armor numbers.
+- **Features:** Omit `features` to inherit them, as the Broadsword does above.
+  Supply a list to replace them, naming any you want to keep, as the Gambeson
+  does. Use `[]` to clear them, as the Greatsword does. Unknown primary-weapon and
+  armor features appear as **unimplemented** in coverage.
+
+Overrides affect only that character's item. Invalid object-form equipment
+reports the sheet and slot at load time. For **Versatile Fighter**, set `trait`
+to the trait you chose; the simulator won't choose one for you or charge Stress
+for it. The override also works without the card. The card's separate
+Stress-for-maximum-damage-die effect still runs after damage rerolls.
+
 ### Adding an adversary
 
 ```json

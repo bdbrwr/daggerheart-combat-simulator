@@ -1,7 +1,10 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from characters.player_character import PlayerCharacter
+from items.registry import find_weapon
 
 EXAMPLE_CHARACTER_PATH = Path(__file__).parent.parent / "characters" / "example_character.json"
 
@@ -51,6 +54,82 @@ def test_from_json_loads_example_character():
     assert character.armor_item == "Gambeson Armor"
     assert character.domain_cards_loadout == ["I Am Your Shield", "Get Back Up"]
     assert character.domain_cards_vault == []
+
+
+def _sheet_with_equipment(tmp_path, filename="equipment.json", **slots):
+    sheet = json.loads(EXAMPLE_CHARACTER_PATH.read_text())
+    sheet["equipment"].update(slots)
+    path = tmp_path / filename
+    path.write_text(json.dumps(sheet))
+    return path
+
+
+def test_equipment_overrides_are_local_to_each_sheet(tmp_path):
+    first = PlayerCharacter.from_json(_sheet_with_equipment(
+        tmp_path, "first.json",
+        primary_weapon={"name": " broadsword ", "overrides": {"trait": "Finesse"}},
+        secondary_weapon={"name": "Broadsword", "overrides": {
+            "damage_die": 12, "damage_modifier": -1, "damage_type": "phy/mag", "range": "close",
+            "burden": "two-handed", "tier": 2, "features": [],
+        }},
+        armor={"name": "Gambeson Armor", "overrides": {"tier": 4, "features": ["Fortified"]}},
+    ))
+    second = PlayerCharacter.from_json(_sheet_with_equipment(
+        tmp_path, "second.json",
+        primary_weapon={"name": "Broadsword", "overrides": {"trait": "presence"}},
+    ))
+
+    assert first.equipped_primary_weapon.trait == "finesse"
+    assert second.equipped_primary_weapon.trait == "presence"
+    assert find_weapon("Broadsword").trait == "agility"
+    assert first.equipped_primary_weapon.damage_die == 8
+    assert first.weapon_features == ["weapon:Reliable"]
+    secondary = first.secondary_weapon
+    assert (secondary.damage_die, secondary.damage_modifier) == (12, -1)
+    assert secondary.damage_type == "phy/mag"
+    assert (secondary.range, secondary.burden, secondary.tier) == ("Close", "Two-Handed", 2)
+    assert secondary.features == ()
+    assert first.armor_item.tier == 4
+    assert first.armor_features == ["armor:Fortified"]
+    assert second.armor_features == ["armor:Flexible"]
+    assert (first.armor_max, first.major_threshold, first.severe_threshold) == (3, 6, 12)
+
+
+@pytest.mark.parametrize(("slot", "item", "message"), [
+    ("primary_weapon", {"name": "Broadsword", "overrides": {}, "typo": 1}, "typo"),
+    ("primary_weapon", {"overrides": {}}, "name"),
+    ("primary_weapon", {"name": "Broadsword"}, "overrides"),
+    ("primary_weapon", {"name": 9, "overrides": {}}, "name"),
+    ("primary_weapon", {"name": "Broad-sword", "overrides": {}}, "Broad-sword"),
+    ("primary_weapon", {"name": "Broadsword", "overrides": None}, "overrides"),
+    ("primary_weapon", {"name": "Broadsword", "overrides": {"trait": "luck"}}, "trait"),
+    ("primary_weapon", {"name": "Broadsword", "overrides": {"damage_die": 0}}, "damage_die"),
+    ("primary_weapon", {"name": "Broadsword", "overrides": {"damage_die": "2d6"}}, "damage_die"),
+    ("primary_weapon", {"name": "Broadsword", "overrides": {"damage_modifier": 1.5}}, "damage_modifier"),
+    ("primary_weapon", {"name": "Broadsword", "overrides": {"damage_type": "fire"}}, "damage_type"),
+    ("secondary_weapon", {"name": "Broadsword", "overrides": {"range": "Near"}}, "range"),
+    ("secondary_weapon", {"name": "Broadsword", "overrides": {"burden": "3 hands"}}, "burden"),
+    ("secondary_weapon", {"name": "Broadsword", "overrides": {"tier": True}}, "tier"),
+    ("secondary_weapon", {"name": "Broadsword", "overrides": {"features": "Reliable"}}, "features"),
+    ("armor", {"name": "Unknown Armor", "overrides": {}}, "Unknown Armor"),
+    ("armor", {"name": "Gambeson Armor", "overrides": {"features": [" "]}}, "features"),
+    ("armor", {"name": "Gambeson Armor", "overrides": {"base_score": 8}}, "base_score"),
+])
+def test_invalid_equipment_overrides_identify_the_sheet_and_slot(tmp_path, slot, item, message):
+    path = _sheet_with_equipment(tmp_path, **{slot: item})
+
+    with pytest.raises(ValueError, match=rf"equipment\.json.*equipment\.{slot}.*{message}"):
+        PlayerCharacter.from_json(path)
+
+
+def test_legacy_equipment_names_keep_their_lookup_behavior(tmp_path):
+    pc = PlayerCharacter.from_json(_sheet_with_equipment(
+        tmp_path, primary_weapon="Unknown Blade", armor="Unknown Armor"
+    ))
+
+    assert pc.armor_features == ["Unknown Armor"]
+    with pytest.raises(KeyError, match="Unknown Blade"):
+        _ = pc.equipped_primary_weapon
 
 
 def test_a_spellcast_trait_is_lowercased_to_match_the_trait_keys(tmp_path):
