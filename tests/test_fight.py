@@ -19,6 +19,7 @@ from combat.policy import choose_adversary_target, choose_pc_target
 from combat.report import FightResult
 from combat.rest import Rest
 from combat.state import MAX_FEAR, FightState
+from content.conditions import ON_A_GM_TURN, WHEN_THEY_ACT, Condition
 from dice.damage import DiceGroup
 from encounters.encounter import Encounter, Group
 
@@ -104,6 +105,51 @@ def test_fear_can_only_be_spent_if_it_is_there():
 def test_activation_cap_is_party_size_plus_one():
     state = _make_state(party=[_make_character(), _make_character()])
     assert state.max_activations_per_gm_turn == 3
+
+
+# --- Conditions --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "expiry_kwargs", [{}, {"narrate": True}], ids=["default", "narrated"]
+)
+def test_condition_expiry_runs_callbacks_before_optional_notes(expiry_kwargs):
+    state = _make_state(logging=True)
+    holder = state.party[0]
+
+    def temporary(name):
+        def ends(holder, fight, moment):
+            if moment != WHEN_THEY_ACT:
+                return False
+            fight.note(f"Checked {name}")
+            return True
+
+        def on_end(holder, fight):
+            fight.note(f"Cleared {name}")
+
+        return Condition(name, end=ends, on_end=on_end)
+
+    state.apply_condition(holder, temporary("Vulnerable"))
+    state.apply_condition(holder, temporary("Restrained"))
+    state.apply_condition(holder, Condition("Hidden"))
+
+    assert state.expire_conditions(holder, ON_A_GM_TURN, **expiry_kwargs) == []
+    assert state.expire_conditions(holder, WHEN_THEY_ACT, **expiry_kwargs) == [
+        "Vulnerable",
+        "Restrained",
+    ]
+    assert state.expire_conditions(holder, WHEN_THEY_ACT, **expiry_kwargs) == []
+    assert [condition.name for condition in state.conditions_on(holder)] == ["Hidden"]
+
+    expected = [
+        "Checked Vulnerable",
+        "Cleared Vulnerable",
+        "Checked Restrained",
+        "Cleared Restrained",
+    ]
+    if expiry_kwargs.get("narrate", False):
+        expected += ["Test PC is no longer Vulnerable", "Test PC is no longer Restrained"]
+    assert state.log == expected
 
 
 # --- Targeting ---------------------------------------------------------------
