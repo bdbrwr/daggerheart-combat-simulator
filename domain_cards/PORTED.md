@@ -741,7 +741,7 @@ the book.
 | **Tempest** (Sg 10) | Modelled, partial. Three weathers shuffled between; Blizzard's Vulnerable and Sandstorm's Disadvantage both end on the GM's Fear |
 | **Invigoration** (Sp 10) | Modelled, partial. Gives a spent per-rest use **back**, which nothing else can do |
 | **Resurrection** (Sp 10) | Modelled. Puts an unconscious PC back on their feet - the one exception to a policy that had held since the beginning |
-| **Unbreakable** (Vl 10) | Modelled. A d6 of Hit Points instead of a death move, then the card is gone |
+| **Unbreakable** (Vl 10) | Modelled. When the holder marks their last HP in combat, clear a d6 of Hit Points instead of making a death move, then vault the card |
 | **Unyielding Armor** (Vl 10) | Modelled. The Armor Slot goes back on any 6 across Proficiency dice |
 
 Machinery, and none of it a new hook:
@@ -1279,7 +1279,7 @@ The last of level 4. **Verified against the printed page** (SRD pp. 132 and 134)
 
 | Card | Disposition |
 |---|---|
-| **Life Ward** (Spl 4) | Modelled. 3 Hope marks an ally; the next death move they would make becomes clearing a Hit Point, and the ward is spent doing it |
+| **Life Ward** (Spl 4) | Modelled, partial. 3 Hope marks an ally; their next death move from any source of HP marking becomes clearing a Hit Point and spends the ward. Range and moving the sigil are not modelled |
 | **Goad Them On** (Val 4) | Modelled. A Presence Roll forces a Stress, then the adversary's next spotlight is spent attacking the taunter at Disadvantage |
 | **Support Tank** (Val 4) | Modelled. 2 Hope rethrows **one** die of an ally's failed roll |
 | **Divination** (Spl 4) | No combat effect - one yes-or-no question about the near future |

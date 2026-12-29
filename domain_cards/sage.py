@@ -1650,7 +1650,7 @@ def wild_surge_climbs(
 
     if value + 1 > WILD_SURGE_MAX:
         fight.set_token(holder, WILD_SURGE_DIE, 0)
-        holder.mark_stress(1)
+        holder.mark_stress(1, fight)
         fight.note(
             f"{holder.name}'s wild surge burns out at +{value}, costing them a Stress"
         )

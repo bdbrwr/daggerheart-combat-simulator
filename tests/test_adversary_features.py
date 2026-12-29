@@ -23,6 +23,7 @@ import pytest
 from adversaries.adversary import Adversary
 from adversaries.catalogue import NO_THRESHOLD
 from characters.player_character import PlayerCharacter
+from combat.rest import Rest
 from combat.results import AttackResult
 from combat.state import FightState
 from content.aoe import Range
@@ -75,6 +76,9 @@ from dice.common import AdvantageState
 from dice.d20 import D20RollResult
 from dice.damage import DamageRollResult, DiceGroup
 from dice.duality import DualityOutcome, DualityRollResult
+from domain_cards.codex import TRANSCENDENT_UNION, transcendent_union
+from domain_cards.splendor import LIFE_WARD, life_ward
+from domain_cards.valor import UNBREAKABLE
 from features.adversaries import (
     BLOODTHIRSTY_TOKENS,
     BOLT_DIFFICULTY,
@@ -270,6 +274,30 @@ def _fight(party=None, adversaries=None, **overrides) -> FightState:
         adversaries=[_adversary()] if adversaries is None else adversaries,
         **overrides,
     )
+
+
+@pytest.fixture(
+    params=[(LIFE_WARD, 1), (UNBREAKABLE, 2)], ids=["life-ward", "unbreakable"]
+)
+def warded_pc(request, monkeypatch):
+    ward, hp_cleared = request.param
+    # Attacks hit without critting, damage stays Minor, and Unbreakable rolls 2.
+    monkeypatch.setattr("random.randint", lambda low, high: {20: 19, 12: 12}.get(high, 2))
+    target = _make_pc(
+        "Target",
+        level=10,
+        armor_max=0,
+        domain_cards_loadout=[ward] if ward == UNBREAKABLE else [],
+    )
+    target.hp_marked = target.hp_max - 2
+    party = [target]
+    if ward == LIFE_WARD:
+        caster = _make_pc("Caster", hope_marked=3, domain_cards_loadout=[ward])
+        party.append(caster)
+    fight = _fight(party=party)
+    if ward == LIFE_WARD:
+        assert life_ward(caster, fight)
+    return target, fight, hp_cleared
 
 
 def _d20(die: int, evasion: int = 10, modifier: int = 0) -> D20RollResult:
@@ -727,6 +755,35 @@ def test_spit_acid_costs_an_hp_and_a_fear_when_there_is_no_armor_left():
     assert fight.fear == 1
 
 
+def test_death_move_wards_apply_to_spit_acids_extra_hp(warded_pc):
+    target, fight, hp_cleared = warded_pc
+    fight.fear = 0
+    burrower = _adversary("Acid Burrower", features=["Spit Acid"])
+
+    # The hit marks the second-to-last HP; only the extra HP can trigger the ward.
+    spit_acid(burrower, target, fight)
+
+    assert fight.fear == 1
+    assert target.is_conscious
+    assert target.hp_unmarked == hp_cleared
+    assert target.death_moves == target.scars == 0
+
+
+def test_spit_acid_only_transfers_the_damage_through_transcendent_union(monkeypatch):
+    caster = _make_pc(
+        "Caster", evasion=25, hope_marked=5, domain_cards_loadout=[TRANSCENDENT_UNION]
+    )
+    target = _make_pc("Target", armor_max=0, hp_marked=4)
+    fight = _fight(party=[target, caster], rest=Rest.LONG)
+    assert transcendent_union(caster, fight)
+    monkeypatch.setattr("random.randint", lambda low, high: 19 if high == 20 else 2)
+
+    spit_acid(_adversary("Acid Burrower"), target, fight)
+
+    assert target.hp_marked == 5  # Extra HP from having no Armor Slot.
+    assert caster.hp_marked == 1  # Damage from the attack.
+
+
 # --- Acid Bath ---------------------------------------------------------------
 
 
@@ -1028,6 +1085,49 @@ def test_forced_stress_that_will_not_fit_costs_an_hp_instead():
     ground_slam(defender, fight.party[0], fight)
 
     assert fight.party[0].hp_marked == 1
+
+
+def test_death_move_wards_apply_to_forced_stress_overflow(warded_pc):
+    target, fight, hp_cleared = warded_pc
+    defender = _adversary("Deeproot Defender", features=["Ground Slam"])
+    target.hp_marked = target.hp_max - 1
+    target.stress_marked = target.stress_max
+
+    ground_slam(defender, target, fight)
+
+    assert target.is_conscious
+    assert target.hp_unmarked == hp_cleared
+    assert target.death_moves == target.scars == 0
+
+    target.hp_marked = target.hp_max - 1
+    ground_slam(defender, target, fight)
+
+    assert not target.is_conscious
+    assert target.death_moves == 1
+
+
+def test_stress_overflow_does_not_transfer_hp_through_transcendent_union():
+    caster = _make_pc("Caster", hope_marked=5, domain_cards_loadout=[TRANSCENDENT_UNION])
+    target = _make_pc("Target", hp_marked=4, stress_marked=6)
+    fight = _fight(party=[target, caster], rest=Rest.LONG)
+    assert transcendent_union(caster, fight)
+
+    ground_slam(_adversary("Deeproot Defender"), target, fight)
+
+    assert target.hp_marked == 5
+    assert caster.hp_marked == 0
+
+
+def test_death_move_wards_apply_to_a_standard_attack(warded_pc):
+    target, fight, hp_cleared = warded_pc
+    attacker = _adversary()
+    target.hp_marked = target.hp_max - 1
+
+    attacker.attack(target, fight=fight)
+
+    assert target.is_conscious
+    assert target.hp_unmarked == hp_cleared
+    assert target.death_moves == target.scars == 0
 
 
 # --- Grab and Drag -----------------------------------------------------------

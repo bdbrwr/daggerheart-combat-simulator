@@ -1966,12 +1966,11 @@ UNION_WORTH_IT = 2
 @free(
     TRANSCENDENT_UNION,
     unmodelled=[
-        "The **Stress** half of the union. `PlayerCharacter.spend_stress` and "
-        "`mark_stress` are called from dozens of places with no fight in hand, so "
-        "a partner cannot be found from there - and threading a fight through the "
-        "Stress path was offered and declined when Codex's own *Shared Clarity* "
-        "was assessed. The Hit Point half needs no such change, since "
-        "`mark_hp_and_check_death` already carries one",
+        "The **Stress** half of the union. There is no Stress transfer hook; "
+        "voluntary costs are paid without a fight, and forced Stress uses its "
+        "fight only to check death-move wards when it overflows to HP",
+        "The HP from forced Stress overflow and direct marks such as Spit "
+        "Acid's extra HP does not transfer; see issue #46",
         "Who is 'connected' is the whole conscious party rather than a chosen two "
         "or more. Nothing records which PCs a spell was cast on, and the card is "
         "cast once for the fight",

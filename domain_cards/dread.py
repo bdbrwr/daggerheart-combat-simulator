@@ -151,7 +151,7 @@ def _pay_for_the_miss(caster: Holder, fight: Fight) -> None:
         fight.note(f"{caster.name}'s strike goes wide, and costs them a Hope")
         return
 
-    caster.mark_stress(1)
+    caster.mark_stress(1, fight)
     fight.note(f"{caster.name}'s strike goes wide with no Hope left to pay for it")
 
 

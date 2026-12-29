@@ -1143,16 +1143,7 @@ UNBREAKABLE_DIE = 6
 UNBREAKABLE_VAULTED = "Unbreakable vaulted"
 
 
-@death_move_ward(
-    UNBREAKABLE,
-    unmodelled=[
-        "HP marked by anything other than **damage** doesn't reach this. "
-        "`mark_hp_and_check_death` is handed a fight by `take_damage` and by "
-        "nothing else, so a Valor PC whose last HP is marked by Stress that "
-        "wouldn't fit makes their death move with the card unspent. Life Ward and "
-        "Battle-Hardened have the same gap for the same reason",
-    ],
-)
+@death_move_ward(UNBREAKABLE)
 def unbreakable(holder: Holder, target, fight: Fight) -> bool:
     """Unbreakable (Valor, level 10). The death move that turns into a recovery.
 
