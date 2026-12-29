@@ -196,11 +196,10 @@ class Holder(Protocol):
     def spend_hope(self, amount: int) -> None: ...
     def clear_hp(self, amount: int) -> None: ...
 
-    # Raise some or all of this holder's traits for the fight. `traits` above is
+    # Adjust some or all of this holder's traits for the fight. `traits` above is
     # the effective mapping, so a bonus granted here reaches every reader of it -
     # the roll, the dice a Spellcast-trait spell counts, the damage Body Basher
-    # reads off Strength. Valor's *Full Surge* is the only caller, and only ever
-    # on a PC; adversaries have no traits to raise.
+    # reads off Strength. Used by PC features such as Valor's *Full Surge*.
     def gain_trait_bonus(self, amount: int, traits: list[str] | None = None) -> None: ...
 
     def mark_armor_slot(self, amount: int) -> None: ...

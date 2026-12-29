@@ -53,6 +53,7 @@ from content import (
 )
 from content.conditions import CLOAKED, RESTRAINED, STUNNED, Condition
 from content.damage_types import DamageType
+from content.spellcast import trait_action_roll
 from dice.common import AdvantageState
 from dice.damage import DamageRollResult, DiceGroup
 from dice.duality import DualityRollResult
@@ -84,6 +85,7 @@ from domain_cards.splendor import (
     ZONE_OF_PROTECTION,
     zone_of_protection,
 )
+from domain_cards.valor import FULL_SURGE
 
 
 def _make_level_6_pc(**overrides) -> PlayerCharacter:
@@ -746,6 +748,17 @@ def test_the_aura_declines_without_the_two_hope():
         assert overwhelming_aura(caster, adversary, fight) is None
 
 
+def test_the_aura_declines_without_a_presence_trait():
+    caster, adversary, fight = _auraing()
+    del caster.traits["presence"]
+
+    with _succeeding(OVERWHELMING_AURA_DIFFICULTY) as rolled:
+        assert take_action(caster, adversary, fight) is None
+
+    rolled.assert_not_called()
+    assert caster.hope_marked == 6
+
+
 def test_a_failed_cast_raises_nothing_and_keeps_the_hope():
     caster, adversary, fight = _auraing()
 
@@ -758,12 +771,41 @@ def test_a_failed_cast_raises_nothing_and_keeps_the_hope():
     assert result is not None and not result.attack_roll.is_success
     assert fight.token_count(caster, AURA_STANDING) == 0
     assert caster.hope_marked == 6
+    assert trait_action_roll(caster, adversary, fight, trait="presence").modifier == 1
 
 
-def test_the_presence_clause_is_declared_as_a_gap():
-    """`gain_trait_bonus` grants to every trait at once, so one trait needs more."""
-    assert assess(OVERWHELMING_AURA).is_partial is True
-    assert "Presence" in " ".join(assess(OVERWHELMING_AURA).unmodelled)
+def test_the_aura_replaces_presence_on_a_trait_roll():
+    caster, adversary, fight = _auraing()
+    before = dict(caster.traits)
+    assert trait_action_roll(caster, adversary, fight, trait="presence").modifier == 1
+
+    with _succeeding(OVERWHELMING_AURA_DIFFICULTY):
+        assert take_action(caster, adversary, fight).attack_roll.is_success
+
+    assert trait_action_roll(caster, adversary, fight, trait="presence").modifier == 2
+    assert caster.traits == {**before, "presence": 2}
+
+
+def test_the_aura_can_lower_presence():
+    caster, adversary, fight = _auraing()
+    caster.traits["presence"] = 4
+
+    with _succeeding(OVERWHELMING_AURA_DIFFICULTY):
+        assert take_action(caster, adversary, fight).attack_roll.is_success
+
+    assert trait_action_roll(caster, adversary, fight, trait="presence").modifier == 2
+
+
+def test_full_surge_still_applies_after_the_aura():
+    caster, adversary, fight = _auraing()
+    caster.domain_cards_loadout.append(FULL_SURGE)
+
+    with _succeeding(OVERWHELMING_AURA_DIFFICULTY):
+        assert take_action(caster, adversary, fight).attack_roll.is_success
+    use_free_abilities(caster, fight, 1)
+
+    assert trait_action_roll(caster, adversary, fight, trait="presence").modifier == 4
+    assert trait_action_roll(caster, adversary, fight, trait="knowledge").modifier == 4
 
 
 # --- Salvation Beam ----------------------------------------------------------

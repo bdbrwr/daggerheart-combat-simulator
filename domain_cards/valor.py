@@ -959,6 +959,7 @@ def shrug_it_off(
 # --- Full Surge ------------------------------------------------------------------
 
 FULL_SURGE = "Full Surge"
+FULL_SURGE_ACTIVE = "Full Surge active"
 
 FULL_SURGE_STRESS = 3
 FULL_SURGE_BONUS = 2
@@ -1009,7 +1010,7 @@ def full_surge(holder: Holder, fight: Fight) -> bool:
     Three Stress is the largest Stress price any ported card pays, which is a fact
     about the printed number rather than a claim about what it will do.
     """
-    if fight is None or holder.trait_bonuses:
+    if fight is None or fight.token_count(holder, FULL_SURGE_ACTIVE):
         return False
     if not holder.will_spend_stress(FULL_SURGE_STRESS):
         return False
@@ -1018,6 +1019,7 @@ def full_surge(holder: Holder, fight: Fight) -> bool:
 
     holder.spend_stress(FULL_SURGE_STRESS)
     holder.gain_trait_bonus(FULL_SURGE_BONUS)
+    fight.set_token(holder, FULL_SURGE_ACTIVE, 1)
     fight.note(
         f"{holder.name} pushes their body to its limits (+{FULL_SURGE_BONUS} to "
         f"every trait)"

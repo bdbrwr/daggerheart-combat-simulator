@@ -358,6 +358,7 @@ mark any number of Armor Slots is not implemented. Those are different things.
 | **Conjured Steeds** | **Out of combat**: conjuring. **Movement**: travel. **Insignificant**: the rider's −2 attack/+2 damage trade. |
 | **Natural Familiar** | **Out of combat**: summoning; loadout holders start each fight with their own familiar and no combat Hope spend. **Modelled**: damage rider. **No effect**: scouting. The familiar is not targetable, so being targeted by an attack does not end the spell in the simulator. The optional flying familiar remains unmodelled. |
 | **Wild Fortress** | **Modelled**: occupants cannot be targeted by attacks or take the Spotlight; attacks aimed at the dome hit automatically until it breaks at 3 marked HP (15/30 thresholds). Non-attack effects can still reach occupants. **Movement**: dome position and voluntary entry or exit. |
+| **Overwhelming Aura** | **Modelled**: replaces the caster's Presence with their Spellcast trait for the fight; adversaries mark Stress for targeting the caster, hit or miss. Carry-over until the next long rest (SRD v2.0) awaits sequenced fights. |
 
 ## Level 9
 
