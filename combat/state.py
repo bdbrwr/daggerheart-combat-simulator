@@ -342,28 +342,18 @@ class FightState:
         self.spent_per_session.add((id(holder), ability))
         return True
 
-    def grant_activation(self, holder, free: bool = False) -> None:
-        """Let `holder` be spotlighted once more this GM turn.
+    def grant_activation(self, holder) -> None:
+        """Grant `holder` one extra spotlight under the usual Fear cost and cap.
 
         The Construct's Overload ("the Construct can then take the spotlight
         again") grants one mid-turn, which a feature registered on
         `activation_limit` can't express - that answers before the turn starts.
-
-        By default the extra spotlight is bounded by the turn's own cap and
-        charged the usual Fear, on the same reasoning as Relentless: the cap is
-        what holds a simulated fight to something a GM would run, so nothing
-        reaches around it.
-
-        **`free=True` reaches around both**, and is the user's ruling on the Young
-        Dryad's `Voice of the Forest`: that feature's 1d4 spotlights cost the GM
-        no Fear and do not count against party size + 1. The machinery is generic
-        so anything else can be flipped to it later with one keyword, but as a
-        *ruling* it is scoped to that one feature - Rally Guards, Move as a Unit,
-        Tactician and Overload were all ruled the other way and are unchanged.
-        See SIMULATION-RULES.md.
         """
-        table = self.free_granted if free else self.granted
-        table[id(holder)] = table.get(id(holder), 0) + 1
+        self.granted[id(holder)] = self.granted_activations(holder) + 1
+
+    def grant_free_activation(self, holder) -> None:
+        """Grant `holder` one extra spotlight that bypasses Fear and the GM turn cap."""
+        self.free_granted[id(holder)] = self.free_activations(holder) + 1
 
     def granted_activations(self, holder) -> int:
         return self.granted.get(id(holder), 0)

@@ -5086,9 +5086,8 @@ def voice_of_the_forest(adversary, target, fight: Fight):
     RULED. **These activations are free**: they cost the GM no Fear and do not
     count against the turn's cap of party size + 1. That is a deliberate
     departure from what Rally Guards, Move as a Unit, Tactician and Overload were
-    ruled to do, and it is scoped to this feature alone - the machinery in
-    `FightState.grant_activation` is generic so anything else can be moved to it
-    later, but nothing already ported has been. See SIMULATION-RULES.md.
+    ruled to do. `FightState.grant_free_activation` records these spotlights
+    separately from paid grants. See SIMULATION-RULES.md.
 
     Which allies get picked is random among those alive, for the reason every
     unordered list in this project is shuffled. Nobody's own spotlight is handed
@@ -5116,7 +5115,7 @@ def voice_of_the_forest(adversary, target, fight: Fight):
 
     adversary.spend_stress(1)
     for ally in rallied:
-        fight.grant_activation(ally, free=True)
+        fight.grant_free_activation(ally)
         # Stamped with the turn it was granted on, so a free spotlight some other
         # feature hands the same ally later in the fight isn't quietly halved too.
         # Offset by one so an ally who was never rallied - whose token reads 0,
@@ -6521,7 +6520,7 @@ def den_mother(adversary, target, fight: Fight):
     for _ in range(DEN_MOTHER_SUMMONS):
         spawned = random.choice(brood).spawn()
         fight.summon(spawned)
-        fight.grant_activation(spawned, free=True)
+        fight.grant_free_activation(spawned)
         called.append(spawned.name)
 
     fight.note(

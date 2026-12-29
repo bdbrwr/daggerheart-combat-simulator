@@ -253,10 +253,10 @@ needed shared machinery rather than a feature:
   site, in `combat/policy.py` → `adversary_attack_advantage`.
 - **`party_target_override`** — GM-side content that decides who a PC attacks.
   The first thing in the catalogue to reach the *party's* targeting rule.
-- **Free activations** — `grant_activation(..., free=True)`, which costs the GM
-  no Fear and sits outside the party size + 1 cap. Built generically, but ruled
-  for `Voice of the Forest` alone: Rally Guards, Move as a Unit, Tactician and
-  Overload are all unchanged. `FightState.acting_freely` says whether the
+- **Free activations** — `grant_free_activation`, which costs the GM
+  no Fear and sits outside the party size + 1 cap. At the time this applied
+  only to `Voice of the Forest`: Rally Guards, Move as a Unit, Tactician and
+  Overload were unchanged. `FightState.acting_freely` says whether the
   activation being resolved right now is one of them, which is what scopes the
   Dryad's half-damage rider to it.
 
