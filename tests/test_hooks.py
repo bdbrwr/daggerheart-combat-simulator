@@ -21,11 +21,22 @@ from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
 from combat.policy import FREE_BUDGET_ALONE, FREE_BUDGET_BEFORE_A_ROLL, take_pc_turn
 from combat.state import FightState
-from content import action, free, take_action, use_free_abilities
+from content import (
+    action,
+    damage_bonus,
+    free,
+    hope_die,
+    roll_bonus,
+    take_action,
+    use_free_abilities,
+)
 from content.aoe import MANY_ADVERSARIES, Range, chance_within, targets_reached
 from content.conditions import Condition
+from content.names import ADVERSARY, qualified
+from content.registry import before_attacked
 from dice.common import AdvantageState
 from dice.damage import DiceGroup
+from items.weapons import attack_with
 
 FIRED: list[str] = []
 
@@ -123,6 +134,29 @@ def _test_action_two(holder, target, fight):
 def _test_action_declines(holder, target, fight):
     FIRED.append("action-declined")
     return None
+
+
+@roll_bonus("Test Weapon Attack Preparation")
+def _weapon_roll_bonus(holder, target, fight, trait):
+    FIRED.append(f"roll:{trait}:hope={holder.hope_marked}")
+    return 2
+
+
+@damage_bonus("Test Weapon Attack Preparation")
+def _weapon_damage_bonus(holder, target, fight):
+    FIRED.append("damage")
+    return 4
+
+
+@hope_die("Test Weapon Attack Preparation")
+def _weapon_hope_die(holder, fight):
+    FIRED.append("hope")
+    return 20
+
+
+@before_attacked(qualified(ADVERSARY, "Test Weapon Attack Interruption"))
+def _weapon_interruption(holder, attacker, weapon, fight):
+    FIRED.append("target")
 
 
 # --- The action hook ---------------------------------------------------------
@@ -312,6 +346,62 @@ def test_domain_card_attack_and_rider_use_equipment_overrides(tmp_path):
 
     assert result.attack_roll.trait == "strength"
     assert sorted(group.sides for group in result.damage_roll.dice_groups) == [6, 10, 10]
+
+
+@pytest.fixture
+def weapon_attack_combatants():
+    pc = _make_character(
+        community="Unwritten Community",
+        primary_weapon="Broadsword",
+        domain_cards_loadout=["Test Weapon Attack Preparation"],
+    )
+    target = _make_adversary(features=["Test Weapon Attack Interruption"])
+    return pc, target
+
+
+@pytest.mark.parametrize("difficulty", [0, 100], ids=["hit", "miss"])
+def test_standard_attack_prepares_holder_inputs_before_the_target_reacts(
+    difficulty, weapon_attack_combatants
+):
+    pc, target = weapon_attack_combatants
+    pc.experiences = [{"name": "Veteran", "modifier": 3}]
+    target.difficulty = difficulty
+
+    with patch("random.randint", side_effect=[2, 3, 5, 6]):
+        result = take_pc_turn(pc, _state([pc], [target]))
+
+    assert FIRED == ["roll:agility:hope=5", "damage", "hope", "target"]
+    assert result.attack_roll.modifier == 7  # Agility, Experience, holder bonus, Reliable.
+    assert result.attack_roll.hope_die_sides == 20
+    assert result.attack_roll.advantage_state is AdvantageState.NONE
+    if difficulty == 0:
+        assert result.damage_roll.modifier == 4
+    else:
+        assert result.damage_roll is None
+
+
+def test_direct_weapon_attack_uses_supplied_inputs_without_holder_preparation(
+    weapon_attack_combatants
+):
+    pc, target = weapon_attack_combatants
+
+    with patch("random.randint", side_effect=[2, 3, 4, 5, 6]):
+        result = attack_with(
+            pc,
+            pc.equipped_primary_weapon,
+            target,
+            AdvantageState.ADVANTAGE,
+            bonus=5,
+            damage_bonus=6,
+            hope_die=10,
+            fight=_state([pc], [target]),
+        )
+
+    assert FIRED == ["target"]
+    assert result.attack_roll.modifier == 7  # Agility, supplied bonus, Reliable.
+    assert result.damage_roll.modifier == 6
+    assert result.attack_roll.hope_die_sides == 10
+    assert result.attack_roll.advantage_state is AdvantageState.ADVANTAGE
 
 
 def test_body_basher_adds_strength_to_the_damage_roll():

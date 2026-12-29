@@ -36,9 +36,11 @@ from content import (
     dealt_damage_scaling,
     dealt_damage_type,
     denies_critical_bonus,
+    hope_die_for,
     remake_action_roll,
     total_ally_extra_damage,
     total_ally_roll_bonus,
+    total_damage_bonus,
     total_extra_damage,
     total_live_difficulty_bonus,
     total_roll_bonus,
@@ -119,6 +121,36 @@ def prepare_weapon_damage_pool(
     )
 
 
+def attack_with_holder_preparation(
+    attacker: Attacker,
+    weapon: Weapon,
+    target: Target,
+    advantage_state: AdvantageState = AdvantageState.NONE,
+    *,
+    fight,
+    bonus: int = 0,
+) -> AttackResult:
+    """Make a weapon attack with holder-wide roll, damage, and Hope Die hooks.
+
+    Add the caller's flat `bonus` (such as an Experience) on top of the holder's
+    roll bonus. Asking the hooks can spend resources, so consult them once in
+    this order, before the target can react and even if the attack misses.
+    """
+    bonus += total_roll_bonus(attacker, target, fight, trait=weapon.trait)
+    damage_bonus = total_damage_bonus(attacker, target, fight)
+    hope_die = hope_die_for(attacker, fight)
+    return attack_with(
+        attacker,
+        weapon,
+        target,
+        advantage_state,
+        bonus=bonus,
+        damage_bonus=damage_bonus,
+        hope_die=hope_die,
+        fight=fight,
+    )
+
+
 def attack_with(
     attacker: Attacker,
     weapon: Weapon,
@@ -131,11 +163,9 @@ def attack_with(
 ) -> AttackResult:
     """Attack `target` with `weapon`, rolling and applying damage on a hit.
 
-    `bonus` is a flat add to the attack roll from outside the weapon - an
-    Experience the PC spent Hope on, mostly - and `damage_bonus` is the same idea
-    for damage. Both are parameters rather than something worked out here,
-    because whether an Experience or a domain card applies is a decision made by
-    the acting character, not by the sword.
+    `bonus` and `damage_bonus` are flat additions supplied by the caller, as is
+    the size of the `hope_die`. This entry point does not consult the holder-wide
+    hooks for those inputs; use `attack_with_holder_preparation` to opt in.
 
     `damage_bonus` is added before the target's thresholds are consulted, so it
     can change how many HP a hit marks and not just the number printed. So is
