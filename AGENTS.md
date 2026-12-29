@@ -21,7 +21,7 @@ Read [README.md](README.md) for what the simulator does and how to run it. This 
 3. **Stage and commit only on the user's explicit go-ahead.** Use a short, single-sentence Conventional Commit message. Run the [merge-conflict check](#merge-conflict-checks) after committing.
 4. **Push only on the user's explicit go-ahead.** Follow the [pre-push steps](#before-pushing). Never open a PR unless the user asks for one. “Commit and create a PR” authorizes staging, committing, preparing and pushing the feature branch, and opening the PR. If the user only approves staging and committing, stop after reporting the merge-conflict check.
 5. **Leave approval and merge to the user on GitHub.** The user should wait for GitHub to confirm the PR is mergeable and can choose **Squash and merge** when enabled to put one commit on `main`. Wait for the user to confirm the PR was merged.
-6. **Clean up after merge confirmation.** Verify GitHub shows the PR as merged, then delete only its feature branch locally and on GitHub, skipping either copy if it is already gone. If deletion would require force, stop and ask.
+6. **Clean up after merge confirmation.** Verify GitHub shows the PR as merged, then delete only its feature branch locally and on GitHub, skipping either copy if it is already gone. If deletion would require force, stop and ask. Finish on a clean local `main` that matches `origin/main`: run `git pull --ff-only origin main` from `main` and verify. If you cannot finish in that state, stop and report why.
 
 ### Merge-conflict checks
 
