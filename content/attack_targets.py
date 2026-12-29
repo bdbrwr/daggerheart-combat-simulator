@@ -1,17 +1,28 @@
-"""Attackable objects are not combatants and do not take Spotlights."""
+"""Shared target selection policies and attackable objects."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from content.aoe import targets_reached
 
 if TYPE_CHECKING:
+    from adversaries.adversary import Adversary
     from characters.player_character import PlayerCharacter
+
+
+def focus_fire_target(candidates: Iterable["Adversary"]) -> "Adversary":
+    """Pick the adversary with the most marked HP, breaking ties in input order.
+
+    The caller supplies eligible candidates and handles an empty field.
+    """
+    return max(candidates, key=lambda adversary: adversary.hp_marked)
 
 
 @dataclass(eq=False)
 class AttackObject:
+    """An attackable object is not a combatant and does not take Spotlights."""
+
     name: str
     major_threshold: int
     severe_threshold: int

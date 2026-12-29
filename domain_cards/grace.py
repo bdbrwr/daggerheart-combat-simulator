@@ -61,6 +61,7 @@ import random
 
 from combat.results import AttackResult
 from content.aoe import Range, area_difficulty, targets_beaten, targets_in_area
+from content.attack_targets import focus_fire_target
 from content.conditions import (
     ENRAPTURED,
     INVISIBLE,
@@ -520,7 +521,7 @@ def words_of_discord(caster: Holder, target, fight: Fight) -> AttackResult | Non
     if not fresh:
         return None
 
-    whispered = max(fresh, key=lambda adversary: adversary.hp_marked)
+    whispered = focus_fire_target(fresh)
     attack_roll = spellcast(
         caster, whispered, fight, difficulty=WORDS_OF_DISCORD_DIFFICULTY
     )
@@ -560,7 +561,7 @@ def _lash_out(whispered, living: list, fight: Fight) -> None:
     if not others:
         return
 
-    victim = max(others, key=lambda adversary: adversary.hp_marked)
+    victim = focus_fire_target(others)
     swing = roll_d20(modifier=whispered.attack_modifier, evasion=victim.difficulty)
     if not swing.is_success:
         fight.note(f"{whispered.name} lashes out at {victim.name} and misses")
@@ -791,9 +792,8 @@ SHARE_THE_BURDEN = "Share the Burden"
 
 # How few free Stress slots an ally has to be down to before the caster takes
 # their burden on. It mirrors `combat/policy.py`'s `LOW_STRESS_SLOTS`, which is
-# the line at which a PC drinks a stamina potion, and it is restated here rather
-# than imported for the reason Chokehold restates the focus rule: `combat/policy.py`
-# imports `content/`, and the dependency cannot run the other way.
+# the line at which a PC drinks a stamina potion. The value is restated here
+# because `combat/policy.py` imports `content/`, not the other way around.
 SHARE_THE_BURDEN_ALLY_SLOTS = 1
 
 

@@ -146,12 +146,24 @@ def test_no_target_when_the_whole_party_is_down():
     assert choose_adversary_target(state.adversaries[0], state) is None
 
 
-def test_the_party_focuses_the_most_wounded_adversary():
-    fresh, wounded = _make_adversary(name="Fresh"), _make_adversary(name="Wounded")
-    wounded.mark_hp(3)
-    state = _make_state(adversaries=[fresh, wounded])
+def test_the_party_focuses_on_most_marked_hp_not_least_unmarked_hp():
+    frail = _make_adversary(name="Frail", hp_max=3)
+    sturdy = _make_adversary(name="Sturdy", hp_max=8)
+    frail.mark_hp(2)
+    sturdy.mark_hp(3)
+    state = _make_state(adversaries=[frail, sturdy])
 
-    assert choose_pc_target(state) is wounded
+    assert choose_pc_target(state) is sturdy
+
+
+def test_the_party_breaks_marked_hp_ties_in_list_order():
+    sturdy = _make_adversary(name="Sturdy", hp_max=8)
+    frail = _make_adversary(name="Frail", hp_max=3)
+    sturdy.mark_hp(2)
+    frail.mark_hp(2)
+
+    assert choose_pc_target(_make_state(adversaries=[sturdy, frail])) is sturdy
+    assert choose_pc_target(_make_state(adversaries=[frail, sturdy])) is frail
 
 
 def test_defeated_adversaries_are_not_targeted():

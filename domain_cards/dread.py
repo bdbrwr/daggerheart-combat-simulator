@@ -81,6 +81,7 @@ from dataclasses import replace
 from characters.player_character import NEAR_DEATH_HP_UNMARKED
 from combat.results import AttackResult
 from content.aoe import Range, chance_within, targets_in_area
+from content.attack_targets import focus_fire_target
 from content.conditions import (
     BEFORE_AN_ACTION_ROLL,
     CHAINED,
@@ -1011,8 +1012,7 @@ def summon_horror(holder: Holder, fight: Fight) -> bool:
     and a per-rest use would wrongly survive into the next encounter unspent.
 
     SIMULATION RULE - policy. Aimed at the party's focus target - the adversary with
-    the most Hit Points marked - which is Chokehold's rule and the same one
-    `combat/policy.py` uses, restated here because `content/` cannot import it.
+    the most Hit Points marked.
     Declines against an empty field and while the Stress cannot be paid.
 
     The Stress the horror forces is **equal to the Hit Points it marked**, so it is
@@ -1034,7 +1034,7 @@ def summon_horror(holder: Holder, fight: Fight) -> bool:
     holder.spend_stress(1)
     fight.set_token(holder, HORROR_SUMMONED, 1)
 
-    target = max(living, key=lambda adversary: adversary.hp_marked)
+    target = focus_fire_target(living)
     damage_roll = roll_damage(
         dice_groups=[DiceGroup(count=dice, sides=SUMMON_HORROR_DIE)],
         modifier=SUMMON_HORROR_MODIFIER,

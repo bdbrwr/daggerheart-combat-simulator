@@ -73,6 +73,7 @@ import random
 
 from combat.results import AreaDamage, AttackResult
 from content.aoe import Range, area_difficulty, targets_beaten, targets_in_area
+from content.attack_targets import focus_fire_target
 from content.conditions import (
     HIDDEN,
     HORRIFIED,
@@ -375,12 +376,9 @@ def chokehold(holder: Holder, fight: Fight) -> bool:
     nothing else, so it doesn't spend the spotlight's action roll and the PC can
     choke somebody *and* attack them in the same spotlight.
 
-    SIMULATION RULE - policy, ruled. The hold goes on **the party's focus
-    target** - the adversary with the most HP marked, which is the rule
-    `choose_pc_target` follows - so the 2d6 lands where the party is already
-    swinging. That does mean this module restates the focus rule rather than
-    calling it; `combat/policy.py` imports `content/`, so the dependency cannot
-    run the other way.
+    SIMULATION RULE - policy, ruled. The hold uses the party's focus-fire
+    ranking among eligible adversaries, so the 2d6 lands where the party is
+    already swinging when possible.
 
     Skips a target already Vulnerable, per the standing rule that a feature whose
     point is a condition is not used on somebody who has it. Note what that costs
@@ -409,7 +407,7 @@ def chokehold(holder: Holder, fight: Fight) -> bool:
     if not candidates:
         return False
 
-    target = max(candidates, key=lambda adversary: adversary.hp_marked)
+    target = focus_fire_target(candidates)
 
     holder.spend_stress(1)
     fight.set_token(target, CHOKED, 1)
