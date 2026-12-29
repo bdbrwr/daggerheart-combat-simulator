@@ -259,7 +259,7 @@ def momentum(adversary, target, result, fight: Fight) -> None:
     thing in the simulator that hands the GM Fear from anywhere other than a PC
     rolling with Fear.
     """
-    gained = fight.gain_fear(1)
+    gained = fight.gain_fear()
     if gained:
         fight.note(f"{adversary.name} presses the advantage (Momentum: GM gains a Fear)")
 
@@ -616,7 +616,7 @@ def spit_acid(adversary, target, fight: Fight):
         # The Fear is Spit Acid's own, not part of the shared clause - the Oozes'
         # Acidic Form prints the same armor burn without it.
         fight.note(f"{pc.name} has no armor left to lose, and marks an HP")
-        fight.gain_fear(1)
+        fight.gain_fear()
     return result
 
 
@@ -835,7 +835,7 @@ def hail_of_boulders(adversary, target, fight: Fight):
         damage_type=DamageType.PHYSICAL,
     )
     if len(struck) > 1:
-        fight.gain_fear(1)
+        fight.gain_fear()
         fight.note("The boulders scatter the party (GM gains a Fear)")
     return result
 
@@ -1223,7 +1223,7 @@ def pack_tactics(adversary, target, roll=None, fight=None):
         return None
 
     if pays_fear:
-        fight.gain_fear(1)
+        fight.gain_fear()
         fight.note(
             f"{adversary.name} closes in as a pack (Pack Tactics: GM gains a Fear)"
         )
@@ -4022,7 +4022,7 @@ def terrifying(adversary, target, result, fight: Fight) -> None:
         pc.spend_hope(1)
         fight.note(f"{pc.name} loses a Hope to the Knight's advance (Terrifying)")
 
-    gained = fight.gain_fear(1)
+    gained = fight.gain_fear()
     if gained:
         fight.note(f"{adversary.name} is terrifying (GM gains a Fear)")
 
@@ -4379,7 +4379,7 @@ def suppressing_blast(adversary, target, fight: Fight):
             wounded += 1
 
     for _ in range(wounded):
-        fight.gain_fear(1)
+        fight.gain_fear()
     if wounded:
         fight.note(
             f"The blast draws blood from {wounded} of them (GM gains {wounded} Fear)"
@@ -5596,7 +5596,7 @@ def tormented_screams(adversary, target, fight: Fight):
 
         if pc.can_spend_hope(1):
             pc.spend_hope(1)
-        fight.gain_fear(1)
+        fight.gain_fear()
         fight.note(
             f"{pc.name} is unmanned by the screaming, losing a Hope ({roll}; GM "
             f"gains a Fear)"
@@ -6237,7 +6237,7 @@ def survival_instinct(
         fight.note(f"{adversary.name} breaks and runs (Survival Instinct)")
         return
 
-    fight.gain_fear(1)
+    fight.gain_fear()
     fight.note(
         f"{adversary.name} holds their ground (Survival Instinct: GM gains a Fear)"
     )
@@ -6458,7 +6458,7 @@ def terrifying_on_a_miss(
     if written is None or canonical(written) != canonical(TERRIFYING_ON_A_MISS):
         return
 
-    fight.gain_fear(1)
+    fight.gain_fear()
     fight.note(f"{attacker.name}'s nerve fails them ({adversary.name}: Terrifying)")
 
 
@@ -6730,7 +6730,7 @@ def _spiders_crawl(holder, fight, moment: str) -> None:
     if random.randint(1, COVERED_IN_SPIDERS_DIE) < COVERED_IN_SPIDERS_FEEDS_AT:
         return
 
-    fight.gain_fear(1)
+    fight.gain_fear()
     fight.note(f"{holder.name} claws at the spiders (Covered in Spiders: a Fear)")
 
 
@@ -6939,7 +6939,7 @@ def chop_happy(adversary, target, fight: Fight):
     gained = 0
     for pc in struck:
         if pc.hp_marked > before[id(pc)]:
-            gained += fight.gain_fear(1)
+            gained += fight.gain_fear()
     if gained:
         fight.note(f"{adversary.name} draws blood ({gained} Fear)")
     return result
@@ -9124,7 +9124,7 @@ def howl_at_the_moon(adversary, target, fight: Fight):
             continue
         if pc.can_spend_hope(1):
             pc.spend_hope(1)
-            fight.gain_fear(1)
+            fight.gain_fear()
             fight.note(f"{pc.name} loses a Hope to the howl, and the GM banks it")
             continue
         pc.mark_stress(1, fight)

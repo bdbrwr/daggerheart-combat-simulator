@@ -85,9 +85,12 @@ def _make_state(party=None, adversaries=None, **overrides) -> FightState:
 
 def test_fear_stops_at_the_cap():
     state = _make_state(fear=MAX_FEAR - 1)
-    assert state.gain_fear(1) == 1
-    assert state.gain_fear(1) == 0
+    assert state.gain_fear() == 1
     assert state.fear == MAX_FEAR
+    assert state.fear_gained == 1
+    assert state.gain_fear() == 0
+    assert state.fear == MAX_FEAR
+    assert state.fear_gained == 1
 
 
 def test_fear_can_only_be_spent_if_it_is_there():

@@ -284,7 +284,7 @@ def _apply_duality_outcome(pc, roll, state: FightState) -> None:
         # does instead; nothing here knows what any of it is.
         if fear_is_converted(pc, state):
             return
-        gained = state.gain_fear(1)
+        gained = state.gain_fear()
         if not gained:
             state.note("Fear is already at its cap; the roll with Fear adds nothing")
 
