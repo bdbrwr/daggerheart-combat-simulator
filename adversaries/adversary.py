@@ -36,6 +36,7 @@ from content.aoe import Range, band_named, targets_hit
 from content.attack_targets import AttackObject
 from content.damage_types import damage_type_named, reduced
 from content.registry import (
+    ArmorSlotPolicy,
     apply_adversary_on_damaged,
     apply_ally_defeated,
     apply_attack_failed,
@@ -79,7 +80,8 @@ class Target(Protocol):
     is_near_death: bool
 
     def take_damage(
-        self, amount: int, fight=None, direct: bool = False, damage_type=None
+        self, amount: int, fight=None, direct: bool = False, damage_type=None,
+        *, armor_for_hit: ArmorSlotPolicy | None = None,
     ) -> int: ...
 
 
@@ -424,6 +426,8 @@ class Adversary:
         A spotlight action defers miss reactions to the turn policy so the
         feature and the turn's on-hit effects can finish resolving first.
         """
+        if fight is not None:
+            fight.discard_attack_interception(self)
         objects = list({
             id(target): target for target in targets
             if isinstance(target, AttackObject) and target.intact
@@ -549,6 +553,8 @@ class Adversary:
         direct: bool | None = None,
         damage_type=None,
         attack_modifier=None,
+        *,
+        uses_action_target: bool = True,
     ) -> AttackResult:
         """Standard attack: d20 + attack_modifier against the target's Evasion.
 
@@ -575,6 +581,9 @@ class Adversary:
         that can force this adversary to re-make its roll belongs to a PC, not to
         the PC being swung at, so the dispatch is asked party-wide. Nothing in
         this module knows which content that is.
+
+        A reaction choosing its own target passes `uses_action_target=False`,
+        so it cannot claim a pending substitution from the spotlight action.
         """
 
         if isinstance(target, AttackObject):
@@ -585,6 +594,11 @@ class Adversary:
             return AttackResult(None, damage, marked, automatic_hit=True)
         if fight is not None and fight.attack_targeting_is_blocked(target):
             return AttackResult(None, None)
+
+        armor_for_hit = (
+            fight.take_intercepted_attack_armor(self, target)
+            if fight is not None and uses_action_target else None
+        )
 
         # Worked out once, and *outside* the closure below, for the reason
         # `items/weapons.py` computes its roll modifier outside its own: asking
@@ -647,6 +661,7 @@ class Adversary:
             fight,
             direct=direct,
             damage_type=self.type_of_damage(damage_type),
+            armor_for_hit=armor_for_hit,
         )
         return AttackResult(
             attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked

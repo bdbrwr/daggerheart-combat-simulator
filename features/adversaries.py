@@ -1867,6 +1867,7 @@ def fall_back(adversary, attacker, weapon, fight=None) -> None:
         damage_dice=[DiceGroup(count=1, sides=10)],
         damage_modifier=2,
         damage_type=DamageType.PHYSICAL,
+        uses_action_target=False,
     )
     if result.damage_roll is None:
         fight.note(f"{adversary.name} misses {attacker.name} ({result.attack_roll})")
@@ -4146,6 +4147,7 @@ def dig_two_graves(
         damage_dice=[DiceGroup(count=1, sides=4)],
         damage_modifier=8,
         damage_type=DamageType.PHYSICAL,
+        uses_action_target=False,
     )
     if result.damage_roll is None:
         fight.note(f"{adversary.name} misses {target.name} ({result.attack_roll})")
@@ -5755,7 +5757,7 @@ def overwhelm(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None) ->
 
     adversary.spend_stress(1)
     fight.note(f"{adversary.name} surges over {attacker.name} (Overwhelm)")
-    result = adversary.attack(attacker, fight=fight)
+    result = adversary.attack(attacker, fight=fight, uses_action_target=False)
     if result.damage_roll is None:
         fight.note(f"{adversary.name} misses {attacker.name} ({result.attack_roll})")
         return
@@ -8416,6 +8418,8 @@ def double_swipe(adversary, target, fight: Fight):
     if fight is None or not fight.spend_fear(DOUBLE_SWIPE_FEAR):
         return None
 
+    armor_for_hit = fight.take_intercepted_attack_armor(adversary, target)
+
     def swing():
         return roll_d20(
             modifier=adversary.attack_modifier,
@@ -8448,6 +8452,7 @@ def double_swipe(adversary, target, fight: Fight):
         fight,
         direct=deals_direct_damage(adversary, fight),
         damage_type=adversary.type_of_damage(),
+        armor_for_hit=armor_for_hit,
     )
     fight.note(
         f"{hits} of the double swipe lands on {target.name} for {damage.total}"

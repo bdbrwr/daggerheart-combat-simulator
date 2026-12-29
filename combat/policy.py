@@ -233,6 +233,7 @@ def _targetable(state: FightState) -> list[PlayerCharacter]:
 
 def _shield(
     target: PlayerCharacter, state: FightState, *, attack: bool = True,
+    attacker: Adversary | None = None,
 ) -> PlayerCharacter:
     """Let a domain card move this attack onto a different PC.
 
@@ -251,6 +252,8 @@ def _shield(
         f"{interception.shielder.name} steps in front of {target.name} "
         f"({interception.card})"
     )
+    if attack and attacker is not None:
+        state.record_attack_interception(attacker, interception)
     return interception.shielder
 
 
@@ -687,13 +690,23 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
         state.note(f"{adversary.name} cannot act, and the spotlight is spent")
         return None
 
-    objects_present = bool(state.intact_attack_objects)
     attack_target = choose_adversary_target(adversary, state)
     if attack_target is None:
         return None
 
+    with state.track_attack_interception():
+        result, target = _resolve_adversary_action(adversary, attack_target, state)
+
+    return _finish_adversary_action(adversary, target, result, state)
+
+
+def _resolve_adversary_action(
+    adversary: Adversary, attack_target: PlayerCharacter | AttackObject, state: FightState,
+) -> tuple[AttackResult, PlayerCharacter | AttackObject | None]:
+    """Choose and resolve the action while its target substitution is in scope."""
+    objects_present = bool(state.intact_attack_objects)
     if not objects_present and not isinstance(attack_target, AttackObject):
-        attack_target = _shield(attack_target, state)
+        attack_target = _shield(attack_target, state, attacker=adversary)
 
     attack_redirected = not objects_present
     effect_target = None
@@ -701,7 +714,7 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
     def aim_attack():
         nonlocal attack_target, attack_redirected
         if not attack_redirected and not isinstance(attack_target, AttackObject):
-            attack_target = _shield(attack_target, state)
+            attack_target = _shield(attack_target, state, attacker=adversary)
             attack_redirected = True
         return attack_target
 
@@ -768,8 +781,14 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
                 continue
             result = option(adversary, target, state)
         if result is not None:
-            break
+            return result, target
 
+
+def _finish_adversary_action(
+    adversary: Adversary, target: PlayerCharacter | AttackObject | None,
+    result: AttackResult, state: FightState,
+) -> AttackResult:
+    """Report the action and offer its reactions after the substitution expires."""
     # The GM side gets its on-hit riders the same way the party does, through the
     # one dispatch call - the Bear's Momentum hands the GM a Fear off a landed
     # attack. Nothing here knows which feature that is, and an adversary carrying

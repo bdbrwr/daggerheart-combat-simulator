@@ -7,6 +7,7 @@ Holds the Fear pool, the running counters the report is built from, and the
 small amount of memory targeting needs - who hit whom last.
 """
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from adversaries.adversary import Adversary
@@ -17,7 +18,7 @@ from combat.session import Session
 from content.attack_targets import AttackObject
 from content.conditions import UNNERVED, UNSEEN, Condition
 from content.names import canonical
-from content.registry import refuses_condition
+from content.registry import ArmorSlotPolicy, Interception, refuses_condition
 
 # Per the SRD the GM can hold up to 12 Fear at once. Fear generated past the
 # cap is simply lost, which matters for balance: a party that rolls badly for
@@ -52,6 +53,38 @@ class FightState:
     # to remember who that was. Keyed by id() for the same reason.
     last_attacker_of: dict[int, PlayerCharacter] = field(default_factory=dict)
     last_pc_to_attack: PlayerCharacter | None = None
+
+    _attack_interception: tuple[Adversary, Interception] | None = field(
+        default=None, init=False, repr=False, compare=False,
+    )
+
+    @contextmanager
+    def track_attack_interception(self):
+        """Scope an unclaimed interception to the current action selection."""
+        previous = self._attack_interception
+        self._attack_interception = None
+        try:
+            yield
+        finally:
+            self._attack_interception = previous
+
+    def record_attack_interception(self, attacker: Adversary, interception: Interception):
+        self._attack_interception = attacker, interception
+
+    def discard_attack_interception(self, attacker: Adversary) -> None:
+        """A sweep replaces the chosen single-target attack, not its targets."""
+        if self._attack_interception is not None and self._attack_interception[0] is attacker:
+            self._attack_interception = None
+
+    def take_intercepted_attack_armor(self, attacker, target) -> ArmorSlotPolicy | None:
+        """Claim at the start of the single-target attack, even if it misses."""
+        if self._attack_interception is None:
+            return None
+        intercepted_attacker, interception = self._attack_interception
+        if attacker is intercepted_attacker and target is interception.shielder:
+            self._attack_interception = None
+            return interception.armor_for_hit
+        return None
 
     # What the party got before this fight, and what they've burned since.
     # Keyed by (id(holder), ability name) because PlayerCharacter is unhashable.

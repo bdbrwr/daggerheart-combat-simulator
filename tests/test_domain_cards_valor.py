@@ -32,9 +32,11 @@ import random
 from contextlib import contextmanager
 from unittest.mock import patch
 
+import pytest
+
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
-from combat.policy import _shield
+from combat.policy import _shield, take_adversary_turn
 from combat.rest import Rest
 from combat.results import AttackResult
 from combat.state import FightState
@@ -54,6 +56,11 @@ from content.spellcast import spellcast
 from dice.common import AdvantageState
 from dice.damage import DamageRollResult, DiceGroup
 from dice.duality import DualityRollResult
+from domain_cards.arcana import RUNE_WARD
+from domain_cards.bone import BRACE
+from domain_cards.dread import HIDEOUS_RETRIBUTION
+from domain_cards.sage import FOREST_SPRITES, SPRITES_STANDING
+from domain_cards.splendor import SHIELD_AURA, SHIELD_AURA_WORN
 from domain_cards.valor import (
     FULL_SURGE,
     HOLD_THE_LINE,
@@ -397,6 +404,209 @@ def test_an_unconscious_ally_never_steps_in():
     state = _state([shielder, hurt], [])
 
     assert _shield(hurt, state) is hurt
+
+
+def _wounded_ally(**overrides) -> PlayerCharacter:
+    return _make_level_1_pc(name="Ally", hp_marked=4, **NOTHING_ELSE, **overrides)
+
+
+@pytest.mark.parametrize(("already_marked", "spent", "hp_marked"), [(0, 3, 0), (2, 2, 1)])
+def test_redirected_severe_hit_spends_only_the_armor_slots_it_needs(
+    already_marked, spent, hp_marked,
+):
+    shielder = _make_level_1_pc(
+        name="Kael", evasion=12, armor_max=4, armor_marked=already_marked,
+        domain_cards_loadout=[I_AM_YOUR_SHIELD],
+        **NOTHING_ELSE,
+    )
+    ally = _wounded_ally(evasion=20)
+    attacker = _make_adversary(damage_modifier=12)
+    fight = _state([ally, shielder], [attacker])
+
+    random.seed(0)  # 13: hits Kael, but would miss the original target.
+    result = take_adversary_turn(attacker, fight)
+
+    assert result.damage_roll is not None
+    assert result.attack_roll.evasion == 12
+    assert ally.hp_marked == 4
+    assert shielder.stress_marked == 1
+    assert shielder.armor_marked == already_marked + spent
+    assert shielder.hp_marked == hp_marked
+
+
+@pytest.mark.parametrize("redirect_hits", [False, True])
+def test_a_later_attack_aimed_at_the_shielder_uses_ordinary_armor(redirect_hits):
+    shielder = _make_level_1_pc(
+        evasion=12 if redirect_hits else 20, armor_max=6,
+        domain_cards_loadout=[I_AM_YOUR_SHIELD], **NOTHING_ELSE,
+    )
+    ally = _wounded_ally()
+    attacker = _make_adversary(damage_modifier=12)
+    fight = _state([ally, shielder], [attacker])
+
+    random.seed(0)
+    redirected = take_adversary_turn(attacker, fight)
+
+    assert redirected.attack_roll.is_success is redirect_hits
+    assert redirected.attack_roll.evasion == shielder.evasion
+    assert shielder.stress_marked == 1
+    assert shielder.armor_marked == (3 if redirect_hits else 0)
+    assert shielder.hp_marked == 0
+
+    # This time the attacker retaliates against the shielder directly.
+    fight.last_attacker_of[id(attacker)] = shielder
+    attacker.attack_modifier = 20
+    take_adversary_turn(attacker, fight)
+
+    assert shielder.armor_marked == (4 if redirect_hits else 1)
+    assert shielder.hp_marked == 2
+    assert shielder.stress_marked == 1
+
+
+def test_a_sweep_that_independently_catches_the_shielder_uses_ordinary_armor():
+    shielder = _make_level_1_pc(
+        armor_max=4, domain_cards_loadout=[I_AM_YOUR_SHIELD], **NOTHING_ELSE,
+    )
+    ally = _wounded_ally()
+    attacker = _make_adversary(features=["Ramp Up"], range="Very Far", damage_modifier=12)
+    fight = _state([ally, shielder], [attacker])
+
+    random.seed(0)
+    result = take_adversary_turn(attacker, fight)
+
+    assert any(pc is shielder for pc in result.area_pc_hits)
+    assert any(pc is ally for pc in result.area_pc_hits)
+    assert shielder.stress_marked == 1  # The existing step-in decision still runs.
+    assert shielder.armor_marked == 1
+    assert shielder.hp_marked == 2
+
+
+def test_a_dying_attack_during_a_sweep_cannot_claim_redirect_armor():
+    shielder = _make_level_1_pc(
+        armor_max=4, severe_threshold=13, hope_marked=6,
+        domain_cards_loadout=[I_AM_YOUR_SHIELD], **NOTHING_ELSE,
+    )
+    ally = _wounded_ally()
+    caster = _make_level_1_pc(
+        domain_cards_loadout=[HIDEOUS_RETRIBUTION], spellcast_trait="strength", **NOTHING_ELSE,
+    )
+    fourth_pc = _make_level_1_pc(**NOTHING_ELSE)
+    attacker = _make_adversary(
+        features=["Ramp Up", "Dig Two Graves"], range="Very Far", attack_modifier=20,
+        damage_modifier=12, hp_max=1,
+    )
+    fight = _state([shielder, ally, caster, fourth_pc], [attacker])
+    fight.spotlighted = attacker
+    fight.last_attacker_of[id(attacker)] = ally
+
+    random.seed(0)
+    with patch("domain_cards.dread.random.random", return_value=0.0):
+        take_adversary_turn(attacker, fight)
+
+    # The sweep downs the original target. The Dread caster answers, and the
+    # dying attacker independently picks the shielder as the first standing PC.
+    assert not ally.is_conscious
+    assert attacker.is_defeated
+    assert shielder.hope_marked < 6
+    assert shielder.stress_marked == 1
+    assert shielder.armor_marked == 2  # One on the sweep, one on the dying attack.
+    assert shielder.hp_marked == 3   # Two from the sweep, one from the dying attack.
+
+
+@pytest.mark.parametrize("direct", [True, False], ids=["direct", "armor-denied"])
+def test_a_redirect_does_not_override_an_armor_prohibition(direct):
+    shielder = _make_level_1_pc(
+        armor_max=4, domain_cards_loadout=[I_AM_YOUR_SHIELD], **NOTHING_ELSE,
+    )
+    ally = _wounded_ally()
+    attacker = _make_adversary(features=["Bone Breaker"] if direct else [], damage_modifier=12)
+    fight = _state([ally, shielder], [attacker])
+    if not direct:
+        fight.apply_condition(shielder, Condition(name="No Armor", denies_armor=True))
+
+    random.seed(0)
+    take_adversary_turn(attacker, fight)
+
+    assert shielder.stress_marked == 1
+    assert shielder.armor_marked == 0
+    assert shielder.hp_marked == 3
+
+
+@pytest.mark.parametrize(("damage_modifier", "slots"), [(-3, 0), (8, 2)])
+def test_a_redirect_spends_armor_after_flat_damage_reduction(damage_modifier, slots):
+    shielder = _make_level_1_pc(
+        armor_max=4, domain_cards_loadout=[I_AM_YOUR_SHIELD], hope_marked=1, **NOTHING_ELSE,
+    )
+    ally = _wounded_ally(domain_cards_loadout=[RUNE_WARD])
+    attacker = _make_adversary(damage_modifier=damage_modifier)
+    fight = _state([ally, shielder], [attacker])
+
+    random.seed(0)  # Damage die 4, then Ward Die 1.
+    result = take_adversary_turn(attacker, fight)
+
+    assert result.damage_roll.total == damage_modifier + 4
+    assert shielder.hope_marked == 0  # The ward fired.
+    assert shielder.armor_marked == slots
+    assert shielder.hp_marked == 0
+
+
+def test_a_redirect_bypasses_brace_and_forest_sprites_but_an_ordinary_hit_does_not():
+    shielder = _make_level_1_pc(
+        armor_max=6, domain_cards_loadout=[I_AM_YOUR_SHIELD, BRACE], **NOTHING_ELSE,
+    )
+    ally = _wounded_ally(domain_cards_loadout=[FOREST_SPRITES])
+    attacker = _make_adversary(damage_modifier=12, attack_modifier=20)
+    fight = _state([ally, shielder], [attacker])
+    fight.set_token(ally, SPRITES_STANDING, 1)
+
+    random.seed(0)
+    take_adversary_turn(attacker, fight)
+
+    assert shielder.armor_marked == 3
+    assert shielder.stress_marked == 1
+    assert fight.token_count(ally, SPRITES_STANDING) == 1
+
+    fight.last_attacker_of[id(attacker)] = shielder
+    take_adversary_turn(attacker, fight)
+
+    assert shielder.armor_marked == 6
+    assert shielder.stress_marked == 2
+    assert fight.token_count(ally, SPRITES_STANDING) == 0
+    assert shielder.hp_marked == 0
+
+
+@pytest.mark.parametrize(("available", "spent", "aura_left"), [(2, 2, 0), (4, 3, 1)])
+def test_a_redirect_spends_armor_before_shield_aura(available, spent, aura_left):
+    shielder = _make_level_1_pc(
+        armor_max=available, domain_cards_loadout=[I_AM_YOUR_SHIELD], **NOTHING_ELSE,
+    )
+    ally = _wounded_ally(domain_cards_loadout=[SHIELD_AURA])
+    attacker = _make_adversary(damage_modifier=12)
+    fight = _state([ally, shielder], [attacker])
+    fight.set_token(shielder, SHIELD_AURA_WORN, 1)
+
+    random.seed(0)
+    take_adversary_turn(attacker, fight)
+
+    assert shielder.armor_marked == spent
+    assert shielder.hp_marked == 0
+    assert fight.token_count(shielder, SHIELD_AURA_WORN) == aura_left
+
+
+def test_double_swipe_uses_redirect_armor_on_its_combined_hit():
+    shielder = _make_level_1_pc(
+        armor_max=4, domain_cards_loadout=[I_AM_YOUR_SHIELD], **NOTHING_ELSE,
+    )
+    ally = _wounded_ally()
+    attacker = _make_adversary(features=["Double Swipe"], damage_modifier=6, attack_modifier=20)
+    fight = _state([ally, shielder], [attacker], fear=1)
+
+    random.seed(0)  # Double Swipe is offered before the standard attack.
+    take_adversary_turn(attacker, fight)
+
+    assert fight.fear == 0
+    assert shielder.armor_marked == 3
+    assert shielder.hp_marked == 0
 
 
 # --- Forceful Push -----------------------------------------------------------
