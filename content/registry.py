@@ -1,72 +1,13 @@
-"""Every named thing a character sheet carries, and what the simulator does with it.
+"""Register named content's combat hooks and its effect coverage.
 
-A sheet names a lot of content: domain cards, an ancestry, a community, a class,
-a subclass. Some of it changes a fight, some of it can't, and some of it simply
-hasn't been written yet. This module is where all three are declared, so that
-the third is never mistaken for the second.
+Coverage uses four states: Modelled, No effect, Movement, and Insignificant.
+A Modelled effect can run during or between fights or be included in the resolved
+character sheet. Unknown titles and mechanics that still need implementation
+are not coverage states. See the glossary and the effect coverage audit.
 
-## The states
-
-Before this existed, an unimplemented card and a card we'd judged irrelevant
-both looked the same from the outside - a lookup returning nothing. That is a
-bad failure for a tool whose whole claim is being more trustworthy than the
-official Battle Points math, because it hides how much of a character the
-simulator is actually running.
-
-  * MODELLED          - code runs it. Registered with a hook decorator.
-  * NO_COMBAT_EFFECT  - assessed and dismissed: its effect has **no
-                        representation in this simulation**. Declared with
-                        `no_combat_effect(name, reason)`.
-  * INSIGNIFICANT_COMBAT_EFFECT
-                      - assessed and dismissed: its effect *is* represented here,
-                        but is so small it is very unlikely to change an outcome
-                        across a high-N run. The reason says by how much.
-                        Declared with `insignificant_combat_effect(name, reason)`.
-  * OUT_OF_COMBAT     - assessed, and **not a dismissal**: players don't use it
-                        during a fight, they use it between fights. Nothing runs
-                        today because encounters aren't sequenced yet; when they
-                        are, everything here is the to-do list. Declared with
-                        `out_of_combat_ability(name, reason)`.
-  * UNIMPLEMENTED     - not declared at all. Work not done, and it should be
-                        visible in output rather than silently absent.
-
-The two dismissals both run no code; what differs is the judgement recorded, and
-the two claims are genuinely different. The first says the simulator has nothing for
-this effect to touch - a knockback moves a combatant, and no position is
-tracked. Note the scope: that is a statement about *this simulation*, not about
-the game, and a knockback really does change a fight at a table. The second says
-the effect lands squarely on something modelled and then measures it - +1
-expected damage, which threshold bands absorb far more often than not.
-
-So "it's small" settles neither. The first needs the effect to fall entirely
-outside what is modelled; the second needs a number. Neither is ever the
-assistant's call - dismissing content is a judgement about the game, and it
-belongs to the user.
-
-OUT_OF_COMBAT is not a third dismissal, and reading it as one would lose the
-point of it. A Soldier's Bond hands two PCs 3 Hope each: that is neither
-unrepresented nor small, so both dismissals would be false. What is true of it is
-*when* it happens - between fights, never during one. So it records a decision
-with a scheduled home rather than a judgement that nothing is lost.
-
-The extra states also mean a measured decision never has to be parked in
-UNIMPLEMENTED for want of anywhere better, which would misreport it as work
-nobody has done.
-
-**A MODELLED thing must work.** That is the user's standing rule, and the
-`unmodelled` list every hook takes is the clause-sized version of UNIMPLEMENTED:
-it records **work nobody has done yet**, not a decision. A clause left out on
-purpose is not a gap at all - it is one of the dismissals above, and which one is
-a judgement about the game that belongs to the user, exactly as it does for a
-whole feature.
-
-So an awkward clause gets either the machinery it needs or a ruling. Writing
-`unmodelled=["this half does not fire"]` instead is unfinished work with a label
-on it, and the label is the wrong one.
-
-**Nothing here is declared without the user's express consent** - that includes
-adding an entry to an `unmodelled` list. Ask, then write it down. See
-SIMULATION-RULES.md, "Modelled content has no declared gaps".
+Hook registration also records Modelled coverage for the effect it implements.
+Use `cover_effect` and `character_sheet_effect` to describe separate effects
+of the same content. Legacy hook notes do not determine their coverage.
 
 ## One card, one place
 
@@ -99,33 +40,36 @@ _DEFINITION_PACKAGES = ("domain_cards", "features")
 
 
 class Status(Enum):
-    """How much of a named piece of content the simulator runs."""
+    """The four ways an assessed simulation effect can be represented."""
 
     MODELLED = "modelled"
-    NO_COMBAT_EFFECT = "no combat effect"
+    NO_COMBAT_EFFECT = "no effect"
     MOVEMENT = "movement"
-    INSIGNIFICANT_COMBAT_EFFECT = "insignificant combat effect"
-    OUT_OF_COMBAT = "out of combat"
-    UNIMPLEMENTED = "unimplemented"
+    INSIGNIFICANT_COMBAT_EFFECT = "insignificant"
 
     @property
     def is_dismissed(self) -> bool:
         """Assessed and knowingly not run. Nothing about the fight changes."""
         return self in (
             Status.NO_COMBAT_EFFECT,
+            Status.MOVEMENT,
             Status.INSIGNIFICANT_COMBAT_EFFECT,
         )
 
 
 @dataclass(frozen=True)
 class Assessment:
-    """What the simulator does with one named thing off a character sheet."""
+    """What the simulator does with an effect of named content."""
 
     name: str
-    status: Status
+    status: Status | None
     source: str = ""
     reason: str = ""
     unmodelled: tuple[str, ...] = ()
+    effect: str = ""
+    character_sheet: bool = False
+    out_of_combat: bool = False
+    applies_in_vault: bool = False
 
     @property
     def is_complete(self) -> bool:
@@ -342,7 +286,8 @@ class Fight(Protocol):
     def party(self) -> list: ...
 
 
-_assessments: dict[str, Assessment] = {}
+_assessments: dict[str, dict[str, Assessment]] = {}
+_coverage_members: dict[str, tuple[str, list[str]]] = {}
 
 # Hook tables - one per point where content can reach into a fight. There is no
 # "turn action" here on purpose: Daggerheart has no turns, only the spotlight,
@@ -2601,12 +2546,22 @@ def no_combat_effect(name: str, reason: str) -> None:
     _assess(name, Status.NO_COMBAT_EFFECT, _calling_module(), reason=reason)
 
 
-def movement_effect(name: str, reason: str) -> None:
+def character_sheet_effect(
+    name: str, reason: str, *, effect: str = "", applies_in_vault: bool = False
+) -> None:
+    """Assess a permanent modifier already included in the sheet's values."""
+    _assess(
+        name, Status.MODELLED, _calling_module(), reason=reason,
+        effect=effect, character_sheet=True, applies_in_vault=applies_in_vault,
+    )
+
+
+def movement_effect(name: str, reason: str, *, effect: str = "") -> None:
     """Assess content omitted because it depends on untracked positions."""
-    _assess(name, Status.MOVEMENT, _calling_module(), reason=reason)
+    _assess(name, Status.MOVEMENT, _calling_module(), reason=reason, effect=effect)
 
 
-def insignificant_combat_effect(name: str, reason: str) -> None:
+def insignificant_combat_effect(name: str, reason: str, *, effect: str = "") -> None:
     """Declare that `name` reaches the simulation, but by too little to matter.
 
     The difference from `no_combat_effect` is the judgement being recorded, not
@@ -2628,7 +2583,9 @@ def insignificant_combat_effect(name: str, reason: str) -> None:
     `UNIMPLEMENTED`, which reads as work nobody has done. Like every dismissal it
     is the user's call to make, not the assistant's.
     """
-    _assess(name, Status.INSIGNIFICANT_COMBAT_EFFECT, _calling_module(), reason=reason)
+    _assess(
+        name, Status.INSIGNIFICANT_COMBAT_EFFECT, _calling_module(), reason=reason, effect=effect,
+    )
 
 
 def out_of_combat_ability(name: str, reason: str) -> None:
@@ -2655,7 +2612,39 @@ def out_of_combat_ability(name: str, reason: str) -> None:
 
     Like every assessment it is the user's call, not the assistant's.
     """
-    _assess(name, Status.OUT_OF_COMBAT, _calling_module(), reason=reason)
+    _assess(name, None, _calling_module(), reason=reason, out_of_combat=True)
+
+
+def cover_effect(
+    name: str,
+    effect: str,
+    status: Status,
+    reason: str = "",
+    *,
+    out_of_combat: bool = False,
+) -> None:
+    """Assess one named effect independently of the rest of its content."""
+    if not canonical(effect):
+        raise ValueError(f"{name!r} needs a nonempty effect name")
+    if status is not Status.MODELLED and not reason.strip():
+        raise ValueError(f"{name!r} / {effect!r} needs a reason")
+    _assess(
+        name, status, _calling_module(), reason=reason,
+        effect=effect, out_of_combat=out_of_combat,
+    )
+
+
+def cover_member(bundle: str, member: str) -> None:
+    """Include a named spell or feature in a bundle's coverage."""
+    _, members = _coverage_members.setdefault(canonical(bundle), (bundle, []))
+    if all(canonical(existing) != canonical(member) for existing in members):
+        members.append(member)
+
+
+def cover_ability(bundle: str, ability: str, function: Callable) -> None:
+    """Register coverage for a bundle callback without changing its dispatch."""
+    cover_member(bundle, ability)
+    _assess(bundle, Status.MODELLED, function.__module__, effect=ability)
 
 
 def _calling_module() -> str:
@@ -2756,23 +2745,26 @@ def _claim(table: dict[str, Callable], name: str, function: Callable) -> None:
 
 def _assess(
     name: str,
-    status: Status,
+    status: Status | None,
     source: str,
     reason: str = "",
     unmodelled: tuple[str, ...] = (),
+    *,
+    effect: str = "",
+    character_sheet: bool = False,
+    out_of_combat: bool = False,
+    applies_in_vault: bool = False,
 ) -> None:
-    """Record what we do with `name`, merging a second hook on the same name.
-
-    One piece of content can register for more than one hook - something that
-    both softens damage and guards an ally - so two MODELLED declarations merge
-    their gaps rather than colliding. Declaring the same name both modelled and
-    without combat effect is a contradiction and raises.
-    """
-    existing = _assessments.get(canonical(name))
+    """Merge repeated registrations for the same effect, not different effects."""
+    assessments = _assessments.setdefault(canonical(name), {})
+    key = canonical(effect)
+    existing = assessments.get(key)
     if existing is not None and existing.status is not status:
+        old_label = existing.status.value if existing.status is not None else "out of combat"
+        new_label = status.value if status is not None else "out of combat"
         raise ValueError(
-            f"{name!r} is declared both {existing.status.value!r} (in "
-            f"{existing.source}) and {status.value!r} (in {source}). It can only "
+            f"{name!r} / {effect or name!r} is declared both {old_label!r} (in "
+            f"{existing.source}) and {new_label!r} (in {source}). It can only "
             "be one."
         )
 
@@ -2780,15 +2772,22 @@ def _assess(
         unmodelled = tuple(dict.fromkeys(existing.unmodelled + unmodelled))
         reason = reason or existing.reason
         source = existing.source
+        character_sheet |= existing.character_sheet
+        out_of_combat |= existing.out_of_combat
+        applies_in_vault |= existing.applies_in_vault
 
     # Keyed canonically, but the Assessment keeps the spelling it was declared
     # with - that's what a reader of the coverage report should see.
-    _assessments[canonical(name)] = Assessment(
+    assessments[key] = Assessment(
         name=name,
         status=status,
         source=source,
         reason=reason,
         unmodelled=unmodelled,
+        effect=effect,
+        character_sheet=character_sheet,
+        out_of_combat=out_of_combat,
+        applies_in_vault=applies_in_vault,
     )
 
 
@@ -2816,6 +2815,7 @@ def _discover() -> None:
             package = importlib.import_module(package_name)
             for module_info in pkgutil.iter_modules(package.__path__):
                 importlib.import_module(f"{package_name}.{module_info.name}")
+        importlib.import_module("items.consumables")
         _discovered = True
     finally:
         _discovering = False
@@ -2831,16 +2831,10 @@ def refresh() -> None:
 
 
 def assess(name: str) -> Assessment:
-    """What the simulator does with `name` - UNIMPLEMENTED if nobody has said.
-
-    Matched regardless of capitalisation, so a sheet writing "i am your shield"
-    finds the card. An unimplemented result carries the name *as the sheet wrote
-    it*, since that's the string somebody has to go and look for.
-    """
+    """Look up a standalone effect; use `assess_effects` for the whole content."""
     _discover()
-    return _registered(_assessments, name) or Assessment(
-        name=name, status=Status.UNIMPLEMENTED
-    )
+    assessments = _registered(_assessments, name) or {}
+    return assessments.get("") or Assessment(name=name, status=None)
 
 
 def assess_all(names: Iterable[str]) -> list[Assessment]:
@@ -2848,14 +2842,53 @@ def assess_all(names: Iterable[str]) -> list[Assessment]:
     return [assess(name) for name in names]
 
 
-def all_assessments() -> dict[str, Assessment]:
-    """Everything declared anywhere - a copy, so callers can't corrupt the cache.
-
-    Keyed by the name each piece of content was declared with, not the canonical
-    form, so this reads as a catalogue rather than as internal bookkeeping.
-    """
+def all_assessments() -> dict[str, tuple[Assessment, ...]]:
+    """A snapshot of each known title's effect coverage."""
     _discover()
-    return {assessment.name: assessment for assessment in _assessments.values()}
+    names = {key: next(iter(effects.values())).name for key, effects in _assessments.items()}
+    names.update((key, title) for key, (title, _) in _coverage_members.items())
+    return {name: assess_effects(name) or () for name in names.values()}
+
+
+def assess_effects(name: str) -> tuple[Assessment, ...] | None:
+    """Return assessments for known content, or None for an unknown title."""
+    _discover()
+    declared = _registered(_assessments, name)
+    bundle = _registered(_coverage_members, name)
+    if bundle is None:
+        if declared is None:
+            return None
+        # If definitions explicitly name their Modelled combat effects, the
+        # implicit record made by their hooks is not an additional effect.
+        has_named_combat_effects = any(
+            item.effect and item.status is Status.MODELLED
+            and not item.character_sheet and not item.out_of_combat
+            for item in declared.values()
+        )
+        return tuple(
+            item for key, item in declared.items()
+            if key or not has_named_combat_effects or item.status is not Status.MODELLED
+        )
+    title, members = bundle
+    own = declared or {}
+    results = [assessment for key, assessment in own.items() if key]
+    for member in members:
+        if canonical(member) in own:
+            continue
+        child = _registered(_assessments, member)
+        if child is None:
+            raise ValueError(f"{title!r} has no coverage declaration for {member!r}")
+        for assessment in child.values():
+            results.append(
+                Assessment(
+                    title, assessment.status, assessment.source, assessment.reason,
+                    effect=f"{member} / {assessment.effect}" if assessment.effect else member,
+                    character_sheet=assessment.character_sheet,
+                    out_of_combat=assessment.out_of_combat,
+                    applies_in_vault=assessment.applies_in_vault,
+                )
+            )
+    return tuple(results)
 
 
 # --- Lookup ------------------------------------------------------------------

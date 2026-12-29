@@ -36,6 +36,7 @@ from content import (
     apply_ally_on_hit,
     apply_fight_start,
     assess,
+    assess_effects,
     remake_action_roll,
     take_action,
     total_extra_damage,
@@ -438,7 +439,7 @@ def test_tyfars_two_utility_spells_are_declared_against_the_book():
 
     assert "Magic Hand" in gaps
     assert "Mysterious Mist" in gaps
-    assert assess("Magic Hand").status.value == "no combat effect"
+    assert assess("Magic Hand").status.value == "no effect"
 
 
 # --- Book of Sitil: Parallela ------------------------------------------------
@@ -596,15 +597,16 @@ def test_the_spell_only_fires_once():
 
 
 def test_a_book_with_nothing_to_run_is_dismissed_rather_than_missing():
-    """A Grimoire that registered no spell would report the card unimplemented."""
-    assessment = assess("Book of Vagras")
-
-    assert assessment.status.value == "no combat effect"
-    assert assessment.reason
+    effects = assess_effects("Book of Vagras")
+    assert {effect.effect: effect.status.value for effect in effects} == {
+        "Runic Lock": "no effect",
+        "Arcane Door": "movement",
+        "Reveal": "no effect",
+    }
 
 
 def test_reveal_was_ruled_not_to_find_hidden_creatures():
-    assert assess("Reveal").status.value == "no combat effect"
+    assert assess("Reveal").status.value == "no effect"
     assert "Cloaked" in assess("Reveal").reason
 
 
@@ -838,13 +840,14 @@ def test_the_wall_of_flame_deals_one_roll_to_everything_it_caught():
 def test_gifted_tracker_was_dismissed_on_its_trigger_not_its_size():
     assessment = assess("Gifted Tracker")
 
-    assert assessment.status.value == "no combat effect"
+    assert assessment.status.value == "no effect"
     assert "tracked" in assessment.reason
 
 
 def test_mending_touch_waits_for_sequenced_encounters():
-    assert assess("Mending Touch").status.value == "out of combat"
+    assert assess("Mending Touch").out_of_combat
+    assert assess("Mending Touch").status is None
 
 
 def test_final_words_cannot_change_a_fight():
-    assert assess("Final Words").status.value == "no combat effect"
+    assert assess("Final Words").status.value == "no effect"

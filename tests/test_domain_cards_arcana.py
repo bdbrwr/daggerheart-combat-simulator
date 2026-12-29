@@ -1082,7 +1082,7 @@ def test_the_sky_declines_when_no_stress_can_be_paid():
 
 def test_the_two_utility_spells_are_declared_rather_than_absent():
     assert assess("Wall Walk").status is Status.MOVEMENT
-    assert assess("Floating Eye").status.value == "no combat effect"
+    assert assess("Floating Eye").status.value == "no effect"
 
 
 def test_the_level_eight_pair_are_modelled():

@@ -93,7 +93,7 @@ def test_an_unimplemented_name_is_reported_as_the_sheet_wrote_it():
     """
     unknown = assess("No Such CARD")
 
-    assert unknown.status is Status.UNIMPLEMENTED
+    assert unknown.status is None
     assert unknown.name == "No Such CARD"
 
 

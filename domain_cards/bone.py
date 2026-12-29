@@ -65,6 +65,7 @@ from content.aoe import (
 )
 from content.damage_types import damage_type_named
 from content.registry import (
+    character_sheet_effect,
     Fight,
     Holder,
     action,
@@ -700,6 +701,9 @@ def rapid_riposte(
 # --- Bone-Touched ----------------------------------------------------------------
 
 BONE_TOUCHED = "Bone-Touched"
+character_sheet_effect(
+    BONE_TOUCHED, "The sheet's Agility includes the fixed +1 bonus.", effect="Agility",
+)
 
 BONE_TOUCHED_HOPE = 3
 
@@ -1387,7 +1391,7 @@ no_combat_effect(
     "declined. The card is filed whole rather than split.",
 )
 
-no_combat_effect(
+character_sheet_effect(
     "Untouchable",
     "A bonus to Evasion equal to half the holder's Agility. A character sheet "
     "carries Evasion already resolved, exactly as it carries thresholds and "
@@ -1405,6 +1409,9 @@ insignificant_combat_effect(
     "point on a single attack roll, once per rest**: about five percentage "
     "points on one roll in a fight, bought with a Stress that several other "
     "cards want.",
+)
+movement_effect(
+    "Deft Maneuvers", "The fight does not track distance travelled.", effect="Sprint",
 )
 
 insignificant_combat_effect(

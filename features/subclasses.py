@@ -47,8 +47,11 @@ from content.party import in_trouble
 from content.registry import (
     Fight,
     Holder,
+    Status,
     action,
     apply_on_roll,
+    character_sheet_effect,
+    cover_effect,
     extra_damage,
     hope_die_for,
     no_combat_effect,
@@ -583,22 +586,31 @@ no_combat_effect(
 # number already includes it. Declared here so both still reach the coverage
 # report as assessed rather than looking like work nobody has done.
 
-no_combat_effect(
+character_sheet_effect(
     "Unwavering",
     "Stalwart's permanent +1 to damage thresholds. A character sheet carries "
     "its thresholds already resolved, so this is in those numbers - applying it "
     "again at simulation time would count it twice.",
 )
 
-no_combat_effect(
+character_sheet_effect(
     "Battlemage",
     "School of War's additional Hit Point slot. A sheet states its HP maximum "
     "outright, so the extra slot is already in that number.",
 )
 
-no_combat_effect(
+character_sheet_effect(
     "Prepared",
     "School of Knowledge's additional domain card. The sheet's loadout is "
     "written out in full and already includes it, so there is nothing left for "
     "this to add.",
 )
+character_sheet_effect("Stalwart", "The sheet includes +1 to damage thresholds.", effect="Unwavering")
+character_sheet_effect("School of War", "The sheet includes the extra HP slot.", effect="Battlemage")
+character_sheet_effect(
+    "School of Knowledge", "The sheet includes the additional domain card.", effect="Prepared",
+)
+cover_effect("Stalwart", "Iron Will", Status.MODELLED)
+cover_effect("School of War", "Face Your Fear", Status.MODELLED)
+cover_effect("School of Knowledge", "Adept", Status.MODELLED)
+cover_effect("Beastbound", "Companion", Status.MODELLED, "Command the companion to attack.")

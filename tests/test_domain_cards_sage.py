@@ -1537,8 +1537,10 @@ def test_natures_tongue_is_assessed_rather_than_left_missing():
 
 def test_the_level_six_cards_are_out_of_combat_rather_than_dismissed():
     """The state matters: a dismissal would drop both off the sequenced list."""
-    assert assess(CONJURED_STEEDS).status is Status.OUT_OF_COMBAT
-    assert assess(FORAGER).status is Status.OUT_OF_COMBAT
+    assert assess(CONJURED_STEEDS).out_of_combat
+    assert assess(FORAGER).out_of_combat
+    assert assess(CONJURED_STEEDS).status is None
+    assert assess(FORAGER).status is None
 
 
 def test_the_out_of_combat_declarations_say_why():

@@ -28,7 +28,8 @@ from characters.player_character import PlayerCharacter
 from combat.fight import _take_pc_spotlight
 from combat.policy import take_pc_turn
 from combat.state import FightState
-from content import Status, apply_on_roll, assess, find_guard, find_severity_response
+from content import apply_on_roll, assess, find_guard, find_severity_response
+from content.registry import assess_effects
 from content.conditions import CLOAKED
 from content.spellcast import spellcast, trait_action_roll
 from dice.common import AdvantageState
@@ -464,7 +465,7 @@ def test_every_level_one_and_two_card_is_accounted_for():
     missing = [
         card
         for card in slice_of_the_book
-        if assess(card).status is Status.UNIMPLEMENTED
+        if not assess_effects(card)
     ]
 
     assert missing == []

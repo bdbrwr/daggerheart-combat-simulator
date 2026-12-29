@@ -16,16 +16,18 @@ from pathlib import Path
 
 import pytest
 
-from adversaries.registry import find_adversary
+from adversaries.registry import all_adversaries, find_adversary
 from characters.player_character import PlayerCharacter
 from content.registry import (
     Status,
     assess,
     assess_all,
+    assess_effects,
     guard,
     no_combat_effect,
     severity_response,
 )
+from items.registry import all_armor, all_weapons
 from simulation.coverage import CoverageDetail, format_coverage
 
 
@@ -71,10 +73,10 @@ def test_coverage_reports_effective_primary_weapon_and_armor_features(tmp_path):
     path.write_text(json.dumps(sheet))
     report = format_coverage([PlayerCharacter.from_json(path)], detail=CoverageDetail.FULL)
 
-    missing = next(line for line in report.splitlines() if line.lstrip().startswith("unimplemented "))
+    missing = next(line for line in report.splitlines() if line.lstrip().startswith("unknown title"))
     assert "weapon:Test Glow" in missing
     assert "armor:Test Gleam" in missing
-    assert "Test Echo" not in report
+    assert "weapon:Test Echo" in report
     assert "Flexible" not in report
     assert "different character trait" not in report
 
@@ -90,10 +92,10 @@ def test_coverage_reports_effective_primary_weapon_and_armor_features(tmp_path):
 # --- The states --------------------------------------------------------------
 
 
-def test_anything_nobody_declared_is_unimplemented():
+def test_unknown_title_has_no_coverage_status():
     assessment = assess("A Card Nobody Has Written")
 
-    assert assessment.status is Status.UNIMPLEMENTED
+    assert assessment.status is None
     assert assessment.is_complete is False
 
 
@@ -108,11 +110,11 @@ def test_a_dismissed_card_is_not_the_same_as_a_missing_one():
     be Rune Ward, and broke the day Rune Ward was implemented. A real card can
     only ever illustrate "unimplemented" until somebody implements it.
     """
-    dismissed = assess("Bare Bones")
+    dismissed = assess("Floating Eye")
     missing = assess("A Card Nobody Has Written")
 
     assert dismissed.status is Status.NO_COMBAT_EFFECT
-    assert missing.status is Status.UNIMPLEMENTED
+    assert missing.status is None
     assert dismissed.reason  # says why
     assert not missing.reason
 
@@ -176,7 +178,7 @@ def test_hook_returns_the_callback_and_assesses_its_module_at_registration():
     gaps = iter(["softening gap", "another gap"])
     register = severity_response(name, unmodelled=gaps)
 
-    assert assess(name).status is Status.UNIMPLEMENTED
+    assert assess(name).status is None
     assert next(gaps) == "softening gap"
     assert register(softens) is softens
 
@@ -207,6 +209,95 @@ def test_two_different_functions_cannot_claim_one_name():
 # --- The report --------------------------------------------------------------
 
 
+def test_full_coverage_identifies_permanent_equipment_bonus_as_character_sheet():
+    character = _make_character(evasion=10)
+
+    block = format_coverage([character], detail=CoverageDetail.FULL)
+
+    assert any(
+        "Character Sheet" in line and "Flexible" in line for line in block.splitlines()
+    )
+    assert character.evasion == 10
+
+
+def test_coverage_counts_between_fight_setup_as_modelled():
+    pc = _make_character(domain_cards_loadout=["Natural Familiar", "A Soldier's Bond"])
+
+    block = format_coverage([pc], detail=CoverageDetail.FULL)
+
+    assert "Summon before combat (out of combat)" in " ".join(block.split())
+    assert "A Soldier's Bond" not in block
+    assert "unknown title" not in block
+
+
+def test_full_coverage_lists_only_permanent_effects_that_survive_vaulting():
+    pc = _make_character(domain_cards_vault=["Vitality", "Untouchable", "Get Back Up"])
+
+    block = format_coverage([pc], detail=CoverageDetail.FULL)
+
+    assert "Vitality (Character Sheet)" in block
+    assert "Untouchable" not in block
+    assert "Get Back Up" not in block
+
+
+def test_unknown_secondary_weapon_is_diagnosed_without_preventing_the_report():
+    pc = _make_character(secondary_weapon="Uncatalogued Secondary")
+
+    assert any(
+        line.strip().startswith("unknown title") and "Uncatalogued Secondary" in line
+        for line in format_coverage([pc]).splitlines()
+    )
+
+
+def test_ranger_report_names_both_modelled_class_features():
+    pc = _make_character(character_class="Ranger")
+
+    block = format_coverage([pc], detail=CoverageDetail.FULL)
+
+    assert "modelled        Ranger / Hold Them Off" in block
+    assert "modelled        Ranger / Ranger's Focus" in block
+    assert "movement        Ranger / Ranger's Focus / Locate the focus" in block
+
+
+def test_catalogued_adversary_and_gear_feature_titles_have_explicit_coverage_records():
+    catalogues = (*all_adversaries().values(), *all_weapons().values(), *all_armor().values())
+    missing = {
+        feature for entry in catalogues for feature in entry.named_features
+        if not assess_effects(feature)
+    }
+
+    assert missing == set()
+
+
+@pytest.mark.parametrize(("title", "expected"), [
+    ("Ava", {"Power Push", "Ice Spike", "Tava's Armor"}),
+    ("Illiat", {"Slumber", "Arcane Barrage", "Telepathy"}),
+    ("Tyfar", {"Wild Flame", "Magic Hand", "Mysterious Mist"}),
+    ("Sitil", {"Parallela", "Adjust Appearance", "Illusion"}),
+    ("Vagras", {"Runic Lock", "Arcane Door", "Reveal"}),
+    ("Korvax", {"Rune Circle", "Levitation", "Recant"}),
+    ("Norai", {"Mystic Tether", "Fireball"}),
+    ("Grynn", {"Arcane Deflection", "Wall of Flame", "Time Lock"}),
+    ("Exota", {"Repudiate", "Create Construct"}),
+    ("Homet", {"Pass Through", "Plane Gate"}),
+    ("Vyola", {"Memory Delve", "Shared Clarity"}),
+    ("Ronin", {"Eternal Enervation", "Transform"}),
+    ("Yarrow", {"Magic Immunity", "Timejammer"}),
+])
+def test_each_grimoire_spell_has_a_coverage_state(title, expected):
+    effects = assess_effects(f"Book of {title}")
+
+    assert {effect.effect.split(" / ", 1)[0] for effect in effects} == expected
+    assert all(effect.status in Status for effect in effects)
+
+
+def test_coverage_has_only_four_states():
+    assert set(Status) == {
+        Status.MODELLED, Status.NO_COMBAT_EFFECT, Status.MOVEMENT,
+        Status.INSIGNIFICANT_COMBAT_EFFECT,
+    }
+
+
 # Counts are pinned against made-up ancestries and classes rather than real
 # ones. A real name's state changes the moment somebody implements it, and a
 # test that has to be re-counted every time content lands is a test that will
@@ -227,9 +318,9 @@ def test_the_block_counts_each_state_for_each_character():
     block = format_coverage(party, detail=CoverageDetail.FULL)
 
     assert "Kael" in block
-    assert "2 modelled" in block  # Get Back Up, weapon:Reliable
-    assert "2 no effect" in block  # Wildborne, armor:Flexible
-    assert "3 unimplemented" in block  # the three invented names
+    assert "3 modelled" in block  # Get Back Up, Reliable, and Flexible
+    assert "1 no effect" in block  # Wildborne; Flexible is already on the sheet
+    assert "unknown title" in block  # the three invented names
 
 
 def test_the_block_names_what_is_unimplemented():
@@ -237,7 +328,7 @@ def test_the_block_names_what_is_unimplemented():
 
     block = format_coverage(party)
 
-    assert "unimplemented" in block
+    assert "unknown title" in block
     assert "Unwritten Class" in block
     assert "Unwritten Subclass" in block
 
@@ -252,18 +343,21 @@ def test_the_block_reports_movement_separately_from_no_effect():
     block = format_coverage(party)
 
     assert "1 movement" in _counts_for(block, "Kael")
-    assert "3 no effect" in _counts_for(block, "Kael")  # Floating Eye, community, armor
+    assert "2 no effect" in _counts_for(block, "Kael")  # Floating Eye, community
     assert any("movement" in line and "Wall Walk" in line for line in block.splitlines())
     assert any("no effect" in line and "Floating Eye" in line for line in block.splitlines())
 
 
-def test_the_block_spells_out_a_partial_implementation():
-    party = [_make_character(name="Kael", domain_cards_loadout=["I Am Your Shield"])]
+def test_grimoire_spells_report_separate_assessments():
+    party = [_make_character(name="Kael", domain_cards_loadout=["Book of Vagras", "Book of Illiat"])]
 
     block = format_coverage(party, detail=CoverageDetail.FULL)
 
-    assert "gap" in block
-    assert "I Am Your Shield" in block
+    assert "1 movement" in _counts_for(block, "Kael")
+    assert any("movement" in line and "Arcane Door" in line for line in block.splitlines())
+    assert any("no effect" in line and "Runic Lock" in line for line in block.splitlines())
+    assert any("modelled" in line and "Arcane Barrage" in line for line in block.splitlines())
+    assert not any("no effect" in line and line.rstrip().endswith("Book of Vagras") for line in block.splitlines())
 
 
 # --- How much of it prints ---------------------------------------------------
@@ -285,7 +379,7 @@ def _tally_rows(block: str, name: str) -> list[str]:
     return [
         line
         for line in block.splitlines()
-        if line.strip().startswith(name) and "unimplemented" in line
+        if line.strip().startswith(name) and "insignificant" in line
     ]
 
 
@@ -317,7 +411,7 @@ def test_the_default_still_carries_every_state_that_means_something_is_missing()
 
     assert "no effect" in block
     assert "insignificant" in block
-    assert "unimplemented" in block
+    assert "unknown title" in block
     assert "Unwritten Class" in block  # named, not just counted
 
 
@@ -325,7 +419,7 @@ def test_the_full_block_adds_the_modelled_count_and_the_declared_gaps():
     block = _detailed(CoverageDetail.FULL)
 
     assert "modelled" in _counts_for(block, "Kael")
-    assert "gap" in block
+    assert "gap" not in block
     assert "I Am Your Shield" in block
 
 
@@ -335,7 +429,7 @@ def test_a_gap_line_only_appears_for_content_that_declared_one():
 
     block = format_coverage(party, detail=CoverageDetail.FULL)
 
-    assert "2 modelled" in block  # Get Back Up and weapon:Reliable, neither partial
+    assert "3 modelled" in block  # Get Back Up, Reliable, and Flexible
     assert "gap" not in block
 
 
@@ -360,7 +454,7 @@ def test_both_dismissals_are_named_not_only_the_insignificant_one():
         [find_adversary("Jagged Knife Bandit")],
     )
 
-    assert "armor:Flexible" in block  # a no-effect dismissal
+    assert "Wildborne" in block  # a no-effect dismissal
     assert "adversary:From Above" in block  # an insignificant one
 
 
@@ -368,7 +462,7 @@ def test_only_the_opening_sentence_of_a_reason_is_printed():
     """Reasons run to a paragraph; the block would be unreadable carrying all of it."""
     party = [_make_character(name="Kael", domain_cards_loadout=[], **NOWHERE)]
 
-    block = format_coverage(party)
+    block = format_coverage(party, detail=CoverageDetail.FULL)
 
     assert "+1 to Evasion." in block  # armor:Flexible's opening sentence
     assert "count it twice" not in block  # the rest of its argument
@@ -380,7 +474,7 @@ def test_an_unimplemented_name_carries_no_note():
 
     block = format_coverage(party)
     unimplemented = next(
-        line for line in block.splitlines() if "unimplemented   " in line
+        line for line in block.splitlines() if line.lstrip().startswith("unknown title")
     )
 
     assert "Unwritten Class" in unimplemented
@@ -420,21 +514,20 @@ def test_the_block_warns_that_unimplemented_is_not_harmless():
     """Named against the invented sheet, so implementing real content can't silence it."""
     party = [_make_character(name="Kael", **NOWHERE)]
 
-    assert "work not done" in format_coverage(party)
+    assert "no matching declaration" in format_coverage(party)
 
 
 def test_a_fully_covered_party_carries_no_warning():
     """Nothing named at all means nothing missing."""
     bare = _make_character(
-        name="Nobody", ancestry="Bare Bones", community="Bare Bones",
-        character_class="Bare Bones", subclass="Bare Bones", domain_cards_loadout=[],
+        name="Nobody", ancestry="Floating Eye", community="Floating Eye",
+        character_class="Floating Eye", subclass="Floating Eye", domain_cards_loadout=[],
     )
 
     block = format_coverage([bare])
 
-    assert "work not done" not in block
-    # The four invented names, plus Gambeson Armor's Flexible.
-    assert "5 no effect" in block
+    assert "no matching declaration" not in block
+    assert "4 no effect" in block  # The four uses of Floating Eye.
 
 
 def test_the_block_repeats_what_a_sheet_asked_to_ignore():
@@ -448,7 +541,7 @@ def test_the_block_repeats_what_a_sheet_asked_to_ignore():
 
     block = format_coverage(party)
 
-    assert "sheet says" in block
+    assert "note" in block
     assert "Wyrmscale Halfplate" in block
 
 
@@ -484,7 +577,7 @@ def test_a_dismissal_that_is_too_small_to_model_is_not_the_same_as_one_that_cann
     climber = assess("adversary:Climber")
     from_above = assess("adversary:From Above")
 
-    assert climber.status is Status.NO_COMBAT_EFFECT
+    assert climber.status is Status.MOVEMENT
     assert from_above.status is Status.INSIGNIFICANT_COMBAT_EFFECT
     assert climber.status is not from_above.status
     assert from_above.reason  # says how big the effect actually is
@@ -493,7 +586,6 @@ def test_a_dismissal_that_is_too_small_to_model_is_not_the_same_as_one_that_cann
 def test_both_kinds_of_dismissal_count_as_assessed():
     assert Status.NO_COMBAT_EFFECT.is_dismissed is True
     assert Status.INSIGNIFICANT_COMBAT_EFFECT.is_dismissed is True
-    assert Status.UNIMPLEMENTED.is_dismissed is False
     assert Status.MODELLED.is_dismissed is False
 
 
@@ -509,7 +601,7 @@ def test_an_assessed_adversary_raises_no_unimplemented_warning():
     """All three Jagged Knife passives are decided, so nothing is outstanding."""
     block = format_coverage([], [find_adversary("Jagged Knife Bandit")])
 
-    assert "work not done" not in block
+    assert "no matching declaration" not in block
 
 
 def test_copies_of_one_stat_block_are_reported_once():

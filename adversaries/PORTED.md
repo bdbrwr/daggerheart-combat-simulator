@@ -10,8 +10,9 @@ Socials skipped by rule: Courtier, Petty Noble, Merchant, and Yufo. The catalogu
 has one extra entry, Enraged Mountain Troll, an Evolution that is not listed in
 the index. [Tiers 2–4](#outstanding) have not been started.
 
-The batch notes below record what was checked or decided at the time, not the
-current backlog.
+The batch notes below record what was checked or decided at the time. For
+current effect coverage use the [four glossary states](../GLOSSARY.md#simulation-scope);
+for known missing mechanics use the [#25 audit](../docs/EFFECT-COVERAGE-AUDIT.md).
 
 ## How porting works
 

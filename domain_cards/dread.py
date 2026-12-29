@@ -94,6 +94,7 @@ from content.conditions import (
 )
 from content.damage_types import DamageType, types_in
 from content.registry import (
+    movement_effect,
     Fight,
     Holder,
     action,
@@ -714,6 +715,7 @@ def shared_trauma(holder: Holder, fight: Fight) -> bool:
 # --- Terrify ---------------------------------------------------------------------
 
 TERRIFY = "Terrify"
+movement_effect(TERRIFY, "The fight does not track position.", effect="Flee one range")
 
 TERRIFY_STRESS_DIE = 4
 
@@ -1099,6 +1101,10 @@ def dire_strike(attacker: Holder, target, result, fight: Fight) -> None:
 # --- Spectral Mist ---------------------------------------------------------------
 
 SPECTRAL_MIST = "Spectral Mist"
+movement_effect(
+    SPECTRAL_MIST, "The fight does not track movement through obstacles.",
+    effect="Pass through solid objects",
+)
 
 SPECTRAL_MIST_HOPE = 2
 
@@ -1295,6 +1301,7 @@ def darkfire(holder: Holder, fight: Fight) -> bool:
 # --- Jump Scare ------------------------------------------------------------------
 
 JUMP_SCARE = "Jump Scare"
+movement_effect(JUMP_SCARE, "The fight does not track position.", effect="Teleport")
 
 
 def _until_they_mark_hp(already: int):

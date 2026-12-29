@@ -1401,15 +1401,16 @@ def test_a_soldiers_bond_is_recorded_as_an_out_of_combat_ability():
     """Not a dismissal: it is the to-do list for sequenced encounters."""
     assessment = assess(A_SOLDIERS_BOND)
 
-    assert assessment.status is Status.OUT_OF_COMBAT
+    assert assessment.out_of_combat
+    assert assessment.status is None
     assert assessment.reason  # a state that records a decision has to say why
 
 
 def test_out_of_combat_content_is_neither_dismissed_nor_missing():
     assessment = assess(A_SOLDIERS_BOND)
 
-    assert assessment.status.is_dismissed is False
-    assert assessment.status is not Status.UNIMPLEMENTED
+    assert assessment.status is None
+    assert assessment.source
 
 
 def test_the_later_cards_are_modelled():

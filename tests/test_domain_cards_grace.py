@@ -784,7 +784,8 @@ def test_an_ally_hit_that_finished_the_target_calls_for_nothing():
 
 
 def test_inspirational_words_waits_for_sequenced_encounters():
-    assert assess("Inspirational Words").status is Status.OUT_OF_COMBAT
+    assert assess("Inspirational Words").out_of_combat
+    assert assess("Inspirational Words").status is None
 
 
 @pytest.mark.parametrize("card", ["Deft Deceiver", "Tell No Lies"])
@@ -796,7 +797,7 @@ def test_the_two_social_cards_are_declared_rather_than_absent(card):
 
 
 def test_endless_charisma_is_declared_with_a_reason():
-    assert assess(ENDLESS_CHARISMA).status.value == "no combat effect"
+    assert assess(ENDLESS_CHARISMA).status.value == "no effect"
     assert assess(ENDLESS_CHARISMA).reason
 
 
@@ -811,15 +812,13 @@ def test_the_level_ten_pair_are_assessed():
     assert assess("Notorious").reason
 
 
-@pytest.mark.parametrize("card", ["Copycat", "Master of the Craft"])
-def test_the_whole_of_level_nine_is_declared_rather_than_absent(card):
-    """Grace is the fourth domain with a level that reaches no fight at all.
-
-    Both are dismissals rather than gaps, and for reasons the domain hasn't used
-    before - Master of the Craft moves numbers the sheet carries resolved, and
-    Copycat's printed price is a card *level* nothing in the project records.
-    """
+@pytest.mark.parametrize(("card", "status", "on_sheet"), [
+    ("Copycat", Status.MODELLED, True),
+    ("Master of the Craft", Status.MODELLED, True),
+])
+def test_the_whole_of_level_nine_is_declared_rather_than_absent(card, status, on_sheet):
     assessment = assess(card)
 
-    assert assessment.status is Status.NO_COMBAT_EFFECT
+    assert assessment.status is status
+    assert assessment.character_sheet is on_sheet
     assert assessment.reason

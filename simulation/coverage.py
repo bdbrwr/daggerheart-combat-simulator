@@ -1,66 +1,13 @@
-"""How much of a fight the simulator actually runs.
+"""Render effect coverage for the party and opposition.
 
-A win rate is only worth reading if you know what produced it. If half of a
-character isn't implemented, the party in the simulation is weaker than the
-party at the table, and the encounter looks harder than it is - so this block
-belongs next to the numbers, not in a file somebody has to go and find.
-
-The same is true of the other side, and more sharply. An adversary whose Fear
-feature isn't written is a *weaker* adversary, so an unimplemented stat block
-makes an encounter look easier rather than harder. Both sides are printed for
-that reason: the two errors point in opposite directions, and a reader who can
-only see one has no idea which way a number is wrong.
-
-Five states per named thing, from content/registry.py:
-
-  * modelled          - code runs it (possibly with declared gaps)
-  * no effect         - assessed and dismissed: it cannot change a fight
-  * insignificant     - assessed and dismissed: it could, by too little to model
-  * out of combat     - assessed: real, but used between fights rather than in
-                        one. Waiting on sequenced encounters
-  * unimplemented     - nobody has looked at it yet
-
-The distinction the report exists to make is between everything assessed and the
-last one. An assessment costs the results nothing that nobody has looked at.
-"Unimplemented" costs them something nobody has measured, which is why it is the
-only state that prints a warning.
-
-The two dismissals are kept apart because they are different claims - "this
-cannot matter" versus "this matters by about a point of damage" - and a reader
-deciding how far to trust a win rate should be able to see which was made. "Out
-of combat" is a third claim again and not a dismissal at all: the effect is real
-and would change a fight, it just never happens inside one. It prints only when
-a combatant has any, since most carry none.
-
-## How much of it prints
-
-Three levels, chosen on the command line:
-
-  * NONE    - `--no-coverage`. No block at all.
-  * SUMMARY - the default. The three states that mean something *isn't* running:
-              no effect, insignificant, unimplemented. Modelled content is left
-              out, and so are the gaps declared on it.
-  * FULL    - `--full-coverage`. Everything, modelled counts and declared gaps
-              included.
-
-Both dismissals print one line per name with the opening sentence of the reason
-recorded against it. A dismissal's whole content is its reasoning - "this cannot
-matter" and "this matters by about a point of damage" are claims somebody should
-be able to check and disagree with - so a bare count would be asking the reader
-to take it on trust. Unimplemented stays a plain list of names, because there is
-nothing to say about it yet: that's what unimplemented means.
-
-SUMMARY is the default because the block is read to answer one question - what
-is missing from this fight? - and the modelled half answers the opposite one. In
-a real party the declared gaps alone run to twenty-odd lines, which buries the
-handful of entries a reader actually has to act on. They are recorded where the
-content is registered and printed in full on request; nothing is lost, it just
-isn't in the way.
+The default lists deliberate omissions and unknown titles. Full coverage also
+names the Modelled effects and how they are represented. Unknown titles and
+notes about separate implementation work do not count as effect states.
 """
 
 from enum import Enum
 
-from content.registry import Status, assess_all
+from content.registry import Status, assess_effects
 
 WIDTH = 78
 
@@ -100,15 +47,27 @@ def format_coverage(party, adversaries=(), detail: CoverageDetail = CoverageDeta
     # `assessed_features`, not `named_features`: coverage asks how much of a
     # character the simulator runs, which includes their weapon's features even
     # though those are scoped to the weapon rather than dispatched holder-wide.
-    assessed = [
-        (pc.name, assess_all(pc.assessed_features), pc.not_modelled) for pc in party
-    ]
+    assessed = []
+    for pc in party:
+        effects, unknown = _find_effects(pc.assessed_features, vault=pc.domain_cards_vault)
+        excluded = dict(pc.not_modelled)
+        for name in pc.secondary_weapon_features:
+            secondary = assess_effects(name)
+            if secondary is None:
+                unknown.append(name)
+            else:
+                effects.extend(
+                    effect for effect in secondary if effect.character_sheet and effect not in effects
+                )
+                if any(not effect.character_sheet for effect in secondary):
+                    excluded[name] = "Secondary weapon effects do not run; see the coverage audit."
+        assessed.append((pc.name, (effects, unknown), excluded))
     opposition = _distinct(adversaries)
 
     heading = (
         "COVERAGE  (how much of each combatant the simulator runs)"
         if detail is CoverageDetail.FULL
-        else "COVERAGE  (what isn't running; --full-coverage for the rest)"
+        else "COVERAGE  (omissions and unknown titles; --full-coverage for the rest)"
     )
     lines = [heading]
 
@@ -130,14 +89,28 @@ def format_coverage(party, adversaries=(), detail: CoverageDetail = CoverageDeta
             lines.extend(_for_combatant(name, assessments, {}, detail, width))
 
     everything = [a for _, a, _ in assessed] + [a for _, a in opposition]
-    if any(_with_status(a, Status.UNIMPLEMENTED) for a in everything):
+    if any(unknown for _, unknown in everything):
         lines += [
             "",
-            "  Unimplemented is not the same as no effect: it's work not done. On the",
-            "  party's side every entry makes them weaker here than at a table; on the",
-            "  opposition's it makes the encounter easier. The two don't cancel out.",
+            "  Unknown titles have no matching declaration. Check the spelling and",
+            "  the content catalogue before drawing conclusions from the results.",
         ]
     return "\n".join(lines)
+
+
+def _find_effects(names, *, vault=()):
+    effects, unknown = [], []
+    for name in names:
+        found = assess_effects(name)
+        if found is None:
+            unknown.append(name)
+        else:
+            effects.extend(found)
+    for name in vault:
+        for assessment in assess_effects(name) or ():
+            if assessment.applies_in_vault and assessment not in effects:
+                effects.append(assessment)
+    return effects, unknown
 
 
 def _distinct(adversaries) -> list:
@@ -147,11 +120,12 @@ def _distinct(adversaries) -> list:
     the same missing feature three times would say nothing the first line
     didn't. Keyed by name, which is what the registry keys on too.
     """
-    seen: dict[str, list] = {}
+    seen = {}
     for adversary in adversaries:
-        if adversary.name not in seen:
-            seen[adversary.name] = assess_all(adversary.named_features)
-    return list(seen.items())
+        key = (adversary.name, tuple(adversary.named_features))
+        if key not in seen:
+            seen[key] = (adversary.name, _find_effects(adversary.named_features))
+    return list(seen.values())
 
 
 def _name_column(names) -> int:
@@ -160,65 +134,41 @@ def _name_column(names) -> int:
     return max(NAME_WIDTH, longest + NAME_GUTTER)
 
 
-def _for_combatant(name, assessments, excluded, detail, width) -> list[str]:
+def _for_combatant(name, coverage, excluded, detail, width) -> list[str]:
     """One combatant's tally, then the detail worth naming."""
+    assessments, unknown = coverage
     modelled = _with_status(assessments, Status.MODELLED)
     dismissed = _with_status(assessments, Status.NO_COMBAT_EFFECT)
     movement = _with_status(assessments, Status.MOVEMENT)
     minor = _with_status(assessments, Status.INSIGNIFICANT_COMBAT_EFFECT)
-    between = _with_status(assessments, Status.OUT_OF_COMBAT)
-    missing = _with_status(assessments, Status.UNIMPLEMENTED)
-
     # The modelled count is the one figure that says what *is* running, so it
     # only appears at FULL. The rest are the point of the summary.
     counted = f"{len(modelled)} modelled  " if detail is CoverageDetail.FULL else ""
 
-    # Optional counts go last so the preceding columns still line up.
-    also = f"  {len(between)} out of combat" if between else ""
-    if movement:
-        also += f"  {len(movement)} movement"
     lines = [
         f"    {name:<{width}}{counted}"
-        f"{len(dismissed)} no effect  {len(minor)} insignificant  "
-        f"{len(missing)} unimplemented{also}"
+        f"{len(dismissed)} no effect  {len(minor)} insignificant  {len(movement)} movement"
     ]
 
-    if missing:
-        lines.append(_detail("unimplemented", ", ".join(a.name for a in missing)))
+    if unknown:
+        lines.append(_detail("unknown title", ", ".join(dict.fromkeys(unknown))))
 
     # Both dismissals are named *and* carry why, one line each. A count on its
     # own asks the reader to take it on trust, which is the opposite of what this
     # block is for: the whole claim of a dismissal is the reasoning behind it, so
-    # a reader has to be able to see it and go and argue with it. Unimplemented
-    # is the one state with nothing to say - nobody has looked at it yet - so it
-    # stays a plain list of names.
-    for assessment in dismissed:
-        lines.append(_detail("no effect", _described(assessment)))
-    for assessment in movement:
-        lines.append(_detail("movement", _described(assessment)))
-    for assessment in minor:
-        lines.append(_detail("insignificant", _described(assessment)))
-
-    # Named with its reason for the same reason the dismissals are, but making a
-    # different claim: not "this costs you nothing" but "this happens between
-    # fights, and there is nowhere yet for it to happen".
-    for assessment in between:
-        lines.append(_detail("out of combat", _described(assessment)))
-
-    # Gaps hang off content that *is* modelled - a partial implementation saying
-    # what it left out. They belong with the modelled half, so they print at FULL
-    # only. Content with nothing left out declares no gaps and has never printed
-    # a line here.
-    if detail is CoverageDetail.FULL:
-        for assessment in modelled:
-            for gap in assessment.unmodelled:
-                lines.append(_detail("gap", f"{assessment.name}: {gap}"))
+    # a reader has to be able to see it and go and argue with it.
+    for assessment in assessments:
+        if assessment.status is None:
+            continue
+        if assessment.status is Status.MODELLED and detail is not CoverageDetail.FULL:
+            continue
+        lines.append(_detail(assessment.status.value, _described(assessment)))
 
     # Per-character exclusions declared on the sheet itself - homebrew gear,
     # mostly. Shown alongside the registry's verdicts so a reader sees
     # everything left out of this character in one place.
     for excluded_name, reason in excluded.items():
-        lines.append(_detail("sheet says", f"{excluded_name}: {reason}"))
+        lines.append(_detail("note", f"{excluded_name}: {reason}"))
 
     return lines
 
@@ -228,9 +178,16 @@ def _with_status(assessments, status: Status) -> list:
 
 
 def _described(assessment) -> str:
-    """A dismissed name with a one-line note on why it was dismissed."""
+    """The content title, effect, and any reason or representation metadata."""
+    description = assessment.name
+    if assessment.effect:
+        description += f" / {assessment.effect}"
+    if assessment.character_sheet:
+        description += " (Character Sheet)"
+    if assessment.out_of_combat:
+        description += " (out of combat)"
     summary = _summarise(assessment.reason)
-    return f"{assessment.name} - {summary}" if summary else assessment.name
+    return f"{description} - {summary}" if summary else description
 
 
 def _summarise(reason: str) -> str:

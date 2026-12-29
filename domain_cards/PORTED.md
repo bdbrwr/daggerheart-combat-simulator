@@ -6,16 +6,15 @@
 domains and 21 [Dread](#dread) cards. That is roster coverage, not a claim that
 every effect runs or has a settled assessment.
 
-The [coverage report](../simulation/coverage.py) only shows cards named on the
-party's character sheets and still uses the registry's older labels. This ledger
-uses the [glossary's coverage statuses](../GLOSSARY.md#simulation-scope).
-A card can have effects in different statuses. The level tables count each card
-once under its main entry; the [effect notes](#cards-with-more-than-one-status)
-call out clear splits. The runtime can report Movement for separately registered
-names; displaying distinct effects on the same name is tracked in
-[#25](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/25).
-The batch notes preserve the rulings made at the time; the tables above them
-use the current assessments.
+The [coverage report](../simulation/coverage.py) lists the applicable effects
+using the [four coverage states](../GLOSSARY.md#simulation-scope). A card can
+have effects in different states. The level tables count each card once under
+its main entry; the [effect notes](#cards-with-more-than-one-status) call out
+clear splits. In those tables, 📋 means a Modelled effect represented on the
+Character Sheet, and ⏸ marks timing for effects that belong between fights
+but are not implemented. Neither is a fifth state. Use the
+[#25 audit](../docs/EFFECT-COVERAGE-AUDIT.md) for missing mechanics. The batch
+notes preserve the rulings made at the time.
 
 The original nine domains were ported by level so each completed level covered
 every loadout at that level. Dread was added in SRD 2.0 and ported as a single
@@ -62,11 +61,8 @@ The same process the adversary port settled on, and for the same reasons:
   about what can change a fight, not a label for work that has not been done.
   Record the reason when an effect is judged *No effect* or *Insignificant*.
   A missing assessment is not a coverage status.
-- **Check for tests that used the batch's cards as examples of *unimplemented*.**
-  Porting a card turns any such test red, and it has happened twice - Rune Ward
-  was standing in for "nobody has written this" in both `tests/test_coverage.py`
-  and `tests/test_name_matching.py`. Those now use made-up names; if a new one
-  appears, fix the example rather than the assertion.
+- **Use made-up names to test the unknown title diagnostic.** Use real names to
+  verify their assessed effects.
 
 Cards are more policy-heavy than adversary features: nearly every one costs Hope
 or Stress, and choosing to spend those *is* the decision the simulator is
@@ -333,11 +329,11 @@ Rapid Riposte is built so the bonus reaches it for free when it lands.
 
 ### Cards with more than one status
 
-A ✅ means at least one effect runs. The registry still stores clause notes in
-`unmodelled`; that field mixes assumptions, assessed omissions, and real missing
-mechanics. For example, Whirlwind's range uses the Modelled area proxy, Healing
-Hands' HP-only choice is a simulation policy, and I Am Your Shield assumes reach
-rather than checking positions. Those are different things.
+A ✅ means at least one effect runs. The legacy hook notes mix assumptions,
+assessed omissions, and real missing mechanics; they are not status
+declarations. For example, Whirlwind's range uses the Modelled area proxy,
+Healing Hands' HP-only choice is a simulation policy, and I Am Your Shield
+assumes reach rather than checking positions.
 
 | Card | Effect-level assessment |
 |---|---|
