@@ -2,9 +2,20 @@
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
+## Labels on new issues
+
+Every issue needs both a **type** label and a **status** label. Apply both when creating an issue, including sub-issues and wayfinder issues. Choose a type label that matches the primary request:
+
+- `bug`: existing behavior is broken or incorrect.
+- `enhancement`: new behavior, content, or an improvement to an existing capability.
+- `documentation`: primarily a change to written guidance or reference material.
+- `question`: primarily a request for information or clarification.
+
+Choose the status from the [triage labels](triage-labels.md); use `needs-triage` when maintainer evaluation is pending. Keep the type label when the status changes, and add any missing type or status label when triaging an existing issue. Wayfinder and other supplemental labels do not replace either required label. After creating an issue, verify both with `gh issue view <number> --json labels`.
+
 ## Conventions
 
-- **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
+- **Create an issue**: `gh issue create --title "..." --body "..." --label enhancement --label needs-triage`. Substitute the labels that fit the issue. Use a heredoc for multi-line bodies.
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
 - **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>` (database id, as in **Blocking** below). Without sub-issues, put `Part of #<parent>` at the top of the child body.
@@ -42,7 +53,9 @@ Read it as in **Read an issue** above.
 
 Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.
 
-- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. `gh issue create --label wayfinder:map`.
+For this repo, [the issue label policy above](#labels-on-new-issues) overrides Wayfinder's `wayfinder:`-only default. The `wayfinder:` label remains supplemental on both maps and tickets.
+
+- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. Include the map label alongside the usual creation labels, e.g. `gh issue create --label wayfinder:map --label enhancement --label needs-triage`.
 - **Child ticket**: an issue linked to the map as a GitHub sub-issue (see **Make an issue a sub-issue of a parent**). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
 - **Blocking**: see **Blocking** under Conventions.
 - **Frontier query**: list the map's open sub-issues with no assignee and no open blocker, in map order; the first wins. `gh api --paginate repos/{owner}/{repo}/issues/<map>/sub_issues --jq '.[] | select(.state == "open" and (.assignees | length) == 0 and .issue_dependencies_summary.blocked_by == 0) | "#\(.number) \(.title)"'`. Without sub-issues, read the children from the map's task list instead, and drop any with an assignee or an open issue in its `Blocked by` line.

@@ -47,7 +47,7 @@ For implementation, load the OpenCode skill ID `implement` or `implement-spec` (
 
 ### Issue tracker
 
-For GitHub issues in `bdbrwr/daggerheart-combat-simulator`, see [issue-tracker.md](docs/agents/issue-tracker.md).
+Before creating or triaging GitHub issues, read the [issue tracker workflow](docs/agents/issue-tracker.md) and its label requirements.
 
 ### Triage labels
 
