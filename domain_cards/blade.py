@@ -57,11 +57,9 @@ from content.aoe import (
 )
 from content.conditions import FRENZIED, Condition
 from content.registry import (
-    DamagePool,
     Fight,
     Holder,
     action,
-    adjust_damage_pool,
     ally_attack_advantage,
     ally_damage_reduction,
     ally_on_damaged,
@@ -87,6 +85,7 @@ from dice.common import AdvantageState
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
 from dice.duality import DualityOutcome
+from items.weapons import prepare_weapon_damage_pool
 
 # Not Good Enough rerolls any die showing this or less.
 NOT_GOOD_ENOUGH_CEILING = 2
@@ -720,11 +719,9 @@ def glancing_blow(holder: Holder, target, roll, fight: Fight = None) -> None:
     using half your Proficiency."
 
     **Rapid Riposte's damage, off the opposite trigger.** That card answers an
-    attack that failed *against you*; this one answers your own. The pool is built
-    the way `items/weapons.py` builds a swing's - Proficiency dice of the weapon's
-    size, its modifier, then `adjust_damage_pool` asked holder-wide and again for
-    the weapon's own features - so a Greatsword's Massive discards its lowest here
-    exactly as it would on a hit.
+    attack that failed *against you*; this one answers your own. The card shares
+    the standard weapon pool preparation, so a Greatsword's Massive discards its
+    lowest here exactly as it would on a hit.
 
     What is deliberately **not** asked is `total_damage_bonus` and
     `total_extra_damage`: the first is paid "before you make an attack" and has
@@ -750,17 +747,7 @@ def glancing_blow(holder: Holder, target, roll, fight: Fight = None) -> None:
     # Rounded up, per the ruling: `-(-n // 2)` is the floor division the language
     # gives, negated twice.
     dice = -(-holder.proficiency // 2)
-    pool = adjust_damage_pool(
-        holder,
-        weapon,
-        DamagePool(
-            dice_groups=[DiceGroup(count=dice, sides=weapon.damage_die)],
-            drop_lowest=0,
-            modifier=weapon.damage_modifier,
-        ),
-        fight,
-    )
-    pool = adjust_damage_pool(holder, weapon, pool, fight, names=weapon.named_features)
+    pool = prepare_weapon_damage_pool(holder, weapon, fight, dice_count=dice)
 
     holder.spend_stress(1)
     damage = roll_damage(
