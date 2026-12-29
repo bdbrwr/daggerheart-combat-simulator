@@ -124,9 +124,7 @@ def targets_hit(roll, targets: list, evasions: dict[int, int]) -> list:
     ]
 
 
-def reach_outcomes(
-    band: Range, combatants: int, floor: bool = True
-) -> list[tuple[float, int]]:
+def reach_outcomes(band: Range, combatants: int) -> list[tuple[float, int]]:
     """Every reach `band` can produce over a field this size, with its odds.
 
     **One definition of the band rules, read two ways.** `targets_reached` draws
@@ -135,21 +133,14 @@ def reach_outcomes(
     sets of numbers - a rolled count here and three hand-written shares beside
     it - and they drifted apart the moment the spread rolls were added.
 
-    Each outcome is capped at the field size, so no caller has to re-apply that.
-
-    **`floor` is the one thing the two readers disagree about, and they should.**
-    A *count* is floored at 1, because an area effect that caught nobody would be
-    a rounding artefact rather than a decision. A *probability* must not be: the
-    floor would make Close and Very Close certainties over a field of one, so the
-    Faerie could always reach the only other party member. Same band rules, and
-    the floor is a fact about sweeping an area rather than about who is standing
-    where - which is why it is a parameter here instead of two functions.
+    Outcomes can be zero and never exceed the field size. Only an area sweep
+    raises a zero outcome to one, and only on a nonempty field.
     """
     if combatants <= 0:
         return [(1.0, 0)]
 
     def clamped(reached: int) -> int:
-        return min(max(reached, 1 if floor else 0), combatants)
+        return min(max(reached, 0), combatants)
 
     if band is Range.VERY_FAR:
         # The whole field, always - ruled. Very Far is the outermost band the SRD
@@ -214,16 +205,14 @@ def chance_within(band: Range, others: int) -> float:
     there is nothing to measure against, and content should decline rather than
     treat that as certainty.
 
-    Asked **unfloored**, which is the whole reason `reach_outcomes` takes the
-    parameter: the floor at 1 belongs to sweeping an area, and reading it as a
-    likelihood would make a proportional band a certainty whenever the field is
-    small enough for the floor to bite.
+    The floor at 1 belongs to sweeping an area. Applying it here would make a
+    proportional band a certainty whenever the field is small enough for the
+    floor to bite.
     """
     if others <= 0:
         return 0.0
     expected = sum(
-        probability * reached
-        for probability, reached in reach_outcomes(band, others, floor=False)
+        probability * reached for probability, reached in reach_outcomes(band, others)
     )
     return min(expected / others, 1.0)
 
@@ -237,8 +226,7 @@ def targets_reached(band: Range, adversaries: int) -> int:
     still reproducible; what isn't reproducible is one ability always finding
     the field arranged the way it likes.
 
-    Never more than there are, and never fewer than one; `reach_outcomes` holds
-    both the band rules and those bounds.
+    Never more than there are, and never fewer than one on a nonempty field.
     """
     if adversaries <= 0:
         return 0
@@ -249,7 +237,8 @@ def targets_reached(band: Range, adversaries: int) -> int:
     for probability, reached in outcomes:
         cumulative += probability
         if draw < cumulative:
-            return reached
-    # Only reachable on floating-point remainder, where the last outcome is the
-    # one the draw fell inside.
-    return outcomes[-1][1]
+            break
+    else:
+        # A floating-point remainder belongs to the last outcome.
+        _, reached = outcomes[-1]
+    return max(1, reached)

@@ -419,8 +419,9 @@ below a third by its cap.
 should.** A *count* never catches nobody — a sweep that fizzled entirely would be
 a rounding artefact rather than a decision. A *probability* must not inherit
 that: floored, Close and Very Close would be certainties over a field of one, so
-the Faerie could always reach the only other party member. `chance_within` asks
-`reach_outcomes` with `floor=False` for exactly that reason.
+the Faerie could always reach the only other party member. `reach_outcomes`
+returns unfloored counts; only `targets_reached` applies the floor, after
+selecting an outcome on a nonempty field.
 
 > **Known degeneracy at a field of one.** Unfloored, Close's "never all of them"
 > rule leaves nothing for it to reach when there is a single other combatant, so

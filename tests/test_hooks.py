@@ -398,6 +398,8 @@ def test_far_reaches_everyone_unless_the_field_is_strung_out():
         assert targets_reached(Range.FAR, 5) == 5
     with patch("content.aoe.random.random", _spread_roll_fires):
         assert targets_reached(Range.FAR, 5) == 4
+    with patch("content.aoe.random.random", return_value=1.0):
+        assert targets_reached(Range.FAR, 5) == 5
 
 
 def test_close_never_reaches_everyone():
@@ -490,14 +492,11 @@ def test_melee_odds_come_from_the_field_size():
     )
 
 
-def test_melee_odds_do_not_move_when_the_spread_roll_does():
-    """The tell that this is an expectation rather than a sample."""
-    with patch("content.aoe.random.random", _spread_roll_fires):
-        fired = chance_within(Range.MELEE, 4)
-    with patch("content.aoe.random.random", _spread_roll_does_not):
-        did_not = chance_within(Range.MELEE, 4)
-
-    assert fired == did_not
+def test_range_odds_do_not_draw():
+    with patch("content.aoe.random.random") as draw:
+        for band in Range:
+            chance_within(band, 4)
+    draw.assert_not_called()
 
 
 def test_a_proportional_band_is_not_certain_just_because_the_field_is_small():
@@ -527,11 +526,17 @@ def test_the_odds_are_a_probability_at_every_band():
             assert 0.0 <= chance_within(band, count) <= 1.0
 
 
-def test_an_area_effect_always_reaches_at_least_one():
+# A draw of 1.0 forces the floating-point remainder fallback.
+@pytest.mark.parametrize("draw_value", [0.0, 0.999, 1.0])
+@pytest.mark.parametrize("count", [1, 2])
+def test_an_area_effect_always_reaches_at_least_one(draw_value, count):
     for band in Range:
-        assert targets_reached(band, 1) == 1
-        assert targets_reached(band, 2) >= 1
+        with patch("content.aoe.random.random", return_value=draw_value) as draw:
+            assert 1 <= targets_reached(band, count) <= count
+        draw.assert_called_once_with()
 
 
 def test_nobody_to_hit_reaches_nobody():
-    assert targets_reached(Range.FAR, 0) == 0
+    with patch("content.aoe.random.random") as draw:
+        assert targets_reached(Range.FAR, 0) == 0
+    draw.assert_not_called()
