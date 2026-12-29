@@ -76,6 +76,7 @@ from content.aoe import (
     targets_beaten,
     targets_in_area,
 )
+from content.attack_targets import focus_fire_target
 from content.conditions import RESTRAINED, VULNERABLE, Condition, when_the_gm_pays
 from content.damage_types import (
     DamageType,
@@ -287,7 +288,7 @@ def arcane_barrage(caster: Holder, fight: Fight) -> bool:
 
     caster.spend_hope(spend)
     damage = roll_damage(dice_groups=[DiceGroup(count=spend, sides=6)])
-    target = max(targets, key=lambda adversary: adversary.hp_marked)
+    target = focus_fire_target(targets)
     target.take_damage(damage.total, fight, damage_type=DamageType.MAGIC)
     fight.note(
         f"{caster.name} spends {spend} Hope on an Arcane Barrage, "
@@ -1339,10 +1340,8 @@ def sigil_of_retribution(caster: Holder, fight: Fight) -> bool:
     special about it joins the random selection rather than getting a bespoke
     trigger.
 
-    The mark goes on the party's focus target, which is the adversary with the most
-    HP marked - `combat/policy.py`'s rule, **restated** here rather than called,
-    since that module imports this package and the dependency cannot run the other
-    way. The same arrangement Chokehold already uses.
+    The mark goes on the party's focus target, the adversary with the most
+    HP marked.
 
     Declines while a sigil stands. One card, one sigil.
     """
@@ -1355,7 +1354,7 @@ def sigil_of_retribution(caster: Holder, fight: Fight) -> bool:
     if any(fight.token_count(adversary, SIGIL_MARK) for adversary in living):
         return False
 
-    marked = max(living, key=lambda adversary: adversary.hp_marked)
+    marked = focus_fire_target(living)
     fight.set_token(marked, SIGIL_MARK, 1)
     # A fresh sigil starts empty. The dice belong to the previous one, whose
     # adversary is dead - "this effect ends" takes them with it.

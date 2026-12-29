@@ -73,7 +73,12 @@ from content import (
     use_ally_free_abilities,
     use_free_abilities,
 )
-from content.attack_targets import AttackObject, adversary_area_targets, exposed_pcs
+from content.attack_targets import (
+    AttackObject,
+    adversary_area_targets,
+    exposed_pcs,
+    focus_fire_target,
+)
 from content.conditions import BEFORE_AN_ACTION_ROLL, VULNERABLE
 from content.help import help_with_roll
 from content.names import canonical
@@ -122,7 +127,7 @@ FREE_BUDGET_ALONE = 2
 def choose_pc_target(
     state: FightState, pc: PlayerCharacter | None = None
 ) -> Adversary | None:
-    """Which adversary the party attacks: the one closest to going down.
+    """Which adversary the party attacks: the one with the most marked HP.
 
     Focus fire. It's what a party actually does, and it's the choice that
     matters most for balance - every adversary removed early is a whole
@@ -146,7 +151,7 @@ def choose_pc_target(
         if forced is not None:
             return forced
 
-    return max(living, key=lambda adversary: adversary.hp_marked)
+    return focus_fire_target(living)
 
 
 def choose_adversary_target(
