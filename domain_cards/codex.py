@@ -1965,11 +1965,8 @@ UNION_WORTH_IT = 2
 @free(
     TRANSCENDENT_UNION,
     unmodelled=[
-        "The **Stress** half of the union. There is no Stress transfer hook; "
-        "voluntary costs are paid without a fight, and forced Stress uses its "
-        "fight only to check death-move wards when it overflows to HP",
-        "The HP from forced Stress overflow and direct marks such as Spit "
-        "Acid's extra HP does not transfer; see issue #46",
+        "The **Stress** half of the union. Stress itself never transfers; "
+        "only the resulting HP can transfer when forced Stress overflows",
         "Who is 'connected' is the whole conscious party rather than a chosen two "
         "or more. Nothing records which PCs a spell was cast on, and the card is "
         "cast once for the fight",

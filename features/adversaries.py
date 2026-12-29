@@ -452,13 +452,13 @@ def _burn_an_armor_slot(pc, fight: Fight | None) -> bool:
 
     Returns whether a slot was actually marked, which is what a caller with
     something to add on the failing branch needs to know - Spit Acid hands the GM
-    a Fear there and Acidic Form doesn't. The direct HP mark skips HP transfer,
-    but can trigger a death move and checks for wards when a fight is supplied.
+    a Fear there and Acidic Form doesn't. The direct HP mark can transfer and
+    trigger a death move just like HP marked from damage.
     """
     if pc.armor_unmarked > 0:
         pc.mark_armor_slot(1)
         return True
-    pc.mark_hp_and_check_death(1, fight, allow_hp_transfer=False)
+    pc.mark_hp_and_check_death(1, fight)
     return False
 
 
@@ -622,7 +622,7 @@ def spit_acid(adversary, target, fight: Fight):
             continue
         # The Fear is Spit Acid's own, not part of the shared clause - the Oozes'
         # Acidic Form prints the same armor burn without it.
-        fight.note(f"{pc.name} has no armor left to lose, and marks an HP")
+        fight.note(f"{pc.name} has no armor left to lose (Spit Acid: an extra HP)")
         fight.gain_fear()
     return result
 
@@ -1357,8 +1357,8 @@ def bloodsucker(adversary, target, result, fight: Fight) -> None:
     if isinstance(target, AttackObject):
         target.mark_hp(1)
     else:
-        target.mark_hp_and_check_death(1, fight, allow_hp_transfer=False)
-    fight.note(f"{adversary.name} drains {target.name} (Bloodsucker: an extra HP)")
+        target.mark_hp_and_check_death(1, fight)
+    fight.note(f"{adversary.name}'s hit on {target.name} costs an extra HP (Bloodsucker)")
 
 
 # --- Giant Rat ---------------------------------------------------------------
@@ -1688,7 +1688,9 @@ def armor_shredding_shards(
         )
         return
 
-    fight.note(f"{attacker.name} has no armor left to shred, and marks an HP")
+    fight.note(
+        f"{attacker.name} has no armor left to shred (Armor-Shredding Shards: an HP)"
+    )
 
 
 SPITTER = qualified(ADVERSARY, "Spitter")
@@ -3296,7 +3298,7 @@ def acidic_form(adversary, target, result, fight: Fight) -> None:
     if _burn_an_armor_slot(target, fight):
         fight.note(f"{target.name}'s armor sizzles (Acidic Form: an Armor Slot)")
         return
-    fight.note(f"{target.name} has no armor left to burn, and marks an HP")
+    fight.note(f"{target.name} has no armor left to burn (Acidic Form: an extra HP)")
 
 
 ENVELOP = qualified(ADVERSARY, "Envelop")

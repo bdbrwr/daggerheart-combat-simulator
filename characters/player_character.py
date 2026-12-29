@@ -227,7 +227,7 @@ class PlayerCharacter:
         free = self.stress_max - self.stress_marked
         self.stress_marked = min(self.stress_marked + amount, self.stress_max)
         if amount > free:
-            self.mark_hp_and_check_death(1, fight, allow_hp_transfer=False)
+            self.mark_hp_and_check_death(1, fight)
 
     def clear_stress(self, amount: int) -> None:
         self.stress_marked = max(self.stress_marked - amount, 0)
@@ -720,9 +720,7 @@ class PlayerCharacter:
             apply_adversary_on_damaged(self, amount, hp_to_mark, fight)
         return hp_to_mark
 
-    def mark_hp_and_check_death(
-        self, amount: int, fight=None, *, allow_hp_transfer: bool = True
-    ) -> None:
+    def mark_hp_and_check_death(self, amount: int, fight=None) -> None:
         """Mark HP and take the death move if that was the last of it.
 
         Public because HP gets marked by things that aren't damage: Stress that
@@ -730,24 +728,19 @@ class PlayerCharacter:
         the Acid Burrower's Spit Acid. All of them have to be able to be the last
         HP, so none of them may use the raw `mark_hp`.
 
-        Pass `fight` for all three routes in combat so party content can **stop**
-        a death move, like Splendor's *Life Ward*, whose target "clears a Hit
-        Point instead". Without a fight there is no party to offer a ward.
+        Pass `fight` in combat so party content can move the HP before marking
+        it or stop a death move afterward. The bearer marks through the same
+        method and checks for wards that protect them. Without a fight there
+        is no party to offer either effect.
 
         The check is asked before the death move rather than inside
         `avoid_death`, so a prevented death move leaves nothing behind - no
         unconsciousness, no `death_moves` tally, no scar roll.
-
-        Where HP transfer is enabled, party content may move the HP before
-        marking it. The bearer marks through the same method and checks their
-        own wards. Forced Stress overflow and direct marks that previously
-        bypassed transfer still do so, but now check wards in the fight (#46).
         """
-        if allow_hp_transfer:
-            bearer = bearer_of_marked_hp(self, amount, fight)
-            if bearer is not None and bearer is not self:
-                bearer.mark_hp_and_check_death(amount, fight)
-                return
+        bearer = bearer_of_marked_hp(self, amount, fight)
+        if bearer is not None and bearer is not self:
+            bearer.mark_hp_and_check_death(amount, fight)
+            return
 
         self.mark_hp(amount)
         if self.hp_marked >= self.hp_max and not self.unconscious:
