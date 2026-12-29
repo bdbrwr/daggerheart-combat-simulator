@@ -50,7 +50,7 @@ _DEFINITIONS_DIR = Path(__file__).resolve().parent
 # Modules that hold machinery rather than consumable definitions. Importing them
 # would be harmless, but skipping them makes the intent obvious and avoids
 # importing this module from inside itself.
-_NON_DEFINITION_MODULES = frozenset({"registry", "catalogue", "weapons"})
+_NON_DEFINITION_MODULES = frozenset({"registry", "catalogue", "equipment", "weapons"})
 
 _weapons: dict[str, Weapon] = {}
 _armor: dict[str, Armor] = {}

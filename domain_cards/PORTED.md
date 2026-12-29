@@ -343,6 +343,7 @@ mark any number of Armor Slots is not implemented. Those are different things.
 |---|---|
 | **Armorer** | **Character Sheet**: +1 Armor Score. **Out of combat**: restore allies' Armor Slots during downtime. |
 | **Rise Up** | **Character Sheet**: Severe threshold bonus. **Modelled**: the card's recovery effect. |
+| **Versatile Fighter** | **Character Sheet**: choose the weapon's trait with an equipment override. **Modelled**: pay a Stress to maximize a weapon damage die. Maximizing a non-weapon damage die is not implemented. |
 | **Blade-Touched**, **Bone-Touched**, **Splendor-Touched**, **Valor-Touched** | **Character Sheet** for the fixed Severe threshold, Agility, Severe threshold, and Armor Score bonuses respectively. Their triggered effects have Modelled components. |
 | **Bold Presence** | **Modelled**: refuse a condition. **Insignificant**: spend Hope to add Strength to a Presence Roll, as ruled in batch 1. |
 | **Death Grip**, **Shadowbind**, **Vicious Entangle**, **Voice of Dread** | **Modelled**: applying Restrained can make the GM spend Fear to clear it. **No effect**: Restrained's own movement restriction, under the existing ruling. |
@@ -994,7 +995,7 @@ p. 121.
 | Card | Disposition |
 |---|---|
 | **Scramble** (Bl 3) | Modelled. Once per rest, the first incoming hit of the fight is avoided **entirely** - the whole damage is returned, so no Armor Slot is spent either |
-| **Versatile Fighter** (Bl 3) | Modelled. A Stress buys the top face of one damage die, always the die furthest from its own maximum. The trait clause is declared a gap - it is authored in the weapon catalogue |
+| **Versatile Fighter** (Bl 3) | Choose the weapon trait on the character sheet with `equipment.primary_weapon.overrides.trait`, at no Stress cost. Separately, a Stress buys the top face of one damage die on weapon damage rolls, always the die furthest from its own maximum. Non-weapon damage remains a gap. |
 | **Brace** (Bo 3) | Modelled. A Stress marks a second Armor Slot, but only where that slot would actually save an HP |
 | **Tactician** (Bo 3) | Modelled, partial. Lends the holder's best Experience to an ally they are helping. Its Tag Team clause is a declared gap |
 | **Counterspell** (Ar 3) | Modelled. Interrupts one incoming **magic-damage** hit party-wide on a Spellcast Reaction Roll, then vaults itself - and buys itself back for its printed Recall Cost in Stress |

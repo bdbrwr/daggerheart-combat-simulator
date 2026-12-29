@@ -7,9 +7,9 @@ way the book does, and that name resolves here.
 
 ## What is live and what is provenance
 
-A **weapon's** numbers are live. Nothing on a character sheet carries them, so
-the trait a swing rolls, the die it rolls, and its flat bonus all come from this
-catalogue and are used in every attack.
+A **weapon's** numbers are live. The catalogue supplies the defaults for every
+attack; a character sheet can override them for just that equipped weapon
+(`items/equipment.py`).
 
 An **armor's** numbers are not. A sheet stores Armor Score and damage thresholds
 already resolved (see the project's standing rule: any feature whose whole effect

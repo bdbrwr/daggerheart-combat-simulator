@@ -11,6 +11,9 @@ must always be a made-up name**, since any real one stops being an example the
 moment somebody ports it.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 
 from adversaries.registry import find_adversary
@@ -53,6 +56,35 @@ def _make_character(**overrides) -> PlayerCharacter:
     )
     defaults.update(overrides)
     return PlayerCharacter(**defaults)
+
+
+def test_coverage_reports_effective_primary_weapon_and_armor_features(tmp_path):
+    example = Path(__file__).parent.parent / "characters" / "example_character.json"
+    sheet = json.loads(example.read_text())
+    sheet["equipment"] = {
+        "primary_weapon": {"name": "Broadsword", "overrides": {"features": ["Test Glow"]}},
+        "secondary_weapon": {"name": "Broadsword", "overrides": {"features": ["Test Echo"]}},
+        "armor": {"name": "Gambeson Armor", "overrides": {"features": ["Test Gleam"]}},
+    }
+    sheet["domain_cards"]["loadout"] = ["Versatile Fighter"]
+    path = tmp_path / "overridden.json"
+    path.write_text(json.dumps(sheet))
+    report = format_coverage([PlayerCharacter.from_json(path)], detail=CoverageDetail.FULL)
+
+    missing = next(line for line in report.splitlines() if line.lstrip().startswith("unimplemented "))
+    assert "weapon:Test Glow" in missing
+    assert "armor:Test Gleam" in missing
+    assert "Test Echo" not in report
+    assert "Flexible" not in report
+    assert "different character trait" not in report
+
+    sheet["equipment"]["primary_weapon"]["overrides"]["features"] = []
+    sheet["equipment"]["armor"]["overrides"]["features"] = []
+    path.write_text(json.dumps(sheet))
+    cleared = format_coverage([PlayerCharacter.from_json(path)], detail=CoverageDetail.FULL)
+
+    for feature in ("Test Glow", "Test Gleam", "Reliable", "Flexible"):
+        assert feature not in cleared
 
 
 # --- The states --------------------------------------------------------------

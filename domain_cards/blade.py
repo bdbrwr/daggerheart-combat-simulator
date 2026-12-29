@@ -87,7 +87,6 @@ from dice.common import AdvantageState
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
 from dice.duality import DualityOutcome
-from items.registry import find_weapon
 
 # Not Good Enough rerolls any die showing this or less.
 NOT_GOOD_ENOUGH_CEILING = 2
@@ -322,11 +321,6 @@ def scramble(
 @damage_die_maximum(
     VERSATILE_FIGHTER,
     unmodelled=[
-        "'You can use a different character trait for an equipped weapon' - a "
-        "weapon's trait is authored on its catalogue record in items/weapons.json "
-        "and is already the trait this character swings it with, the same way a "
-        "sheet carries its Evasion resolved. Applying the swap here as well "
-        "would count it twice",
         "Damage rolled by anything other than a weapon - a card or a subclass "
         "feature that rolls its own dice doesn't consult this hook, the same gap "
         "Not Good Enough declares",
@@ -340,8 +334,8 @@ def versatile_fighter(holder: Holder, sides: int, result: int, fight: Fight) -> 
     Stress to use the maximum result of one of your damage dice instead of
     rolling it."
 
-    Only the second clause runs; the first is declared above as already resolved
-    in the weapon's catalogue entry.
+    This hook handles only the second clause. The sheet's equipment override
+    supplies the chosen trait before combat, at no Stress cost.
 
     **Which die this is has already been decided.** `maximise_damage_dice` offers
     the dice worst-first - furthest from its own top face - and stops at the first
@@ -417,8 +411,7 @@ def deadly_focus(holder: Holder, target, roll, fight: Fight = None) -> list:
     if fight is None:
         return []
 
-    carried = getattr(holder, "primary_weapon", "")
-    if not carried:
+    if not getattr(holder, "primary_weapon", ""):
         return []
 
     focused = fight.token_count(holder, FOCUSED_ON)
@@ -435,7 +428,7 @@ def deadly_focus(holder: Holder, target, roll, fight: Fight = None) -> list:
         return []
 
     # `discardable=False`, like every die a feature adds to somebody else's roll.
-    return [DiceGroup(count=1, sides=find_weapon(carried).damage_die, discardable=False)]
+    return [DiceGroup(count=1, sides=holder.equipped_primary_weapon.damage_die, discardable=False)]
 
 
 @on_hit(
@@ -757,13 +750,12 @@ def glancing_blow(holder: Holder, target, roll, fight: Fight = None) -> None:
     """
     if fight is None or holder.proficiency <= 0:
         return
-    carried = getattr(holder, "primary_weapon", "")
-    if not carried:
+    if not getattr(holder, "primary_weapon", ""):
         return
     if not holder.will_spend_stress(1):
         return
 
-    weapon = find_weapon(carried)
+    weapon = holder.equipped_primary_weapon
     # Rounded up, per the ruling: `-(-n // 2)` is the floor division the language
     # gives, negated twice.
     dice = -(-holder.proficiency // 2)
@@ -1177,11 +1169,10 @@ def reapers_strike(holder: Holder, target, fight: Fight) -> AttackResult | None:
     if fight is None:
         return None
 
-    carried = getattr(holder, "primary_weapon", "")
-    if not carried:
+    weapon = getattr(holder, "equipped_primary_weapon", None)
+    if weapon is None:
         return None
 
-    weapon = find_weapon(carried)
     if weapon.trait not in holder.traits:
         return None
     if not holder.can_spend_hope(REAPERS_STRIKE_HOPE):
@@ -1294,11 +1285,10 @@ def battle_monster(holder: Holder, target, fight: Fight) -> AttackResult | None:
     if fight is None:
         return None
 
-    carried = getattr(holder, "primary_weapon", "")
-    if not carried:
+    weapon = getattr(holder, "equipped_primary_weapon", None)
+    if weapon is None:
         return None
 
-    weapon = find_weapon(carried)
     if weapon.trait not in holder.traits:
         return None
     if holder.hp_marked < BATTLE_MONSTER_WORTH_IT:

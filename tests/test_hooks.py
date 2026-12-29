@@ -10,7 +10,9 @@ here, so these don't break every time a real card is written. The `damage_bonus`
 and `on_hit` hooks are exercised against the real Body Basher and Whirlwind.
 """
 
+import json
 import random
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -21,6 +23,8 @@ from combat.policy import FREE_BUDGET_ALONE, FREE_BUDGET_BEFORE_A_ROLL, take_pc_
 from combat.state import FightState
 from content import action, free, take_action, use_free_abilities
 from content.aoe import MANY_ADVERSARIES, Range, chance_within, targets_reached
+from content.conditions import Condition
+from dice.common import AdvantageState
 from dice.damage import DiceGroup
 
 FIRED: list[str] = []
@@ -241,6 +245,73 @@ def test_a_spotlight_with_nothing_to_attack_allows_two():
 
 
 # --- Riders ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("has_card", "stress", "last_die", "hp_marked", "stress_after"), [
+    (False, 0, 4, 1, 0),
+    (True, 6, 4, 1, 6),
+    (True, 5, 4, 1, 5),
+    (True, 0, 10, 2, 1),
+])
+def test_standard_turn_uses_equipment_overrides(
+    tmp_path, has_card, stress, last_die, hp_marked, stress_after
+):
+    example = Path(__file__).parent.parent / "characters" / "example_character.json"
+    sheet = json.loads(example.read_text())
+    sheet["proficiency"] = 2
+    sheet["traits"]["finesse"] = 3
+    sheet["stress"]["marked"] = stress
+    sheet["domain_cards"]["loadout"] = ["Not Good Enough"]
+    if has_card:
+        sheet["domain_cards"]["loadout"].append("Versatile Fighter")
+    sheet["equipment"] = {
+        "primary_weapon": {"name": "Broadsword", "overrides": {
+            "trait": "finesse", "damage_die": 10, "damage_modifier": 2,
+            "damage_type": "phy/mag", "features": ["Massive"],
+        }},
+        "secondary_weapon": {"name": "Broadsword", "overrides": {}},
+        "armor": None,
+    }
+    path = tmp_path / "overridden.json"
+    path.write_text(json.dumps(sheet))
+    pc = PlayerCharacter.from_json(path)
+    target = _make_adversary(features=["Arcane Form"], major_threshold=8)
+    state = _state([pc], [target])
+    state.apply_condition(pc, Condition(name="Hobbled Finesse", disadvantage_on=("finesse",)))
+
+    # Hope, Fear, Disadvantage, the two Proficiency dice plus Massive's die,
+    # then Not Good Enough replaces the 1. Only then may the 4 become a 10.
+    with patch("random.randint", side_effect=[8, 6, 2, 1, 4, 5, 7]):
+        result = take_pc_turn(pc, state)
+
+    assert result.attack_roll.trait == "finesse"
+    assert result.attack_roll.modifier == 3  # Neither weapon contributes Reliable.
+    assert result.attack_roll.advantage_state is AdvantageState.DISADVANTAGE
+    assert result.damage_roll.dice_groups == [DiceGroup(count=3, sides=10)]
+    assert result.damage_roll.die_results == [[7, last_die, 5]]
+    assert result.damage_roll.modifier == 2
+    assert target.hp_marked == hp_marked  # Arcane Form resists the new damage type.
+    assert pc.stress_marked == stress_after
+
+
+def test_domain_card_attack_and_rider_use_equipment_overrides(tmp_path):
+    example = Path(__file__).parent.parent / "characters" / "example_character.json"
+    sheet = json.loads(example.read_text())
+    sheet["domain_cards"]["loadout"] = ["Forceful Push", "Deadly Focus"]
+    sheet["equipment"]["primary_weapon"] = {
+        "name": "Broadsword", "overrides": {"trait": "strength", "damage_die": 10},
+    }
+    path = tmp_path / "overridden.json"
+    path.write_text(json.dumps(sheet))
+    pc = PlayerCharacter.from_json(path)
+    target = _make_adversary()
+
+    # Keep Forceful Push before the plain swing in the offered options.
+    with patch("random.shuffle"), patch("random.randint", side_effect=[8, 6, 4, 5, 3]):
+        result = take_pc_turn(pc, _state([pc], [target]))
+
+    assert result.attack_roll.trait == "strength"
+    assert sorted(group.sides for group in result.damage_roll.dice_groups) == [6, 10, 10]
 
 
 def test_body_basher_adds_strength_to_the_damage_roll():

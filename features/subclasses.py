@@ -492,20 +492,19 @@ def _press_the_advantage(
     because only the returned roll reaches it - so it's paid out here. There is
     no matching Fear case to worry about: this is only reached on Hope.
     """
-    from items.registry import find_weapon
     from items.weapons import attack_with
 
     apply_on_roll(ranger, commanded.attack_roll, fight)
     ranger.gain_hope(1)
 
-    if not getattr(ranger, "primary_weapon", ""):
+    swung = getattr(ranger, "equipped_primary_weapon", None)
+    if swung is None:
         return commanded
 
     fight.note(f"{ranger.name} presses the companion's advantage")
     # Resolved before the dispatch rather than inside the call, so the
     # holder-wide roll bonus can be told which trait the swing rolls - the same
     # arrangement `combat/policy.py`'s weapon option uses.
-    swung = find_weapon(ranger.primary_weapon)
     return attack_with(
         ranger,
         swung,
