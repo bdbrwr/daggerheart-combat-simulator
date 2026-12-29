@@ -57,6 +57,7 @@ from content.aoe import (
 )
 from content.conditions import FRENZIED, Condition
 from content.registry import (
+    character_sheet_effect,
     Fight,
     Holder,
     action,
@@ -92,6 +93,10 @@ NOT_GOOD_ENOUGH_CEILING = 2
 
 SCRAMBLE = "Scramble"
 VERSATILE_FIGHTER = "Versatile Fighter"
+character_sheet_effect(
+    VERSATILE_FIGHTER, "Use the weapon trait chosen in the equipment override.",
+    effect="Alternate weapon trait",
+)
 DEADLY_FOCUS = "Deadly Focus"
 CHAMPIONS_EDGE = "Champion's Edge"
 
@@ -624,7 +629,7 @@ def rage_up(holder: Holder, target, fight: Fight = None) -> int:
     return bonus
 
 
-no_combat_effect(
+character_sheet_effect(
     "Vitality",
     "Two of - one Stress slot, one Hit Point slot, +2 damage thresholds - gained "
     "permanently when the card is chosen, after which it goes into the vault for "
@@ -633,9 +638,10 @@ no_combat_effect(
     "count it twice; the same reason At Ease, Battlemage and Fortified Armor are "
     "declared rather than run. The vaulting makes it plainer still: the card does "
     "not even occupy a loadout slot during the fight it is paying for.",
+    applies_in_vault=True,
 )
 
-no_combat_effect(
+character_sheet_effect(
     "Fortified Armor",
     "A +2 bonus to damage thresholds while wearing armor. A character sheet "
     "carries its thresholds already resolved, exactly as it carries Evasion and "
@@ -649,6 +655,10 @@ no_combat_effect(
 # --- Blade-Touched ---------------------------------------------------------------
 
 BLADE_TOUCHED = "Blade-Touched"
+character_sheet_effect(
+    BLADE_TOUCHED, "Add Proficiency to the sheet's Severe damage threshold.",
+    effect="Severe threshold",
+)
 
 BLADE_TOUCHED_ATTACK = 2
 

@@ -931,6 +931,7 @@ def midnight_touched_bites(
 # --- Vanishing Dodge -------------------------------------------------------------
 
 VANISHING_DODGE = "Vanishing Dodge"
+movement_effect(VANISHING_DODGE, "The fight does not track position.", effect="Teleport")
 
 
 @attack_missed(

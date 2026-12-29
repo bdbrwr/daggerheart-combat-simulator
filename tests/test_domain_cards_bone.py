@@ -1223,7 +1223,8 @@ def test_spit_acids_extra_hp_is_marked_before_a_missed_pc_can_redirect():
 
 
 def test_untouchable_is_already_in_the_sheets_evasion():
-    assert assess("Untouchable").status is Status.NO_COMBAT_EFFECT
+    assert assess("Untouchable").status is Status.MODELLED
+    assert assess("Untouchable").character_sheet
 
 
 @pytest.mark.parametrize("card", ["Deft Maneuvers", "I See It Coming"])

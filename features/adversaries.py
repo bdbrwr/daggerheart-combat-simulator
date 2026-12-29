@@ -72,6 +72,7 @@ from content.conditions import (
 from content.damage_types import BOTH, RESISTED, DamageType, includes
 from content.names import ADVERSARY, canonical, qualified
 from content.registry import (
+    movement_effect,
     Fight,
     action,
     activation_limit,
@@ -10045,19 +10046,18 @@ out_of_combat_ability(
 )
 
 
-no_combat_effect(
+movement_effect(
     qualified(ADVERSARY, "Creeping Fire"),
-    "The Red Ooze can only move within Very Close range, and lights any "
-    "flammable object it touches on fire. Both halves are movement and terrain, "
-    "and neither has any representation here - unlike Consume Kindling there is "
-    "no mechanical benefit attached that could be modelled in the trigger's "
-    "place. Note the first half is a *restriction* on the Ooze rather than a "
-    "threat, so leaving it out if anything flatters the Ooze less than modelling "
-    "it would: its printed attack is already Melee, so the cap would change "
-    "nothing even if positions were tracked.",
+    "The Red Ooze can only move within Very Close range. The fight does not track position.",
+    effect="Limit travel",
+)
+movement_effect(
+    qualified(ADVERSARY, "Creeping Fire"),
+    "The Ooze lights flammable objects it touches. The fight does not track terrain.",
+    effect="Ignite flammable objects",
 )
 
-no_combat_effect(
+movement_effect(
     qualified(ADVERSARY, "Maintain Distance"),
     "After making a standard attack, the Harrier can move anywhere within Far "
     "range. The whole of the effect is where the Harrier ends up, and no "
@@ -10066,7 +10066,7 @@ no_combat_effect(
     "gap again - and none of that has any representation here.",
 )
 
-no_combat_effect(
+movement_effect(
     qualified(ADVERSARY, "Shield Wall"),
     "A creature trying to move within Very Close range of the Guard must succeed "
     "on an Agility Roll, at a Difficulty that rises with the number of Bladed "
@@ -10076,7 +10076,7 @@ no_combat_effect(
     "representation in the simulation rather than a small one.",
 )
 
-no_combat_effect(
+movement_effect(
     qualified(ADVERSARY, "Overwhelming Force"),
     "Targets who mark HP from the Bear's standard attack are knocked back to "
     "Very Close range. The whole of the effect is where a combatant ends up, and "
@@ -10086,7 +10086,7 @@ no_combat_effect(
     "representation of that, not that the feature is inert in the game.",
 )
 
-no_combat_effect(
+movement_effect(
     qualified(ADVERSARY, "Climber"),
     "Traversing terrain that would slow something else down. It changes where "
     "an adversary can get to in the fiction, never what happens once a fight "

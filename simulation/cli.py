@@ -179,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if arguments.play_by_play:
         output = "\n\n".join(
-            _narrate(variation, arguments.seed)
+            _narrate(variation, arguments.seed, _coverage_detail(arguments))
             for experiment in experiments
             for variation in experiment.variations
         )
@@ -232,12 +232,9 @@ def _run_and_compare(
     a table mixing two unrelated experiments would invite exactly the comparison
     the file boundary exists to prevent.
 
-    Coverage follows the reports - it's the context a win rate has to be read
-    against, since unimplemented content on the party's side makes an encounter
-    look harder than it is and unimplemented content on the opposition's makes it
-    look easier. Printed once per distinct pairing of party and opposition rather
-    than once per variation, since variations usually share both, but never
-    skipped for a variation that changes either.
+    Coverage follows the reports. Variations can keep the same combatant names
+    but override their feature lists, so only identical coverage blocks are
+    suppressed.
 
     How much of it prints is `--no-coverage` / `--full-coverage`; see
     simulation/coverage.py. At NONE the block comes back empty and simply isn't
@@ -252,19 +249,12 @@ def _run_and_compare(
             summaries.append(run_simulation(variation, runs=runs, seed=seed))
             blocks.append(format_report(summaries[-1]))
 
-            # Keyed on both sides: two variations sharing a party but fielding
-            # different stat blocks have different coverage, and the opposition's
-            # is the half that says whether an encounter is easier than it reads.
-            fielded = (
-                tuple(variation.party),
-                tuple(group.adversary.name for group in variation.groups),
-            )
-            if fielded not in shown:
-                shown.add(fielded)
+            if coverage is not CoverageDetail.NONE:
                 block = format_coverage(
                     variation.spawn_party(), variation.spawn_adversaries(), coverage
                 )
-                if block:
+                if block not in shown:
+                    shown.add(block)
                     blocks.append(block)
 
         if len(summaries) > 1:
@@ -329,7 +319,7 @@ def _named_party(variation) -> str:
     return ", ".join(pc.name for pc in variation.spawn_party()) or "(nobody)"
 
 
-def _narrate(encounter, seed: int | None) -> str:
+def _narrate(encounter, seed: int | None, coverage: CoverageDetail) -> str:
     """One fight, told line by line, with the result underneath.
 
     Seeded here rather than by the runner because this doesn't go through it -
@@ -341,15 +331,16 @@ def _narrate(encounter, seed: int | None) -> str:
 
     result = run_fight(encounter, logging=True)
     described = f"seed {seed}" if seed is not None else "unseeded"
-    return "\n".join(
-        [
-            f"{encounter.title} - one fight ({described})",
-            "-" * 78,
-            *result.log,
-            "-" * 78,
-            repr(result),
-        ]
-    )
+    lines = [
+        f"{encounter.title} - one fight ({described})",
+        "-" * 78,
+        *result.log,
+        "-" * 78,
+        repr(result),
+    ]
+    if coverage is CoverageDetail.FULL:
+        lines += ["", format_coverage(encounter.spawn_party(), encounter.spawn_adversaries(), coverage)]
+    return "\n".join(lines)
 
 
 def _save(output: str, directory: str, names: list[str]) -> Path:

@@ -77,6 +77,9 @@ from content.conditions import (
 from content.damage_types import DamageType, types_in
 from content.grimoire import Grimoire
 from content.registry import (
+    Status,
+    cover_effect,
+    insignificant_combat_effect,
     Fight,
     Holder,
     action,
@@ -256,6 +259,9 @@ def force_of_nature_cannot_be_held(
 # --- Tempest ---------------------------------------------------------------------
 
 TEMPEST = "Tempest"
+movement_effect(
+    TEMPEST, "The fight does not track changes in range.", effect="Hurricane movement restriction",
+)
 
 BLIZZARD = "Blizzard"
 HURRICANE = "Hurricane"
@@ -774,6 +780,15 @@ def fire_flies(caster: Holder, target, fight: Fight) -> AttackResult | None:
 # --- Natural Familiar --------------------------------------------------------
 
 NATURAL_FAMILIAR = "Natural Familiar"
+cover_effect(
+    NATURAL_FAMILIAR, "Summon before combat", Status.MODELLED,
+    "A loadout holder starts the fight with a familiar.", out_of_combat=True,
+)
+cover_effect(NATURAL_FAMILIAR, "Flanking damage", Status.MODELLED, "Adds a d6 to damage.")
+cover_effect(
+    NATURAL_FAMILIAR, "Scouting", Status.NO_COMBAT_EFFECT,
+    "The familiar's scouting changes no tracked fight outcome.",
+)
 
 # The familiar itself, once it's out. A token rather than a combatant: nothing
 # can target it, so it has no state of its own worth tracking.
@@ -1011,6 +1026,7 @@ def towering_stalk(caster: Holder, target, fight: Fight) -> AttackResult | None:
 # --- Death Grip --------------------------------------------------------------
 
 DEATH_GRIP = "Death Grip"
+movement_effect(DEATH_GRIP, "The fight does not track position.", effect="Pull")
 
 # The Reaction Roll the vines force, printed on the card.
 DEATH_GRIP_DIFFICULTY = 13
@@ -1377,6 +1393,10 @@ def _thorns_worth_spending(target, amount: int, tokens: int) -> int:
 # --- Wild Fortress -------------------------------------------------------------
 
 WILD_FORTRESS = "Wild Fortress"
+movement_effect(
+    WILD_FORTRESS, "The fight does not track positions in or around the dome.",
+    effect="Dome position and voluntary entry or exit",
+)
 
 WILD_FORTRESS_DIFFICULTY = 13
 WILD_FORTRESS_HOPE = 2
@@ -1947,17 +1967,16 @@ no_combat_effect(
 
 out_of_combat_ability(
     "Conjured Steeds",
-    "Spend any number of Hope to conjure that many steeds the party rides until "
-    "their next long rest or the steeds take any damage. Two of its three clauses "
-    "are travel - double land speed, and moving within Far range without a roll - "
-    "and the third is a real combat trade the simulator could express outright: a "
-    "rider takes -2 on attack rolls and gains +2 on damage rolls. So this is not a "
-    "dismissal, and filing it as one would have been false in both directions. "
-    "What is true of it is *when* it is cast: conjuring mounts is something a "
-    "party does on the road, and the ridden state is what they would carry into "
-    "the fight at the far end of it. The user ruled it into this state on that "
-    "reading, so it joins the sequenced-encounter list rather than being written "
-    "as something cast mid-fight.",
+    "Spend Hope to conjure steeds before combat; the mounted state would carry "
+    "into the next fight.",
+)
+movement_effect(
+    "Conjured Steeds", "Doubles land speed and allows movement within Far without a roll.",
+    effect="Mounted travel",
+)
+insignificant_combat_effect(
+    "Conjured Steeds", "A mounted rider trades −2 to attack rolls for +2 to damage rolls.",
+    effect="Mounted attack trade",
 )
 
 out_of_combat_ability(

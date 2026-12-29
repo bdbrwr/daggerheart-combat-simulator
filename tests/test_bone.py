@@ -285,7 +285,8 @@ def test_opening_on_one_adversary_does_not_mark_another_as_opened():
 
 
 def test_untouchable_is_already_in_the_sheets_evasion():
-    assert assess("Untouchable").status is Status.NO_COMBAT_EFFECT
+    assert assess("Untouchable").status is Status.MODELLED
+    assert assess("Untouchable").character_sheet
 
 
 @pytest.mark.parametrize("card", ["Deft Maneuvers", "I See It Coming"])

@@ -960,20 +960,20 @@ feature. The porting ledgers use these labels:
   damage is Modelled.
 - **Insignificant**: assessed and omitted because the effect is too small to
   model. Record the reason and the size of the effect.
-- **Out of combat**: describes when the effect takes place, not whether the
-  simulator represents it. The ledgers use this label for effects that take
-  place between fights and can change the starting state of the next fight.
-- **Character Sheet**: the fight reads the resolved value from the sheet;
-  applying the effect again would count it twice.
+**Out of combat** is timing, not a state. An effect that runs between fights
+is Modelled, just as an effect that runs in combat is. **Character Sheet**
+describes the source of a Modelled permanent bonus: the fight reads the
+resolved starting value, so applying the bonus again would count it twice.
 
 Ask before dismissing an effect or recording a deliberate omission. A missing
 or unresolved mechanic is not a coverage status. Keep it visible without
 calling it *No effect* or *Insignificant* just because it does not run today.
 
-The runtime report has not migrated: `content/registry.py` stores one status per
-name, has no *Character Sheet* status, and reports unknown names as
-`unimplemented`. Its `unmodelled` notes are not effect-level assessments. See
-the [domain-card ledger](domain_cards/PORTED.md) for the documentation-side mapping.
+Effect declarations in [`content/registry.py`](content/registry.py) supply the
+[coverage report](simulation/coverage.py). An unknown title is a name lookup
+diagnostic, not a state. Implementation notes may describe approved proxies,
+limitations, or previously documented gaps; they are not effect assessments.
+See the [#25 audit](docs/EFFECT-COVERAGE-AUDIT.md) for known missing mechanics.
 
 The rules below describe limits of the current simulator. Listing a rule here
 does not, by itself, assess it as *No effect* or *Insignificant*.
@@ -998,8 +998,8 @@ does not, by itself, assess it as *No effect* or *Insignificant*.
   Fear on Experiences, even when another activation is unavailable. Experiences
   are preserved in catalogue notes for reference, not used as mechanics.
 - **Adversary `type` is data only.** The SRD gives a type no rules of its own — "an adversary's type represents the role they play in a conflict", then one descriptive line each. Everything mechanical that sounds like a type is printed as a named *feature* (`Minion (X)`, `Horde (X)`, `Relentless (X)`, `Slow`, `Arcane Form`, `Armored Carapace` are all SRD example passives), so the fight loop never reads `Adversary.type`. It is carried because it's on the printed page and because it's what "Social adversaries aren't ported" keys on — see `adversaries/PORTED.md`
-- **Adversary passive features** — named in `adversaries/srd.json` rather than sitting in a code comment, so they reach the coverage block. All three Jagged Knife passives are assessed in `features/adversaries.py`: *Climber* has no combat effect, and *From Above* (+1 expected damage) and *Unseen Strike* (+2) are declared **insignificant**, because damage reaches HP through threshold bands and a bump that size lands within a band far more often than across one. Neither is left *unimplemented* — that state is for work nobody has done, not for a decision
-- **Most of the SRD armor table.** Only what the current sheets equip is catalogued in `items/srd.json`. Fortified, Resilient, Shifting, Impenetrable, Painful, Hopeful, Burning and the rest are real mechanics with nothing behind them yet — an armor naming one reports as unimplemented the moment it's equipped
+- **Adversary passive features** — the Jagged Knife *Climber* is **Movement**; *From Above* (+1 expected damage) and *Unseen Strike* (+2) are **Insignificant** under the existing threshold-band ruling. Their declarations are in `features/adversaries.py`.
+- **Most of the SRD armor table.** Only what the current sheets equip is catalogued in `items/srd.json`. Dynamic features such as Resilient, Shifting, Impenetrable, Painful, Hopeful, and Burning are tracked in [#72](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/72). If an equipment entry names a feature the registry cannot match, the report shows an unknown title.
 - **Armor Score and armor thresholds are never read from the catalogue.** A sheet carries them already resolved (see the standing rule on sheet-resolved values), so `items/*.json` records them as provenance only. The consequence is that a sheet whose numbers don't match the armor it names will not be caught
 - **Subclass features above the foundation tier.** Specialization (level 5) and mastery (level 8) features are declared as gaps on each subclass rather than implemented, since the current party has neither tier
 - **Nothing ever attacks the Beastbound companion**, so its Stress, and dropping out of the scene when its last Stress is marked, don't exist here. It contributes damage and carries no risk

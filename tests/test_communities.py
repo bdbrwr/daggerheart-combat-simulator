@@ -99,7 +99,7 @@ def test_the_communities_nobody_looked_up_stay_unimplemented():
 def test_the_communities_ruled_out_are_recorded_as_such():
     """Dismissed by the user's ruling, not left silently absent."""
     for community in ("Wildborne", "Wanderborne"):
-        assert assess(community).status.value == "no combat effect"
+        assert assess(community).status.value == "no effect"
         assert assess(community).reason
 
 

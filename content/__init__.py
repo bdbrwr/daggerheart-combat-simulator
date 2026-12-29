@@ -57,6 +57,7 @@ from .registry import (
     apply_stress_marked,
     assess,
     assess_all,
+    assess_effects,
     attack_advantage,
     attack_advantage_against,
     attack_area,

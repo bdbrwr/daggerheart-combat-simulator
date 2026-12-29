@@ -36,6 +36,7 @@ from content import (
     soften_damage,
 )
 from content.damage_types import damage_type_named, reduced
+from content.names import CONSUMABLE, qualified
 from content.registry import ArmorSlotPolicy
 from items.catalogue import Armor, Weapon
 from items.equipment import sheet_armor, sheet_weapon
@@ -487,7 +488,25 @@ class PlayerCharacter:
         weapon feature nobody has implemented is missing from the fight whether
         or not it is holder-scoped.
         """
-        return [*self.named_features, *self.weapon_features]
+        consumables = [
+            qualified(CONSUMABLE, item["name"])
+            for item in self.consumables
+            if item.get("quantity", 0) > 0
+        ]
+        return [*self.named_features, *self.weapon_features, *consumables]
+
+    @property
+    def secondary_weapon_features(self) -> list[str]:
+        """Coverage input only: the secondary weapon is not used in combat."""
+        weapon = self.secondary_weapon
+        if isinstance(weapon, Weapon):
+            return weapon.named_features
+        if not weapon:
+            return []
+        try:
+            return find_weapon(weapon).named_features
+        except KeyError:
+            return [qualified("secondary weapon", weapon)]
 
     @property
     def is_conscious(self) -> bool:

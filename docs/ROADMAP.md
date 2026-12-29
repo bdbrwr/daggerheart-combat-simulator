@@ -21,9 +21,9 @@ Player-side gaps remain visible in the
 [domain-card ledger](../domain_cards/PORTED.md) and
 [Simulation Rules](../SIMULATION-RULES.md#3-coverage-and-rules-outside-the-current-model).
 This roadmap does not commit to a complete player-content port.
-Use [effect-level coverage reporting](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/25)
-to reconcile coverage labels across the glossary, ledgers, registry, and
-runtime report rather than tracking a separate status audit.
+The [effect coverage audit](EFFECT-COVERAGE-AUDIT.md) records the gaps found in
+[#25](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/25). Fixes
+belong in their own issues, not in the coverage state vocabulary.
 
 ### Adversaries
 

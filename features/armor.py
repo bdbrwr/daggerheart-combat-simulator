@@ -21,13 +21,12 @@ left to do here and is declared at the bottom of this module. The features that
 bulk of the SRD's list: Fortified, Resilient, Shifting, Impenetrable, Painful,
 Hopeful, Burning and the rest are real mechanics that no sheet can carry.
 
-Only what the current sheets equip is implemented. Everything else in the SRD
-armor table is deliberately absent rather than declared, so it reports as
-*unimplemented* the moment somebody equips it - which is the honest answer.
+Only what the current sheets equip is implemented. Unsupported armor mechanics
+are tracked in #72. A feature name with no declaration is an unknown title.
 """
 
 from content.names import ARMOR, qualified
-from content.registry import Holder, no_combat_effect, severity_response
+from content.registry import Holder, character_sheet_effect, no_combat_effect, severity_response
 
 # Reinforced's bump, kept as a constant so the interpretation below has a name.
 REINFORCED_THRESHOLD_BONUS = 2
@@ -94,7 +93,7 @@ def reinforced(
 # Declared so they still reach the coverage report as assessed rather than
 # looking like work nobody has done.
 
-no_combat_effect(
+character_sheet_effect(
     qualified(ARMOR, "Flexible"),
     "+1 to Evasion. A character sheet carries its Evasion already resolved, so "
     "this is in that number - applying it again would count it twice.",

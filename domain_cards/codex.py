@@ -88,11 +88,14 @@ from content.grimoire import Grimoire
 from content.registry import (
     Fight,
     Holder,
+    Status,
     action,
     ally_damage_reduction,
     ally_on_damaged,
     ally_on_hit,
     ally_on_roll,
+    cover_effect,
+    cover_member,
     extra_damage,
     free,
     hope_die_for,
@@ -532,20 +535,11 @@ movement_effect(
 
 # --- Book of Vagras ----------------------------------------------------------
 #
-# The one card in the batch with nothing implemented. All three of its spells are
-# utility, so the *book* is declared rather than built - a Grimoire with no spell
-# registered would report the card as unimplemented, which is exactly the wrong
-# answer for something that has been read and assessed.
+# All three spells are assessed even though the book has no combat hooks.
 
-no_combat_effect(
-    "Book of Vagras",
-    "All three spells are utility. Runic Lock seals an object; Arcane Door opens "
-    "a portal to a point within Far range; Reveal uncovers anything magically "
-    "hidden within Close range. Reveal was the one worth arguing about - the "
-    "simulator models Hidden, and the Jagged Knife Shadow's Cloaked prints no "
-    "way to be found - and it was ruled to find objects rather than creatures, "
-    "so Cloaked stays un-findable.",
-)
+for spell in ("Runic Lock", "Arcane Door", "Reveal"):
+    cover_member("Book of Vagras", spell)
+
 no_combat_effect(
     "Runic Lock",
     "Locks an object that can close. There are no objects in a simulated fight.",
@@ -853,6 +847,7 @@ def _fireball_lands_on(
 GRYNN = Grimoire("Book of Grynn")
 
 ARCANE_DEFLECTION = "Arcane Deflection"
+cover_effect("Book of Grynn", ARCANE_DEFLECTION, Status.MODELLED)
 
 WALL_OF_FLAME_DICE = 4
 WALL_OF_FLAME_DIE = 10
@@ -1027,6 +1022,7 @@ no_combat_effect(
 EXOTA = Grimoire("Book of Exota")
 
 REPUDIATE = "Repudiate"
+cover_effect("Book of Exota", REPUDIATE, Status.MODELLED)
 
 CREATE_CONSTRUCT = "Create Construct"
 CONSTRUCT_HOPE = 1
@@ -1617,6 +1613,9 @@ movement_effect(
 # --- Codex-Touched ---------------------------------------------------------------
 
 CODEX_TOUCHED = "Codex-Touched"
+insignificant_combat_effect(
+    CODEX_TOUCHED, "The free vault swap is available once per rest.", effect="Free vault swap",
+)
 
 # SIMULATION RULE - policy, ruled. The card sets no limit at all, and the standing
 # default for a Stress-priced rider is the shared last-slot rule. The user ruled
@@ -1683,21 +1682,11 @@ def codex_touched(caster: Holder, target, fight: Fight = None) -> int:
 
 # --- Book of Homet ---------------------------------------------------------------
 #
-# The second book in the domain with nothing implemented, after Vagras, and
-# declared the same way: both of its spells are passage, so the *book* is declared
-# under its own name as well. A Grimoire with no spell registered would report the
-# card as unimplemented, which is the wrong answer for something read and assessed.
+# Both spells are passage. The book has no combat hooks.
 
-movement_effect(
-    "Book of Homet",
-    "Both spells are passage. Pass Through is a Spellcast Roll (13) that carries "
-    "the party through a wall or door within Close range, ending once everyone is "
-    "on the other side; Plane Gate is a Spellcast Roll (14) opening a gateway to "
-    "another dimension or plane the caster has been to, lasting until the next "
-    "rest. Neither touches anybody's numbers, grants a roll in a fight or makes an "
-    "attack - the standing answer for content whose whole effect is where somebody "
-    "is standing, which the domain has already given Arcane Door and Teleport.",
-)
+for spell in ("Pass Through", "Plane Gate"):
+    cover_member("Book of Homet", spell)
+
 movement_effect(
     "Pass Through",
     "A Spellcast Roll (13) moves the party through a wall or door within Close "
@@ -1717,20 +1706,11 @@ movement_effect(
 
 # --- Book of Vyola ---------------------------------------------------------------
 #
-# The third book in the domain with nothing implemented, after Vagras and Homet,
-# and declared the same way: the *book* carries its own declaration alongside its
-# two spells, because a Grimoire with no spell registered would report the card as
-# unimplemented - the wrong answer for something read and assessed.
-#
-# Worth recording that its two spells are dismissed for **different** reasons, and
-# that the second was a real decision rather than an obvious one.
+# Its spells are omitted for different reasons. Neither has a combat hook.
 
-insignificant_combat_effect(
-    "Book of Vyola",
-    "Memory Delve answers one question about a target's past; Shared Clarity "
-    "redistributes Stress between two creatures without reducing the total. "
-    "Both effects were judged too small to model.",
-)
+for spell in ("Memory Delve", "Shared Clarity"):
+    cover_member("Book of Vyola", spell)
+
 insignificant_combat_effect(
     "Memory Delve",
     "A Spellcast Roll against a target within Far range; on a success the caster "
@@ -1951,6 +1931,9 @@ no_combat_effect(
 # --- Transcendent Union ----------------------------------------------------------
 
 TRANSCENDENT_UNION = "Transcendent Union"
+insignificant_combat_effect(
+    TRANSCENDENT_UNION, "The pair marks the same total Stress.", effect="Transfer marked Stress",
+)
 
 TRANSCENDENT_UNION_HOPE = 5
 

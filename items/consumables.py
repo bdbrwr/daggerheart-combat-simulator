@@ -10,6 +10,8 @@ their own and are registered by a decorator instead.
 
 from typing import Protocol
 
+from content.names import CONSUMABLE, qualified
+from content.registry import Status, cover_effect
 from dice.damage import DiceGroup, roll_damage
 from items.registry import consumable
 
@@ -36,6 +38,9 @@ def minor_healing_potion(character: Drinker) -> int:
     return amount
 
 
+cover_effect(qualified(CONSUMABLE, "Minor Healing Potion"), "Clear 1d4 HP", Status.MODELLED)
+
+
 @consumable("Minor Stamina Potion")
 def minor_stamina_potion(character: Drinker) -> int:
     """Minor Stamina Potion: clear 1d4 Stress. Returns the amount cleared.
@@ -50,3 +55,6 @@ def minor_stamina_potion(character: Drinker) -> int:
     amount = roll.total
     character.clear_stress(amount)
     return amount
+
+
+cover_effect(qualified(CONSUMABLE, "Minor Stamina Potion"), "Clear 1d4 Stress", Status.MODELLED)

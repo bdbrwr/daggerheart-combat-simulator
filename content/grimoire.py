@@ -31,7 +31,7 @@ Two consequences worth knowing:
 import random
 from typing import Callable, Iterable
 
-from content.registry import action, free
+from content.registry import action, cover_ability, cover_member, free
 
 __all__ = ["FeatureSet", "Grimoire"]
 
@@ -52,6 +52,7 @@ class Grimoire:
 
         def register(function: Callable) -> Callable:
             self._actions.append((ability, function))
+            cover_ability(self.card, ability, function)
             self._gaps.extend(f"{ability}: {gap}" for gap in unmodelled)
             self._register_action()
             return function
@@ -63,6 +64,7 @@ class Grimoire:
 
         def register(function: Callable) -> Callable:
             self._free.append((ability, function))
+            cover_ability(self.card, ability, function)
             self._gaps.extend(f"{ability}: {gap}" for gap in unmodelled)
             self._register_free()
             return function
@@ -76,6 +78,7 @@ class Grimoire:
         fight even fully implemented. A spell we simply don't run is a gap on
         the book, and shows up as one in the coverage report.
         """
+        cover_member(self.card, ability)
         self._gaps.append(f"{ability}: {gap}")
         self._refresh_gaps()
 

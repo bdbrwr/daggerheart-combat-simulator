@@ -92,6 +92,7 @@ def parameter(name: str) -> str | None:
 WEAPON = "weapon"
 ARMOR = "armor"
 ADVERSARY = "adversary"
+CONSUMABLE = "consumable"
 
 QUALIFIER = ":"
 

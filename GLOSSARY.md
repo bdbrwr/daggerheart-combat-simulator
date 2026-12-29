@@ -131,12 +131,12 @@ a choice the rule leaves to a player or GM.
 
 **Coverage**:
 The account of which effects of named content the simulator represents or leaves
-out. Different effects of the same ability can have different **Coverage**
-statuses; a missing assessment is not a status.
+out. Each assessed effect has one of four states: **Modelled**, **No effect**,
+**Movement**, or **Insignificant**.
 
 **Modelled**:
-A **Coverage** status for an effect the simulator represents, whether during
-a **Fight** or between **Fights**.
+A **Coverage** state for an effect the simulator represents, whether during
+a **Fight**, between **Fights**, or in the **Character Sheet**.
 
 **No effect**:
 A **Coverage** status for an effect assessed as changing neither what happens
@@ -160,5 +160,6 @@ Describes an effect that takes place outside a **Fight**, not whether it is
 **Encounter sequence**.
 
 **Character Sheet**:
-A **Coverage** status for an effect represented directly on the character sheet
-rather than applied again during a **Fight**.
+The source of resolved starting values, including all applicable permanent
+bonuses. Those bonuses are **Modelled** without being applied again during a
+**Fight**; temporary bonuses granted by an ability are not starting values.

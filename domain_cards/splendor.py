@@ -63,6 +63,7 @@ from content.conditions import VULNERABLE, Condition, stunned_by, when_the_gm_pa
 from content.damage_types import DamageType
 from content.help import help_with_roll
 from content.registry import (
+    character_sheet_effect,
     DamagePool,
     Fight,
     Holder,
@@ -1300,6 +1301,10 @@ def healing_strike(attacker: Holder, target, result, fight: Fight) -> None:
 # --- Splendor-Touched ------------------------------------------------------------
 
 SPLENDOR_TOUCHED = "Splendor-Touched"
+character_sheet_effect(
+    SPLENDOR_TOUCHED, "The sheet's Severe damage threshold includes the bonus.",
+    effect="Severe threshold",
+)
 
 TOUCHED_LOADOUT_GAP = (
     "'When 4 or more of the domain cards in your loadout are from the Splendor "

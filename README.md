@@ -46,7 +46,7 @@ uv run python -m simulation "Roadside Ambush" --play-by-play --seed 7
 | `--all`, `-a` | Run every encounter file |
 | `--play-by-play`, `-p` | One seeded fight, narrated line by line |
 | `--no-coverage` | Omit the coverage block |
-| `--full-coverage` | Print all of it, including modelled content and its declared gaps |
+| `--full-coverage` | Also list Modelled effects and where they are represented; works with `--play-by-play` |
 | `--save` / `--save-dir` | Write exactly what was printed to a timestamped file in `runs/` |
 
 ### The tuning loop
@@ -160,13 +160,17 @@ existing item in `items/*.json`; put wholly new items in a homebrew catalogue.
 - **Features:** Omit `features` to inherit them, as the Broadsword does above.
   Supply a list to replace them, naming any you want to keep, as the Gambeson
   does. Use `[]` to clear them, as the Greatsword does. Unknown primary-weapon and
-  armor features appear as **unimplemented** in coverage.
+   armor feature titles appear as **unknown titles** in coverage.
 
 Overrides affect only that character's item. Invalid object-form equipment
 reports the sheet and slot at load time. For **Versatile Fighter**, set `trait`
 to the trait you chose; the simulator won't choose one for you or charge Stress
 for it. The override also works without the card. The card's separate
 Stress-for-maximum-damage-die effect still runs after damage rerolls.
+
+Enter resolved sheet totals, including applicable permanent bonuses from
+equipment, features, and cards. The simulator reads those totals as authored;
+it does not add the same bonus again or infer how the total was calculated.
 
 ### Adding an adversary
 
@@ -186,8 +190,8 @@ Stress-for-maximum-damage-die effect still runs after damage rerolls.
 ```
 
 That's the whole of it — discovery is automatic, there's nothing to register.
-`"Drag Under"` isn't implemented, so it will report as **unimplemented** in the
-coverage block under every run until somebody writes it in
+`"Drag Under"` has no declaration, so the coverage block reports an
+**unknown title** until somebody adds it in
 `features/adversaries.py`. That's intended: the gap is visible instead of silent.
 
 ### Loading is strict, on purpose
@@ -224,36 +228,26 @@ in the coverage block.
   grouped by variation, so you can see what moving a knob did to each character.
 - **FEAR** — whether the GM's economy did anything. Fear spent near zero means
   extra activations never got bought.
-- **COVERAGE** — what the simulator *isn't* running, for both sides. Read this
-  first. `--full-coverage` adds the modelled half and the gaps declared on it;
+- **COVERAGE** — which effects the simulator represents or omits, for both sides.
+  `--full-coverage` also lists the modelled effects;
   `--no-coverage` drops the block entirely.
 
-The report distinguishes assessed content from content with no assessment:
+Each assessed effect has one of four states:
 
-- **modelled** — code runs it (possibly with declared gaps)
-- **no effect** — assessed and dismissed: it *cannot* change a fight
+- **Modelled** — represented in combat, between fights, or in the resolved
+  Character Sheet values.
+- **No effect** — assessed and omitted: it cannot change the fight or the next
+  fight's starting state.
 - **movement** — omitted because the effect depends on untracked positions,
   movement, or terrain
 - **insignificant** — assessed and dismissed: it could, but by too little to be
   worth modelling, and the recorded reason says by how much
-- **out of combat** — can change the starting state of the next fight in a
-  sequence, rather than taking effect during a fight
-- **unimplemented** — the report has no assessment for the name
 
-The [glossary](GLOSSARY.md#simulation-scope) defines coverage per effect. The
-current runtime report still records one status per name and does not have a
-separate **Character Sheet** label.
-
-The default prints the entries that aren't running. Modelled
-content is left out, and so are the **gaps** declared on partial implementations
-— a modelled feature saying which parts of itself it doesn't do. Those are real,
-but in a full party they run to twenty-odd lines and bury the handful of entries
-worth acting on, so they wait behind `--full-coverage`. Content that is modelled
-with nothing left out declares no gaps and never prints one at any level.
-
-Unimplemented content on the *party's* side makes an encounter look harder than
-it is. Unimplemented content on the *opposition's* side makes it look easier. The
-two don't cancel out, which is why both are printed.
+The default lists omissions and unknown titles. The full report counts and
+lists Modelled effects too, including individual spells in a Grimoire. Character
+Sheet and out of combat describe where or when an effect is represented, not
+extra states. See the [audit](docs/EFFECT-COVERAGE-AUDIT.md) for known mechanics
+that do not run; an unknown title means the simulator could not match the name.
 
 ## Tests
 
@@ -275,7 +269,7 @@ characters/    PlayerCharacter, loaded from JSON sheets
 adversaries/   stat blocks as JSON catalogues + the registry that finds them
 items/         weapons and armor as JSON catalogues; the shared attack shape;
                consumables (callables — a potion has no stats to record)
-content/       the shared registry: hook decorators, the three coverage states,
+content/       the shared registry: hook decorators, effect coverage,
                discovery, and the dispatch the rest of the codebase calls
 domain_cards/  one module per domain (definitions only)
 features/      ancestries, communities, classes, subclasses, and gear and

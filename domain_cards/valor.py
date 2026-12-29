@@ -86,6 +86,9 @@ from content.conditions import (
 )
 from content.damage_types import DamageType
 from content.registry import (
+    character_sheet_effect,
+    insignificant_combat_effect,
+    movement_effect,
     Fight,
     Holder,
     action,
@@ -116,6 +119,7 @@ from dice.damage import DiceGroup, roll_damage
 from dice.duality import DualityOutcome
 
 FORCEFUL_PUSH = "Forceful Push"
+movement_effect(FORCEFUL_PUSH, "The fight does not track position.", effect="Knockback")
 
 CRITICAL_INSPIRATION = "Critical Inspiration"
 
@@ -134,6 +138,11 @@ PUSHING = "Forceful Push in flight"
 FORCEFUL_PUSH_DIE = 6
 
 BOLD_PRESENCE = "Bold Presence"
+insignificant_combat_effect(
+    BOLD_PRESENCE, "Spends 1 Hope to add Strength to a Presence Roll; batch 1 "
+    "ruled this optional bonus too small to model.",
+    effect="Add Strength to a Presence Roll",
+)
 
 
 @damage_bonus(
@@ -819,6 +828,10 @@ def inevitable_pays_out(holder: Holder, target, fight: Fight = None):
 # --- Rise Up -------------------------------------------------------------------
 
 RISE_UP = "Rise Up"
+character_sheet_effect(
+    RISE_UP, "Add Proficiency to the sheet's Severe damage threshold.",
+    effect="Severe threshold",
+)
 
 
 @on_damaged(
@@ -1020,6 +1033,7 @@ def full_surge(holder: Holder, fight: Fight) -> bool:
 # --- Ground Pound ----------------------------------------------------------------
 
 GROUND_POUND = "Ground Pound"
+movement_effect(GROUND_POUND, "The fight does not track position.", effect="Knockback")
 
 GROUND_POUND_HOPE = 2
 GROUND_POUND_DIFFICULTY = 17
@@ -1237,6 +1251,12 @@ def unyielding_armor(
 # --- Hold the Line ---------------------------------------------------------------
 
 HOLD_THE_LINE = "Hold the Line"
+movement_effect(
+    HOLD_THE_LINE, "The fight does not track forced movement.", effect="Pull",
+)
+movement_effect(
+    HOLD_THE_LINE, "The fight does not track when the holder moves.", effect="Expiry on movement",
+)
 
 # "Or the GM spends 2 Fear on their turn to clear it" - twice what every other
 # party-applied condition costs, which is the whole of what the card is worth here.
@@ -1417,6 +1437,9 @@ def lead_by_example_lifts(
 # --- Valor-Touched ---------------------------------------------------------------
 
 VALOR_TOUCHED = "Valor-Touched"
+character_sheet_effect(
+    VALOR_TOUCHED, "The sheet's Armor Score includes the fixed bonus.", effect="Armor Score",
+)
 
 TOUCHED_LOADOUT_GAP = (
     "'When 4 or more of the domain cards in your loadout are from the Valor "
@@ -1493,8 +1516,9 @@ out_of_combat_ability(
     "Touch, Inspirational Words and Soothing Speech, and is filed here rather than "
     "dismissed. The user ruled it into this state for exactly that reason.",
 )
+character_sheet_effect("Armorer", "The sheet's Armor Score includes +1.", effect="Armor Score")
 
-no_combat_effect(
+character_sheet_effect(
     "Bare Bones",
     "Sets Armor Score and thresholds when wearing no armor. A sheet already "
     "carries its resolved thresholds and armor slots, so this changes nothing "

@@ -27,7 +27,7 @@ in the simulation, just carried by the sheet instead of by this code.
 """
 
 from content.names import WEAPON, qualified
-from content.registry import DamagePool, Fight, Holder, damage_pool, roll_bonus
+from content.registry import DamagePool, Fight, Holder, character_sheet_effect, damage_pool, roll_bonus
 from dice.damage import DiceGroup
 
 RELIABLE_BONUS = 1
@@ -104,3 +104,8 @@ def powerful(
     Massive without the Evasion cost.
     """
     return _extra_die_discarding_the_lowest(attacker, weapon, pool, fight)
+
+
+character_sheet_effect(
+    qualified(WEAPON, "Massive"), "The sheet includes the -1 Evasion penalty.", effect="Evasion",
+)

@@ -34,6 +34,9 @@ import random
 
 from content.aoe import Range, chance_within
 from content.registry import (
+    Status,
+    character_sheet_effect,
+    cover_effect,
     Fight,
     Holder,
     no_combat_effect,
@@ -204,12 +207,16 @@ def adaptability(human: Holder, roller: Holder, roll, remake, fight: Fight):
     return replacement
 
 
-no_combat_effect(
+character_sheet_effect(
     "High Stamina",
     "An additional Stress slot at character creation. A character sheet "
     "states its Stress maximum outright, so the extra slot is already in that "
     "number - applying it again at simulation time would count it twice.",
 )
+character_sheet_effect("Human", "The sheet includes the extra Stress slot.", effect="High Stamina")
+cover_effect("Human", ADAPTABILITY, Status.MODELLED, "Reroll a qualifying failed Experience roll.")
+cover_effect("Faerie", "Luckbender", Status.MODELLED, "Reroll the holder's or a nearby ally's action.")
+cover_effect("Faerie", "Wings", Status.NO_COMBAT_EFFECT, "Flying does not confer any tracked benefit under the existing ruling.")
 
 
 # --- Ruled out ---------------------------------------------------------------

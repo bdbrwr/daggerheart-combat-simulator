@@ -25,6 +25,8 @@ from content.conditions import (
 from content.damage_types import DamageType, includes
 from content.grimoire import FeatureSet
 from content.registry import (
+    Status,
+    cover_effect,
     Fight,
     Holder,
     ally_free_ability,
@@ -440,6 +442,12 @@ def unstoppable_immunities(guardian: Holder, condition: str, fight: Fight) -> bo
 # name, and "Ranger" is the one name a sheet writes.
 
 RANGERS_FOCUS = "Ranger's Focus"
+cover_effect("Ranger", "Hold Them Off", Status.MODELLED, "Carry hit damage to up to two other targets.")
+cover_effect("Ranger", RANGERS_FOCUS, Status.MODELLED, "Mark a focus and apply its Stress rider.")
+cover_effect(
+    "Ranger", f"{RANGERS_FOCUS} / Locate the focus", Status.MOVEMENT,
+    "The fight does not track direction or location.",
+)
 RANGERS_FOCUS_COST = 1
 HOLD_THEM_OFF_TARGETS = 2
 
@@ -448,9 +456,6 @@ RANGER_GAPS = [
     "attack - a roll that has resolved can't be re-made here",
     "Ranger's Focus: knowing precisely what direction the Focus is in, which is "
     "positioning and isn't tracked",
-    "Ranger's Focus: nothing in the simulator consumes an adversary's Stress "
-    "yet, so the Stress this forces is marked and then does nothing. The Hope "
-    "is a real cost against a benefit that can't show up in the numbers",
     "Hold Them Off: 'with a weapon' isn't enforced - an on-hit rider can't see "
     "which option produced the attack, so the companion's attack triggers it too",
     "Hold Them Off: 'within range of the attack' - no positions are tracked, so "
@@ -577,6 +582,9 @@ WIZARD_GAPS = [
     "Strange Patterns: changing the number on a long rest. It's drawn fresh for "
     "each fight instead, which comes to the same thing across a run of them",
 ]
+cover_effect("Wizard", "Strange Patterns", Status.MODELLED, "Gain Hope or clear Stress on the chosen die result.")
+cover_effect("Wizard", "Not This Time", Status.MODELLED, "Force an adversary to reroll an attack.")
+cover_effect("Wizard", "Prestidigitation", Status.NO_COMBAT_EFFECT, "Minor sensory effects have no tracked combat effect.")
 
 
 @on_roll("Wizard", unmodelled=WIZARD_GAPS)

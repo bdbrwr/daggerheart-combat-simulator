@@ -57,6 +57,7 @@ from content.registry import (
     apply_attack_missed,
     apply_on_party_attack_roll,
     assess,
+    assess_effects,
     denies_critical_bonus,
     refuses_stress,
     deals_direct_damage,
@@ -440,7 +441,7 @@ def test_momentum_adds_nothing_once_the_fear_pool_is_full():
 
 def test_overwhelming_force_is_declared_as_having_no_combat_effect():
     """A knockback moves a combatant, and no position is tracked to move."""
-    assert assess("adversary:Overwhelming Force").status is Status.NO_COMBAT_EFFECT
+    assert assess("adversary:Overwhelming Force").status is Status.MOVEMENT
 
 
 def test_a_dismissal_carries_its_reason():
@@ -2136,7 +2137,7 @@ def test_fall_back_declines_when_the_stress_is_gone():
 
 
 def test_maintain_distance_is_declared_as_having_no_combat_effect():
-    assert assess("adversary:Maintain Distance").status is Status.NO_COMBAT_EFFECT
+    assert assess("adversary:Maintain Distance").status is Status.MOVEMENT
     assert assess("adversary:Maintain Distance").reason
 
 
@@ -2347,7 +2348,7 @@ def test_detain_keeps_its_stress_on_a_miss():
 
 
 def test_shield_wall_is_declared_as_having_no_combat_effect():
-    assert assess("adversary:Shield Wall").status is Status.NO_COMBAT_EFFECT
+    assert assess("adversary:Shield Wall").status is Status.MOVEMENT
     assert assess("adversary:Shield Wall").reason
 
 
@@ -4195,9 +4196,13 @@ def _red_ooze(**overrides) -> Adversary:
     return _adversary("Red Ooze", **defaults)
 
 
-def test_creeping_fire_is_declared_as_having_no_combat_effect():
-    assert assess("adversary:Creeping Fire").status is Status.NO_COMBAT_EFFECT
-    assert assess("adversary:Creeping Fire").reason
+def test_creeping_fire_has_separate_movement_and_terrain_effects():
+    effects = assess_effects("adversary:Creeping Fire")
+    assert [(effect.effect, effect.status) for effect in effects] == [
+        ("Limit travel", Status.MOVEMENT),
+        ("Ignite flammable objects", Status.MOVEMENT),
+    ]
+    assert all(effect.reason for effect in effects)
 
 
 def test_ignite_sets_the_target_alight():
@@ -6984,8 +6989,8 @@ def test_stone_of_omens_is_out_of_combat_rather_than_dismissed():
     """The Hope and Fear are representable; searching a corpse mid-fight is not."""
     assessment = assess(qualified(ADVERSARY, "Stone of Omens"))
 
-    assert assessment.status is Status.OUT_OF_COMBAT
-    assert assessment.status.is_dismissed is False
+    assert assessment.out_of_combat
+    assert assessment.status is None
     assert assessment.reason
 
 

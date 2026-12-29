@@ -143,7 +143,7 @@ def test_a_run_reports_coverage_for_both_sides(capsys):
     printed = capsys.readouterr().out
     coverage = printed.split("\nCOVERAGE  ", 1)[1].split("\n\n", 1)[0]
     assert "Kael Ashgrove" in coverage
-    assert "armor:Flexible" in coverage
+    assert "armor:Flexible" not in coverage  # already represented on the sheet
     assert "Jagged Knife Bandit" in coverage
     assert "adversary:From Above" in coverage
 
@@ -227,6 +227,14 @@ def test_a_play_by_play_narrates_one_fight_per_variation(capsys):
     printed = capsys.readouterr().out
     assert printed.count("one fight (seed 1)") == _variations_in(ENCOUNTER)
     assert "Fight ends:" in printed
+
+
+def test_play_by_play_honors_full_coverage_when_requested(capsys):
+    assert main([ENCOUNTER, "--play-by-play", "--full-coverage", "--seed", "1"]) == 0
+
+    printed = capsys.readouterr().out
+    assert "COVERAGE" in printed
+    assert "Flexible (Character Sheet)" in printed
 
 
 def test_the_same_seed_narrates_the_very_same_fight(capsys):

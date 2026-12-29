@@ -18,7 +18,7 @@ from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
 from combat.rest import Rest
 from combat.state import FightState
-from content import Status, assess, total_spellcast_bonus
+from content import Status, assess, assess_effects, total_spellcast_bonus
 from content.conditions import ON_A_GM_TURN, VULNERABLE, Condition
 from content.damage_types import DamageType
 from dice.common import AdvantageState
@@ -496,24 +496,28 @@ def test_nothing_moves_without_a_union():
 
 
 def test_the_book_of_homet_is_declared_with_a_reason():
-    assert assess(BOOK_OF_HOMET).status is Status.MOVEMENT
-    assert assess(BOOK_OF_HOMET).reason
+    effects = assess_effects(BOOK_OF_HOMET)
+    assert effects and all(effect.reason for effect in effects)
 
 
-def test_the_book_is_declared_as_well_as_its_spells():
-    """A Grimoire with no spell registered would report as unimplemented."""
-    for name in (BOOK_OF_HOMET, "Pass Through", "Plane Gate"):
-        assert assess(name).status is Status.MOVEMENT
+def test_book_of_homet_spells_are_assessed_as_movement():
+    assert {effect.effect: effect.status for effect in assess_effects(BOOK_OF_HOMET)} == {
+        "Pass Through": Status.MOVEMENT,
+        "Plane Gate": Status.MOVEMENT,
+    }
 
 
-def test_the_book_of_vyola_is_declared_as_well_as_its_spells():
-    for name in (BOOK_OF_VYOLA, "Memory Delve", "Shared Clarity"):
-        assert assess(name).status is Status.INSIGNIFICANT_COMBAT_EFFECT
+def test_book_of_vyola_spells_are_assessed_as_insignificant():
+    assert {effect.effect: effect.status for effect in assess_effects(BOOK_OF_VYOLA)} == {
+        "Memory Delve": Status.INSIGNIFICANT_COMBAT_EFFECT,
+        "Shared Clarity": Status.INSIGNIFICANT_COMBAT_EFFECT,
+    }
 
 
 def test_safe_haven_waits_for_sequenced_encounters():
     """Not a dismissal: it is the to-do list for sequenced encounters."""
-    assert assess(SAFE_HAVEN).status is Status.OUT_OF_COMBAT
+    assert assess(SAFE_HAVEN).out_of_combat
+    assert assess(SAFE_HAVEN).status is None
 
 
 def test_the_level_nine_pair_are_assessed():
