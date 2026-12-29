@@ -435,26 +435,25 @@ def _release_held(adversary, fight, *names: str) -> None:
                 fight.clear_condition(pc, name)
 
 
-# --- Clauses the SRD prints on more than one stat block -----------------------
+# --- Shared adversary effects ------------------------------------------------
 #
-# Both of these are printed verbatim across several features, so the mechanic
-# lives here once and each feature keeps whatever it does *around* it. This is
-# not the same as sharing content: no feature's decision to fire is in here, only
-# the arithmetic the page repeats word for word.
+# Each feature keeps its own trigger and any additional effects. Only the
+# shared outcome lives here.
 
 
-def _burn_an_armor_slot(pc, fight) -> bool:
+def _burn_an_armor_slot(pc, fight: Fight | None) -> bool:
     """Cost `pc` an Armor Slot with none of its benefit; an HP if they have none.
 
     "The target must mark an Armor Slot without receiving its benefits (they can
     still use armor to reduce the damage). If they can't mark an Armor Slot, they
-    must mark an additional HP." The Acid Burrower's *Spit Acid* and both Oozes'
-    *Acidic Form* print it identically.
+    must mark an additional HP." *Spit Acid* and *Acidic Form* print that clause;
+    *Armor-Shredding Shards* also prints the HP fallback. *Ka-Chomp* prints only
+    the Armor Slot cost but uses the same fallback in the simulator.
 
     Returns whether a slot was actually marked, which is what a caller with
     something to add on the failing branch needs to know - Spit Acid hands the GM
-    a Fear there and Acidic Form doesn't. The HP is forced, so it goes through
-    the death check and can be the mark that drops a PC.
+    a Fear there and Acidic Form doesn't. The direct HP mark skips HP transfer,
+    but can trigger a death move and checks for wards when a fight is supplied.
     """
     if pc.armor_unmarked > 0:
         pc.mark_armor_slot(1)
@@ -1682,15 +1681,13 @@ def armor_shredding_shards(
     """
     if fight is None or canonical(weapon.range) != canonical(Range.MELEE.value):
         return
-    if attacker.armor_unmarked > 0:
-        attacker.mark_armor_slot(1)
+    if _burn_an_armor_slot(attacker, fight):
         fight.note(
             f"{attacker.name} tears their armor on the shards "
             f"(Armor-Shredding Shards: an Armor Slot)"
         )
         return
 
-    attacker.mark_hp_and_check_death(1, fight, allow_hp_transfer=False)
     fight.note(f"{attacker.name} has no armor left to shred, and marks an HP")
 
 

@@ -1661,6 +1661,7 @@ def test_shards_cost_a_melee_attacker_an_armor_slot():
     armor_shredding_shards(snake, attacker, find_weapon("Broadsword"), 7, 1, fight)
 
     assert attacker.armor_marked == 1
+    assert attacker.hp_marked == 0
 
 
 def test_shards_do_not_reach_someone_attacking_from_further_off():
@@ -1686,6 +1687,45 @@ def test_shards_cost_an_hp_when_there_is_no_armor_left():
     armor_shredding_shards(snake, attacker, find_weapon("Broadsword"), 7, 1, fight)
 
     assert attacker.hp_marked == 1
+
+
+def test_shards_can_trigger_a_death_move(monkeypatch):
+    from features.adversaries import armor_shredding_shards
+
+    snake = _snake()
+    fight = _fight(party=_party(armor_max=0, hp_marked=5), adversaries=[snake])
+    attacker = fight.party[0]
+    monkeypatch.setattr("random.randint", lambda low, high: 12)
+
+    armor_shredding_shards(snake, attacker, find_weapon("Broadsword"), 7, 1, fight)
+
+    assert attacker.hp_unmarked == 0
+    assert attacker.unconscious
+    assert attacker.death_moves == 1
+
+
+def test_death_move_wards_apply_to_shards(warded_pc):
+    from features.adversaries import armor_shredding_shards
+
+    attacker, fight, hp_cleared = warded_pc
+    attacker.mark_hp(1)
+
+    armor_shredding_shards(_snake(), attacker, find_weapon("Broadsword"), 7, 1, fight)
+
+    assert attacker.is_conscious
+    assert attacker.hp_unmarked == hp_cleared
+    assert attacker.death_moves == attacker.scars == 0
+
+
+def test_shards_do_not_trigger_without_a_fight():
+    from features.adversaries import armor_shredding_shards
+
+    attacker = _make_pc("Attacker", armor_max=0, hp_marked=5)
+
+    armor_shredding_shards(_snake(), attacker, find_weapon("Broadsword"), 7, 1)
+
+    assert attacker.hp_unmarked == 1
+    assert attacker.death_moves == 0
 
 
 def test_spinning_serpent_costs_a_stress():
