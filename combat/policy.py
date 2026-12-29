@@ -70,8 +70,6 @@ from content import (
     remake_action_roll,
     skips_spotlight,
     standard_attack_area,
-    total_damage_bonus,
-    total_roll_bonus,
     use_ally_free_abilities,
     use_free_abilities,
 )
@@ -88,7 +86,7 @@ from content.rolls import (
 from dice.common import AdvantageState, combined
 from dice.duality import roll_duality
 from items.registry import find_consumable
-from items.weapons import attack_with
+from items.weapons import attack_with_holder_preparation
 
 # A PC drinks at this much unmarked HP or less. Two is the point where the next
 # solid hit is plausibly the last one.
@@ -488,27 +486,13 @@ def _make_the_roll(
         The Experience is only paid for here, once the weapon is definitely
         taking the roll - content that makes its own roll doesn't receive the
         bonus, so spending the Hope before choosing would burn it for nothing.
-
-        The weapon is a record now rather than a callable, so the shared attack
-        shape takes it as an argument. What the weapon *does* beyond its numbers
-        is its own features, which items/weapons.py dispatches scoped to the
-        weapon - nothing here knows any of them.
-
-        The weapon is resolved before the dispatch rather than inside the call,
-        because the holder-wide roll bonus has to be told **which trait** the
-        swing rolls, and the weapon is what says so.
         """
-        swung = attacker.equipped_primary_weapon
-        return attack_with(
+        return attack_with_holder_preparation(
             attacker,
-            swung,
+            attacker.equipped_primary_weapon,
             at,
-            AdvantageState.NONE,
-            _experience_bonus(attacker, fight)
-            + total_roll_bonus(attacker, at, fight, trait=swung.trait),
-            total_damage_bonus(attacker, at, fight),
-            hope_die_for(attacker, fight),
-            fight,
+            fight=fight,
+            bonus=_experience_bonus(attacker, fight),
         )
 
     # The weapon is shuffled in among the cards rather than being a fallback:

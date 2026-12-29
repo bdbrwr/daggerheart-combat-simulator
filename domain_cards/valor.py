@@ -100,7 +100,6 @@ from content.registry import (
     extra_damage,
     free,
     guard,
-    hope_die_for,
     no_combat_effect,
     on_damaged,
     on_hit,
@@ -108,9 +107,7 @@ from content.registry import (
     out_of_combat_ability,
     reroll,
     severity_response,
-    total_damage_bonus,
     total_extra_damage,
-    total_roll_bonus,
 )
 from content.spellcast import trait_action_roll
 from dice.common import AdvantageState
@@ -244,7 +241,7 @@ def forceful_push(attacker: Holder, target, fight: Fight) -> AttackResult | None
     state in which making it is a wasted roll - which means it is simply one more
     option in the spotlight's shuffle alongside the plain swing.
     """
-    from items.weapons import attack_with
+    from items.weapons import attack_with_holder_preparation
 
     weapon = getattr(attacker, "equipped_primary_weapon", None)
     if weapon is None:
@@ -255,18 +252,7 @@ def forceful_push(attacker: Holder, target, fight: Fight) -> AttackResult | None
     # exception mid-attack would otherwise leave the token set for the fight.
     fight.set_token(attacker, PUSHING, 1)
     try:
-        result = attack_with(
-            attacker,
-            weapon,
-            target,
-            AdvantageState.NONE,
-            # Resolved off the weapon so the roll bonus is told which trait the
-            # swing rolls, the way `combat/policy.py`'s own weapon option is.
-            total_roll_bonus(attacker, target, fight, trait=weapon.trait),
-            total_damage_bonus(attacker, target, fight),
-            hope_die_for(attacker, fight),
-            fight,
-        )
+        result = attack_with_holder_preparation(attacker, weapon, target, fight=fight)
     finally:
         fight.set_token(attacker, PUSHING, 0)
 

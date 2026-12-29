@@ -55,7 +55,6 @@ from content.registry import (
     remake_action_roll,
     roll_bonus,
     severity_response,
-    total_damage_bonus,
     total_extra_damage,
     total_roll_bonus,
 )
@@ -492,7 +491,7 @@ def _press_the_advantage(
     because only the returned roll reaches it - so it's paid out here. There is
     no matching Fear case to worry about: this is only reached on Hope.
     """
-    from items.weapons import attack_with
+    from items.weapons import attack_with_holder_preparation
 
     apply_on_roll(ranger, commanded.attack_roll, fight)
     ranger.gain_hope(1)
@@ -502,18 +501,12 @@ def _press_the_advantage(
         return commanded
 
     fight.note(f"{ranger.name} presses the companion's advantage")
-    # Resolved before the dispatch rather than inside the call, so the
-    # holder-wide roll bonus can be told which trait the swing rolls - the same
-    # arrangement `combat/policy.py`'s weapon option uses.
-    return attack_with(
+    return attack_with_holder_preparation(
         ranger,
         swung,
         target,
         AdvantageState.ADVANTAGE,
-        total_roll_bonus(ranger, target, fight, trait=swung.trait),
-        total_damage_bonus(ranger, target, fight),
-        hope_die_for(ranger, fight),
-        fight,
+        fight=fight,
     )
 
 

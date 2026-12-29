@@ -78,7 +78,6 @@ from content.registry import (
     extra_damage,
     help_bonus,
     hope_die,
-    hope_die_for,
     insignificant_combat_effect,
     movement_effect,
     no_combat_effect,
@@ -86,14 +85,12 @@ from content.registry import (
     on_roll,
     out_of_combat_ability,
     severity_response,
-    total_damage_bonus,
-    total_roll_bonus,
 )
 from content.rolls import EXPERIENCE_HOPE_FLOOR
 from content.spellcast import trait_action_roll
 from dice.common import AdvantageState
 from dice.damage import DiceGroup, roll_damage
-from items.weapons import attack_with, prepare_weapon_damage_pool
+from items.weapons import attack_with_holder_preparation, prepare_weapon_damage_pool
 
 BRACE = "Brace"
 TACTICIAN = "Tactician"
@@ -383,10 +380,9 @@ def boost(holder: Holder, target, fight: Fight) -> AttackResult | None:
     Far range. You have advantage on the attack, add a d10 to the damage roll,
     and end your move within Melee range of the target."
 
-    A weapon swing with two things bolted on, so it *is* the weapon swing -
-    `attack_with`, with Advantage passed in and a d10 riding along. Everything a
-    normal swing consults still applies, which is the point of routing it through
-    the shared attack shape rather than rolling something of its own.
+    A weapon swing with Advantage passed in and a d10 riding along. Everything
+    a normal swing consults still applies, which is the point of routing it
+    through the shared attack shape rather than rolling something of its own.
 
     **The ally is answered by the area rule.** "A willing ally within Close
     range" is a question about where somebody is standing, and the standing
@@ -425,17 +421,12 @@ def boost(holder: Holder, target, fight: Fight) -> AttackResult | None:
     weapon = holder.equipped_primary_weapon
     fight.set_token(holder, BOOST_AERIAL, 1)
     try:
-        return attack_with(
+        return attack_with_holder_preparation(
             holder,
             weapon,
             target,
             AdvantageState.ADVANTAGE,
-            # Resolved off the weapon so the roll bonus is told which trait the
-            # swing rolls, the way `combat/policy.py`'s own weapon option is.
-            total_roll_bonus(holder, target, fight, trait=weapon.trait),
-            total_damage_bonus(holder, target, fight),
-            hope_die_for(holder, fight),
-            fight,
+            fight=fight,
         )
     finally:
         # Cleared whether the attack hit, missed or raised: the d10 belongs to
