@@ -17,16 +17,28 @@ Read [README.md](README.md) for what the simulator does and how to run it. This 
 ## Git and GitHub workflow
 
 1. **Get the spec.** Use the GitHub issue when there is one; otherwise, use the spec the user provides. Confirm the scope and resolve ambiguities before building.
-2. **Build on a new branch.** Create and switch to it before editing. Verify the changes and leave them unstaged for review. Never commit directly to `main`.
-3. **Stage and commit only on the user's explicit go-ahead.** Use a short, single-sentence Conventional Commit message.
-4. **Push and open the PR only on the user's explicit go-ahead.** One message can authorize both steps 3 and 4: “Stage and commit, then open a PR” authorizes staging, committing, pushing the feature branch, and opening the PR in that order. Proceed without asking again. If the user only approves staging and committing, stop after the commit.
-5. **Leave approval and merge to the user on GitHub.** Wait for the user to confirm the PR was merged.
+2. **Build on a new branch.** Run `git fetch origin` before creating the feature branch from `origin/main` or setting up its worktree. For parallel work, give each agent its own branch and worktree. No checkout or pull of local `main` is needed. Verify the changes and leave them unstaged for review. Never commit directly to `main`.
+3. **Stage and commit only on the user's explicit go-ahead.** Use a short, single-sentence Conventional Commit message. Run the [merge-conflict check](#merge-conflict-checks) after committing.
+4. **Push only on the user's explicit go-ahead.** Follow the [pre-push steps](#before-pushing). Never open a PR unless the user asks for one. “Commit and create a PR” authorizes staging, committing, preparing and pushing the feature branch, and opening the PR. If the user only approves staging and committing, stop after reporting the merge-conflict check.
+5. **Leave approval and merge to the user on GitHub.** The user should wait for GitHub to confirm the PR is mergeable and can choose **Squash and merge** when enabled to put one commit on `main`. Wait for the user to confirm the PR was merged.
 6. **Clean up after merge confirmation.** Verify GitHub shows the PR as merged, then delete only its feature branch locally and on GitHub, skipping either copy if it is already gone. If deletion would require force, stop and ask.
+
+### Merge-conflict checks
+
+- On the feature branch, run `git fetch origin`, then `git merge-tree --write-tree origin/main HEAD`. Recheck remaining branches after another PR merges into `main`.
+- Flag overlapping work early. Once both overlapping branches have commits to compare, replace `origin/main` with the other feature branch's ref to check the pair. These checks compare committed changes without modifying branches, the index, or worktree files. A clean result doesn't replace running tests together.
+- If fetching fails or a check reports a conflict or error, report the failure (including conflicting paths when available) and stop before pushing or opening the PR.
+
+### Before pushing
+
+1. **Check and rebase.** Run the merge-conflict check against fresh `origin/main`, then rebase the feature branch onto `origin/main` unless the user directs otherwise. If the rebase stops on conflicts, report the paths and stop before pushing.
+2. **Review the commit log.** After rebasing, run `git log --oneline origin/main..HEAD`. Squash `wip` and `fixup` commits into the logical feature commits they belong to. Keep or edit the resulting messages so each is a short, single-sentence Conventional Commit message. Ask if a squash target is unclear.
+3. **Verify and push.** Recheck the final branch against `origin/main` before pushing. If rewriting already-pushed history would require a force push, stop and ask for explicit approval; ordinary push approval does not cover it.
 
 ## OpenCode workflow
 
 - Start `opencode` from the repo root. Use `/connect` if your provider needs sign-in and `/models` to choose a model. Keep personal provider endpoints and model choices in `~/.config/opencode/opencode.json(c)` and credentials in provider sign-in or environment variables, not in this checkout.
-- Use the built-in `plan` agent for investigation and planning and `build` for approved changes. The repo defines no custom agents or slash commands.
+- Use the built-in `plan` agent for investigation and planning and `build` for approved changes. The [`/commit` command](.opencode/commands/commit.md) follows the Git workflow above.
 - Leave approval prompts on; prefer **Allow once** for one-off work. Routine reads and searches keep OpenCode's default behavior. Do not stage local dotenv files, reference material, or the local OpenCode audit.
 
 ## Agent skills
