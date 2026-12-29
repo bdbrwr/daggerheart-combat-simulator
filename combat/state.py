@@ -257,14 +257,13 @@ class FightState:
         """
         return len(self.party) + 1
 
-    def gain_fear(self, amount: int = 1) -> int:
-        """Add Fear up to the cap; return how much was actually gained."""
-        gained = min(amount, MAX_FEAR - self.fear)
-        if gained <= 0:
+    def gain_fear(self) -> int:
+        """Gain one Fear and return the amount gained (zero at the cap)."""
+        if self.fear >= MAX_FEAR:
             return 0
-        self.fear += gained
-        self.fear_gained += gained
-        return gained
+        self.fear += 1
+        self.fear_gained += 1
+        return 1
 
     def spend_fear(self, amount: int = 1) -> bool:
         """Spend Fear if there's enough; return whether it went through."""

@@ -1360,7 +1360,7 @@ def sigil_of_retribution(caster: Holder, fight: Fight) -> bool:
     # A fresh sigil starts empty. The dice belong to the previous one, whose
     # adversary is dead - "this effect ends" takes them with it.
     fight.set_token(caster, SIGIL_DICE, 0)
-    fight.gain_fear(1)
+    fight.gain_fear()
     fight.note(
         f"{caster.name} marks {marked.name} with a sigil of retribution "
         f"(the GM gains a Fear)"

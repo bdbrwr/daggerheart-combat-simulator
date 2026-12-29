@@ -226,7 +226,7 @@ def test_hypnotic_shimmer_blocks_bolt_until_the_gm_clears_stunned():
         elk.take_damage(1, fight=fight)
         assert elk in fight.living_adversaries
 
-        fight.gain_fear(1)
+        fight.gain_fear()
         assert fight.expire_conditions(elk, ON_A_GM_TURN) == [STUNNED]
         assert fight.fear == 0
         elk.take_damage(1, fight=fight)
@@ -250,7 +250,7 @@ def test_stunned_gillbeast_does_not_stop_the_rest_of_the_school_reacting():
     assert fight.has_condition(school[0], STUNNED)
     assert not fight.has_condition(school[1], STUNNED)
 
-    fight.gain_fear(1)
+    fight.gain_fear()
     with patch("features.adversaries.roll_d20") as roll:
         roll.return_value.is_success = False
         victim.take_damage(1, fight=fight)
