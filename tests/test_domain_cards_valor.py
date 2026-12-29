@@ -23,11 +23,9 @@ alone and vaults itself on a low d6, and that Ground Pound declines below two
 targets. If any of those change, these are the tests that should fail.
 
 The level 10 pair are both tested through the **real pipeline** rather than by
-calling the card: Unbreakable through `mark_hp_and_check_death`, which is the only
-route that offers a ward at all - and which is also how the declared gap is pinned,
-since a Stress overflow carries no fight and so reaches nothing - and Unyielding
-Armor through `apply_on_damaged`, which is what carries the fact that a slot was
-marked.
+calling the card: Unbreakable through `mark_hp_and_check_death`, which offers the
+ward, and Unyielding Armor through `apply_on_damaged`, which carries the fact
+that a slot was marked.
 """
 
 import random
@@ -1132,17 +1130,6 @@ def test_it_wards_nobody_but_its_own_holder():
 
     assert ally.is_conscious is False
     assert fight.token_count(holder, UNBREAKABLE_VAULTED) == 0
-
-
-def test_a_stress_overflow_never_reaches_the_ward():
-    """`mark_stress` carries no fight, which is the gap the card declares."""
-    holder, fight = _unbreaking()
-    holder.hp_marked = holder.hp_max - 1
-    holder.stress_marked = holder.stress_max
-
-    holder.mark_stress(1)
-
-    assert holder.is_conscious is False
 
 
 # --- Unyielding Armor --------------------------------------------------------

@@ -769,11 +769,6 @@ SIGILLED = "Life Ward sigil"
         "Moving the sigil. The card ends the ward when you cast Life Ward on "
         "another target, so re-casting is how it moves; here it is placed once "
         "and stays until it is spent",
-        "HP marked by anything other than **damage** doesn't reach the ward. "
-        "`mark_hp_and_check_death` is handed a fight by `take_damage` and by "
-        "nothing else, so a PC whose last HP is marked by Stress that wouldn't "
-        "fit, or by a feature saying 'mark an additional HP' outright, makes "
-        "their death move with the sigil still on them",
     ],
 )
 def life_ward(caster: Holder, fight: Fight) -> bool:

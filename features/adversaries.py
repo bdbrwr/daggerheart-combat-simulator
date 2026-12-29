@@ -451,7 +451,7 @@ def _burn_an_armor_slot(pc, fight) -> bool:
     if pc.armor_unmarked > 0:
         pc.mark_armor_slot(1)
         return True
-    pc.mark_hp_and_check_death(1)
+    pc.mark_hp_and_check_death(1, fight, allow_hp_transfer=False)
     return False
 
 
@@ -1058,7 +1058,7 @@ def ground_slam(adversary, target, fight: Fight):
 
     fight.note(f"{adversary.name} slams the ground")
     for pc in caught:
-        pc.mark_stress(1)
+        pc.mark_stress(1, fight)
         fight.note(f"{pc.name} is knocked back, and marks a Stress")
     return AttackResult(attack_roll=None, damage_roll=None)
 
@@ -1352,7 +1352,7 @@ def bloodsucker(adversary, target, result, fight: Fight) -> None:
     if isinstance(target, AttackObject):
         target.mark_hp(1)
     else:
-        target.mark_hp_and_check_death(1)
+        target.mark_hp_and_check_death(1, fight, allow_hp_transfer=False)
     fight.note(f"{adversary.name} drains {target.name} (Bloodsucker: an extra HP)")
 
 
@@ -1586,7 +1586,7 @@ def _scorpion_poison_bites(holder, fight, moment: str) -> None:
         return
     if random.randint(1, SCORPION_POISON_DIE) > SCORPION_POISON_BITES_AT:
         return
-    holder.mark_stress(1)
+    holder.mark_stress(1, fight)
     fight.note(f"{holder.name} is wracked by poison, and marks a Stress")
 
 
@@ -1685,7 +1685,7 @@ def armor_shredding_shards(
         )
         return
 
-    attacker.mark_hp_and_check_death(1)
+    attacker.mark_hp_and_check_death(1, fight, allow_hp_transfer=False)
     fight.note(f"{attacker.name} has no armor left to shred, and marks an HP")
 
 
@@ -2649,7 +2649,7 @@ def coup_de_grace(adversary, target, fight: Fight):
     if result.damage_roll is None:
         return result
 
-    target.mark_stress(1)
+    target.mark_stress(1, fight)
     return result
 
 
@@ -2818,7 +2818,7 @@ def sickening_flux(adversary, target, fight: Fight):
     adversary.mark_hp(1)
     fight.note(f"{adversary.name} warps the air around it (Sickening Flux: marks an HP)")
     for pc in caught:
-        pc.mark_stress(1)
+        pc.mark_stress(1, fight)
         fight.apply_condition(
             pc,
             Condition(
@@ -3314,7 +3314,7 @@ def _envelop_costs_a_stress(holder, fight, moment: str) -> None:
     """
     if moment != BEFORE_AN_ACTION_ROLL:
         return
-    holder.mark_stress(1)
+    holder.mark_stress(1, fight)
     fight.note(f"{holder.name} struggles inside the ooze, and marks a Stress")
 
 
@@ -3356,7 +3356,7 @@ def envelop(adversary, target, fight: Fight):
     if result.damage_roll is None or isinstance(target, AttackObject):
         return result
 
-    target.mark_stress(ENVELOP_STRESS)
+    target.mark_stress(ENVELOP_STRESS, fight)
     fight.apply_condition(
         target,
         Condition(name=ENVELOPED, effect=_envelop_costs_a_stress, source=adversary),
@@ -3639,7 +3639,7 @@ def swashbuckler(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None)
     if not 1 <= hp_marked <= SWASHBUCKLER_MAX_HP:
         return
 
-    attacker.mark_stress(1)
+    attacker.mark_stress(1, fight)
     fight.note(
         f"{attacker.name}'s blow glances off {adversary.name}, and costs them a "
         f"Stress (Swashbuckler)"
@@ -3777,11 +3777,11 @@ def no_quarter(adversary, target, fight: Fight):
     if roll.is_critical:
         fight.note(f"{target.name} laughs it off ({roll})")
     elif roll.is_success:
-        target.mark_stress(1)
+        target.mark_stress(1, fight)
         fight.note(f"{target.name} holds their nerve, and marks a Stress ({roll})")
     else:
         cost = random.randint(1, NO_QUARTER_STRESS_DIE) + NO_QUARTER_STRESS_BONUS
-        target.mark_stress(cost)
+        target.mark_stress(cost, fight)
         fight.note(f"{target.name} is shaken, and marks {cost} Stress ({roll})")
 
     # The spotlight is spent, but nothing rolled to hit anybody.
@@ -4069,7 +4069,7 @@ def cut_to_the_bone(adversary, target, fight: Fight):
         damage_type=DamageType.PHYSICAL,
     )
     for pc in result.area_pc_hits:
-        pc.mark_stress(1)
+        pc.mark_stress(1, fight)
         fight.note(f"{pc.name} is cut to the bone, and marks a Stress")
     return result
 
@@ -5393,7 +5393,7 @@ def rip_and_tear(adversary, target, roll=None, fight=None):
 
     adversary.spend_stress(1)
     fight.apply_condition(target, Condition(name=RESTRAINED, source=adversary))
-    target.mark_stress(RIP_AND_TEAR_STRESS)
+    target.mark_stress(RIP_AND_TEAR_STRESS, fight)
     fight.note(
         f"{adversary.name} rips into {target.name}, who is Restrained and marks "
         f"{RIP_AND_TEAR_STRESS} Stress (Rip and Tear)"
@@ -5588,7 +5588,7 @@ def tormented_screams(adversary, target, fight: Fight):
             fight.note(f"{pc.name} shuts the screaming out entirely ({roll})")
             continue
         if roll.is_success:
-            pc.mark_stress(1)
+            pc.mark_stress(1, fight)
             fight.note(f"{pc.name} holds their nerve, and marks a Stress ({roll})")
             continue
 
@@ -5699,7 +5699,7 @@ def horrifying(adversary, target, result, fight: Fight) -> None:
     if result is None or result.hp_marked <= 0:
         return
 
-    target.mark_stress(1)
+    target.mark_stress(1, fight)
     fight.note(f"{target.name} recoils from {adversary.name}, and marks a Stress")
 
 
@@ -6346,7 +6346,7 @@ def skin_crawling(adversary, target, fight: Fight):
         return None
 
     for pc in caught:
-        pc.mark_stress(1)
+        pc.mark_stress(1, fight)
     fight.note(
         f"{adversary.name} swarms over {len(caught)} of the party "
         f"(Skin-Crawling: GM spends a Fear)"
@@ -6364,7 +6364,7 @@ def _exhaustion_bites(holder, fight, moment: str) -> None:
     if moment != BEFORE_AN_ACTION_ROLL:
         return
 
-    holder.mark_stress(1)
+    holder.mark_stress(1, fight)
     fight.note(f"{holder.name} drags themselves through it (Exhausted: a Stress)")
 
 
@@ -7929,7 +7929,7 @@ def heel_turn(adversary, target, fight: Fight):
     if not result.made_an_attack or not result.attack_roll.is_success:
         return result
 
-    target.mark_stress(1)
+    target.mark_stress(1, fight)
     fight.apply_condition(
         target, Condition(name=VULNERABLE, source=adversary)
     )
@@ -8025,7 +8025,7 @@ def unmasking_death(adversary, target, fight: Fight):
         if roll.is_success:
             fight.note(f"{pc.name} holds their nerve ({roll})")
             continue
-        pc.mark_stress(1)
+        pc.mark_stress(1, fight)
         fight.note(f"{pc.name} recoils, marking a Stress ({roll})")
     return AttackResult(attack_roll=None, damage_roll=None)
 
@@ -8794,7 +8794,7 @@ def fear_aura(adversary, pc, fight=None) -> None:
     roll = _reaction_roll(pc, "presence", FEAR_AURA_DIFFICULTY, fight)
     if roll.is_success:
         return
-    pc.mark_stress(1)
+    pc.mark_stress(1, fight)
     fight.note(f"{pc.name} feels the cold off {adversary.name} and marks a Stress ({roll})")
 
 
@@ -9122,7 +9122,7 @@ def howl_at_the_moon(adversary, target, fight: Fight):
             fight.gain_fear(1)
             fight.note(f"{pc.name} loses a Hope to the howl, and the GM banks it")
             continue
-        pc.mark_stress(1)
+        pc.mark_stress(1, fight)
         fight.apply_condition(pc, Condition(name=VULNERABLE, source=adversary))
         fight.note(f"{pc.name} has no Hope left and breaks ({VULNERABLE})")
     return AttackResult(attack_roll=None, damage_roll=None)
@@ -9639,7 +9639,7 @@ def _envenomation(holder, fight, moment: str) -> None:
     """A Stress before every action roll, for as long as the venom is in them."""
     if moment != BEFORE_AN_ACTION_ROLL:
         return
-    holder.mark_stress(1)
+    holder.mark_stress(1, fight)
     fight.note(f"{holder.name} works against the venom (Envenomated: a Stress)")
 
 
@@ -9861,7 +9861,7 @@ def smothering_grapple_smothers(adversary, fight=None) -> None:
         held = fight.condition_on(pc, TRAPPED)
         if held is None or held.source is not adversary:
             continue
-        pc.mark_stress(1)
+        pc.mark_stress(1, fight)
         fight.note(f"{pc.name} is crushed deeper into the wax (a Stress)")
 
 
@@ -9982,7 +9982,7 @@ def fascinating(adversary, target, fight: Fight):
         if roll.is_success:
             fight.note(f"{pc.name} looks away in time ({roll})")
             continue
-        pc.mark_stress(1)
+        pc.mark_stress(1, fight)
         fight.note(f"{pc.name} drifts toward the lights, marking a Stress ({roll})")
     return AttackResult(attack_roll=None, damage_roll=None)
 

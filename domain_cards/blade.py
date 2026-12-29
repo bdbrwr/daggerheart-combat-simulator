@@ -512,16 +512,7 @@ BATTLE_HARDENED = "Battle-Hardened"
 BATTLE_HARDENED_HOPE = 1
 
 
-@death_move_ward(
-    BATTLE_HARDENED,
-    unmodelled=[
-        "HP marked by anything other than **damage** doesn't reach this. "
-        "`mark_hp_and_check_death` is handed a fight by `take_damage` and by "
-        "nothing else, so a Blade whose last HP is marked by Stress that wouldn't "
-        "fit makes their death move with the card unspent. Life Ward has the same "
-        "gap for the same reason",
-    ],
-)
+@death_move_ward(BATTLE_HARDENED)
 def battle_hardened(holder: Holder, target, fight: Fight) -> bool:
     """Battle-Hardened (Blade, level 6). A Hope buys you out of one death move.
 

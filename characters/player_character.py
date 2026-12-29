@@ -210,7 +210,7 @@ class PlayerCharacter:
     def clear_hp(self, amount: int) -> None:
         self.hp_marked = max(self.hp_marked - amount, 0)
 
-    def mark_stress(self, amount: int) -> None:
+    def mark_stress(self, amount: int, fight=None) -> None:
         """Mark Stress this PC is being *forced* to take.
 
         Per the SRD: "When a character must mark 1 or more Stress but can't,
@@ -226,7 +226,7 @@ class PlayerCharacter:
         free = self.stress_max - self.stress_marked
         self.stress_marked = min(self.stress_marked + amount, self.stress_max)
         if amount > free:
-            self.mark_hp_and_check_death(1)
+            self.mark_hp_and_check_death(1, fight, allow_hp_transfer=False)
 
     def clear_stress(self, amount: int) -> None:
         self.stress_marked = max(self.stress_marked - amount, 0)
@@ -708,7 +708,9 @@ class PlayerCharacter:
             apply_adversary_on_damaged(self, amount, hp_to_mark, fight)
         return hp_to_mark
 
-    def mark_hp_and_check_death(self, amount: int, fight=None) -> None:
+    def mark_hp_and_check_death(
+        self, amount: int, fight=None, *, allow_hp_transfer: bool = True
+    ) -> None:
         """Mark HP and take the death move if that was the last of it.
 
         Public because HP gets marked by things that aren't damage: Stress that
@@ -716,30 +718,24 @@ class PlayerCharacter:
         the Acid Burrower's Spit Acid. All of them have to be able to be the last
         HP, so none of them may use the raw `mark_hp`.
 
-        `fight` is how party content that can **stop** a death move is reached -
-        Splendor's *Life Ward*, whose target "clears a Hit Point instead". It is
-        optional because the callers above genuinely don't all have one: damage
-        does, Stress that wouldn't fit does not. A ward is simply not offered on
-        the paths that carry no fight, which is declared as a gap where such
-        content registers rather than being papered over here.
+        Pass `fight` for all three routes in combat so party content can **stop**
+        a death move, like Splendor's *Life Ward*, whose target "clears a Hit
+        Point instead". Without a fight there is no party to offer a ward.
 
         The check is asked before the death move rather than inside
         `avoid_death`, so a prevented death move leaves nothing behind - no
         unconsciousness, no `death_moves` tally, no scar roll.
 
-        **Party content may move the Hit Points onto somebody else** before any of
-        that - the Codex spell *Transcendent Union*, whose connected creatures
-        choose which of them marks. Asked here because this is the one place every
-        route to a marked Hit Point passes through: damage, Stress that would not
-        fit, and a feature saying "mark an additional Hit Point" outright. The
-        bearer marks through this same method, so their own death move, wards and
-        tally all run exactly as they would have. Nothing here knows what any of
-        it is.
+        Where HP transfer is enabled, party content may move the HP before
+        marking it. The bearer marks through the same method and checks their
+        own wards. Forced Stress overflow and direct marks that previously
+        bypassed transfer still do so, but now check wards in the fight (#46).
         """
-        bearer = bearer_of_marked_hp(self, amount, fight)
-        if bearer is not None and bearer is not self:
-            bearer.mark_hp_and_check_death(amount, fight)
-            return
+        if allow_hp_transfer:
+            bearer = bearer_of_marked_hp(self, amount, fight)
+            if bearer is not None and bearer is not self:
+                bearer.mark_hp_and_check_death(amount, fight)
+                return
 
         self.mark_hp(amount)
         if self.hp_marked >= self.hp_max and not self.unconscious:
