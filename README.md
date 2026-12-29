@@ -284,6 +284,3 @@ simulation/    the Monte Carlo layer: runner, summary, report, coverage, cli
 tests/         fast deterministic unit tests
 validation/    slow statistical checks, not run by default
 ```
-
-Contributor conventions — how content must be self-contained, how names are
-matched, and the report's vocabulary — are in [CLAUDE.md](CLAUDE.md).
