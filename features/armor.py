@@ -46,7 +46,7 @@ def _severity(amount: int, major: int, severe: int) -> int:
     return 1
 
 
-@severity_response(qualified(ARMOR, "Reinforced"))
+@severity_response(qualified(ARMOR, "Reinforced"), passive=True)
 def reinforced(
     wearer: Holder, amount: int, hp_to_mark: int, fight=None, damage_type=None
 ) -> int:

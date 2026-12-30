@@ -85,6 +85,7 @@ from content.conditions import BEFORE_AN_ACTION_ROLL, VULNERABLE
 from content.help import help_with_roll
 from content.names import canonical
 from content.registry import attack_target_kind, preview_object_attack
+from content.spellcast import target_disadvantage, trait_disadvantage
 from content.rolls import (
     EXPERIENCE_HOPE_FLOOR,
     clear_experience_utilised,
@@ -432,17 +433,18 @@ def _search_for_hidden(pc: PlayerCharacter, state: FightState) -> AttackResult |
         # action roll - the search is a real one, which is the whole reason it
         # costs the party the spotlight when it comes up with Fear.
         help_offered = help_with_roll(pc, state)
+        hope_die = hope_die_choice_for(pc, state)
+        advantage = combined(
+            trait_disadvantage(pc, trait, state),
+            target_disadvantage(adversary, state),
+        )
 
         def roll():
             return roll_duality(
                 modifier=pc.traits.get(trait, 0) + help_offered.bonus,
                 difficulty=difficulty,
-                advantage_state=(
-                    AdvantageState.DISADVANTAGE
-                    if state.disadvantaged_on(pc, trait)
-                    else AdvantageState.NONE
-                ),
-                hope_die=hope_die_choice_for(pc, state),
+                advantage_state=advantage,
+                hope_die=hope_die,
                 help_dice=help_offered.dice,
                 trait=trait,
             )
@@ -604,19 +606,20 @@ def adversary_attack_advantage(
 ) -> AdvantageState:
     """The state an adversary's attack on `target` is rolled in.
 
-    Five sources, folded together rather than any one winning outright. A
+    The opening sources are folded together rather than any one winning outright. A
     Vulnerable PC hands every roll against them Advantage per the SRD - unless
     something they carry turns the condition off, which is asked generically
-    rather than by name. Being Hidden is its mirror. On top of those, content the
+    rather than by name. On top of that, content the
     *attacker* carries can grant its own (the Jagged Knife Shadow's Cloaked), and
     so can content belonging to a **third** adversary that has the target
     surrounded (the Shambling Zombie's Too Many to Handle) - which is the exact
     counterpart of the hobble `items/weapons.py` folds in on the party's side.
 
-    The fifth is the **party** hobbling this attack, which is the mirror of that
+    The **party** can also hobble this attack, the mirror of that
     same counterpart pointed back across the table: Valor's *Goad Them On* makes a
     goaded adversary swing at the taunter with disadvantage. Asked generically;
-    nothing here knows what any of it is.
+    nothing here knows what any of it is. The attack itself then combines this
+    state with each recipient's concealment.
 
     One function because two callers have to agree. The standard attack rolls in
     whatever this returns, and a feature that needs to know whether the attack
@@ -637,11 +640,8 @@ def adversary_attack_advantage(
         AdvantageState.ADVANTAGE
         if attacks_on_are_aided(target, state)
         else AdvantageState.NONE,
-        # Hidden is Vulnerable's mirror and folds in the same way. Nothing makes
-        # a PC Hidden today, so this never fires - it is here because both sides
-        # should answer the question the same way, and the party side of it (in
-        # items/weapons.py) very much does fire.
-        AdvantageState.DISADVANTAGE if state.is_hidden(target) else AdvantageState.NONE,
+        # Concealment is applied per recipient by the attack itself, including
+        # when this policy supplies the base state of a shared area attack.
         granted_attack_advantage(adversary, target, state),
         # And party content hobbling this adversary's swing - Goad Them On.
         AdvantageState.DISADVANTAGE

@@ -14,6 +14,7 @@ adversaries in it. That's the intended consequence of a uniform rule.
 """
 
 import random
+from dataclasses import replace
 from enum import Enum
 
 from content.names import canonical
@@ -102,11 +103,15 @@ def targets_beaten(roll, targets: list) -> list:
     succeeded against" means when one roll faces several. A critical beats all
     of them, since a critical succeeds regardless of Difficulty.
     """
+    states = dict(roll.opposed_advantages)
     return [
         target
         for target in targets
         if not (is_tag_team_main_target(target) and roll.is_success is False)
-        if roll.is_critical or roll.total >= target.difficulty
+        if roll.is_critical or (
+            replace(roll, advantage_state=states[id(target)]).total
+            if id(target) in states else roll.total
+        ) >= target.difficulty
     ]
 
 

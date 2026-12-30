@@ -9,6 +9,7 @@ from content.conditions import BEFORE_AN_ACTION_ROLL
 from content.damage_types import damage_type_named, types_in
 from content.offense import OffensiveOption, finish_attack
 from content.registry import (
+    apply_final_spellcast,
     adjust_damage_pool,
     apply_ally_on_hit,
     apply_attack_missed,
@@ -223,9 +224,13 @@ def _resolve(initiator, partner, pair, target, fight):
     shared = max(rolled, key=_roll_rank)
     rolls = tuple(
         replace(shared, trait=own.trait, is_spellcast=own.is_spellcast,
+                spell_domain=own.spell_domain,
                 hope_die_source=own.hope_die_source)
         for own in rolled
     )
+    for pc, roll in zip(participants, rolls, strict=True):
+        if roll.is_spellcast:
+            apply_final_spellcast(pc, roll, fight)
     pending = tuple(
         _main_offer(attack, roll, target, fight)
         for attack, roll in zip(attacks, rolls, strict=True)
@@ -248,12 +253,12 @@ def _resolve(initiator, partner, pair, target, fight):
             apply_on_hit(pc, target, result, fight)
             apply_ally_on_hit(pc, target, result, fight)
 
-    if armed is not None:
+    if not shared.is_success:
+        apply_attack_missed(target, armed[0] if armed is not None else initiator, shared, fight)
+    elif armed is not None:
         attacker, armed_with = armed
         if offers:
             apply_on_attacked(target, attacker, armed_with, amount, marked, fight)
-        elif not shared.is_success:
-            apply_attack_missed(target, attacker, shared, fight)
     if offers:
         fight.note(f"Tag Team hits {target.name} for {amount} ({marked} HP marked)")
     elif shared.is_success:

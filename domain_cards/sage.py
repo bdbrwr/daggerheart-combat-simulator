@@ -97,6 +97,7 @@ from content.registry import (
     on_hit,
     out_of_combat_ability,
     reroll,
+    on_final_spellcast,
     roll_bonus,
     severity_response,
     spellcast_bonus,
@@ -331,7 +332,7 @@ def tempest(caster: Holder, target, fight: Fight) -> AttackResult | None:
     weather = TAG_TEAM_TEMPEST if is_tag_team_roll(caster) else random.choice(list(TEMPESTS))
     count, sides, modifier = TEMPESTS[weather]
 
-    attack = PCAttack(caster, target, fight, area=area)
+    attack = PCAttack(caster, target, fight, area=area, domain=SAGE_MODULE)
     attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
@@ -440,21 +441,19 @@ def _prime_fane(caster: Holder, fight: Fight) -> None:
     fight.set_token(caster, FANE_TOKENS, _sage_cards(caster))
 
 
-@spellcast_bonus(FANE_OF_THE_WILDS)
-def fane_prepares(caster: Holder, target, fight: Fight = None) -> int:
-    """Prime the pool on the first shared Spellcast Roll, without adding a bonus."""
-    if fight is not None:
-        _prime_fane(caster, fight)
-    return 0
+@on_final_spellcast(FANE_OF_THE_WILDS)
+def fane_earns(caster: Holder, roll, fight: Fight) -> None:
+    _prime_fane(caster, fight)
+    if roll.spell_domain == SAGE_MODULE and roll.is_critical:
+        held = fight.token_count(caster, FANE_TOKENS) + 1
+        fight.set_token(caster, FANE_TOKENS, held)
+        fight.note(f"{caster.name}'s fane gains a token ({held})")
 
 
 @reroll(
     FANE_OF_THE_WILDS,
+    limited_to="spellcast_rescue",
     unmodelled=[
-        "'when you critically succeed on a Spellcast Roll **for a Sage domain "
-        "spell**' - which card made the cast is not something the roll carries, so "
-        "any critical Spellcast Roll returns a token. It errs generous, and only "
-        "for a caster whose loadout mixes domains",
         "The tokens are placed **at the start of each fight** rather than after a "
         "long rest, since nothing carries between encounters yet - the same "
         "simplification Unleash Chaos and Strategic Approach declare",
@@ -491,17 +490,13 @@ def fane_of_the_wilds(
     Scoped to its own holder with `holder is roller`: the card says *your*
     Spellcast Rolls.
     """
-    if fight is None or holder is not roller or roll is None or not roll.is_spellcast:
+    if (fight is None or holder is not roller or roll is None or not roll.is_spellcast
+            or roll.is_success is not False):
         return None
 
-    if roll.is_critical:
-        held = fight.token_count(holder, FANE_TOKENS) + 1
-        fight.set_token(holder, FANE_TOKENS, held)
-        fight.note(f"{holder.name}'s fane gains a token ({held})")
-        return None
-
+    _prime_fane(holder, fight)
     held = fight.token_count(holder, FANE_TOKENS)
-    if not held or roll.difficulty is None or roll.is_success:
+    if not held:
         return None
 
     short = roll.difficulty - roll.total
@@ -587,7 +582,7 @@ def vicious_entangle(caster: Holder, target, fight: Fight) -> AttackResult | Non
     Never declines. Unlike Slumber, this deals damage whatever the GM's pool
     looks like, so there's no state in which casting it is a wasted spotlight.
     """
-    attack = PCAttack(caster, target, fight)
+    attack = PCAttack(caster, target, fight, domain=SAGE_MODULE)
     attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
@@ -757,7 +752,7 @@ def fire_flies(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not meets_area_floor(caster, area, FIRE_FLIES_WORTH_IT):
         return None
 
-    attack = PCAttack(caster, target, fight, area=area)
+    attack = PCAttack(caster, target, fight, area=area, domain=SAGE_MODULE)
     attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
@@ -908,7 +903,7 @@ def corrosive_projectile(caster: Holder, target, fight: Fight) -> AttackResult |
     affordable, so there is no state in which casting it is a wasted spotlight -
     the corrosion is an extra the caster pays for afterwards if they can.
     """
-    attack = PCAttack(caster, target, fight)
+    attack = PCAttack(caster, target, fight, domain=SAGE_MODULE)
     attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
@@ -1013,7 +1008,7 @@ def towering_stalk(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not meets_area_floor(caster, area, TOWERING_STALK_WORTH_IT):
         return None
 
-    attack = PCAttack(caster, target, fight, area=area)
+    attack = PCAttack(caster, target, fight, area=area, domain=SAGE_MODULE)
     attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
@@ -1112,7 +1107,7 @@ def death_grip(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if fight is None:
         return None
 
-    attack_roll = spellcast(caster, target, fight)
+    attack_roll = spellcast(caster, target, fight, domain=SAGE_MODULE)
     if attack_roll is None:
         return None
 
@@ -1467,7 +1462,7 @@ def wild_fortress(caster: Holder, target, fight: Fight) -> AttackResult | None:
         return None
 
     attack_roll = spellcast(
-        caster, target, fight, difficulty=WILD_FORTRESS_DIFFICULTY
+        caster, target, fight, difficulty=WILD_FORTRESS_DIFFICULTY, domain=SAGE_MODULE
     )
     if attack_roll is None:
         return None
@@ -1544,8 +1539,8 @@ def sage_touched(caster: Holder, target, fight: Fight = None) -> int:
     SAGE_TOUCHED,
     unmodelled=[
         "Two action rolls the hook is not asked at - Splendor's Healing Hands and "
-        "Grace's Invisibility both roll `roll_duality` by hand rather than through "
-        "the shared Spellcast shape, so a Sage carrying either would keep the "
+        "Grace's Invisibility use limited Spellcast Roll preparation, so a Sage "
+        "carrying either would keep the "
         "doubling for their next roll instead of spending it there. Valor's "
         "Inevitable declares the same two",
         "A **Reaction Roll** that uses Agility or Instinct is never offered it, "
@@ -1762,7 +1757,7 @@ def forest_sprites(caster: Holder, target, fight: Fight) -> AttackResult | None:
         return None
 
     attack_roll = spellcast(
-        caster, target, fight, difficulty=FOREST_SPRITES_DIFFICULTY
+        caster, target, fight, difficulty=FOREST_SPRITES_DIFFICULTY, domain=SAGE_MODULE
     )
     if attack_roll is None:
         return None
@@ -1887,7 +1882,7 @@ def rejuvenation_barrier(caster: Holder, target, fight: Fight) -> AttackResult |
         return None
 
     attack_roll = spellcast(
-        caster, target, fight, difficulty=REJUVENATION_DIFFICULTY
+        caster, target, fight, difficulty=REJUVENATION_DIFFICULTY, domain=SAGE_MODULE
     )
     if attack_roll is None:
         return None
@@ -1915,6 +1910,7 @@ def rejuvenation_barrier(caster: Holder, target, fight: Fight) -> AttackResult |
 
 @ally_damage_reduction(
     REJUVENATION_BARRIER,
+    passive=True,
     unmodelled=[
         "The halving is expressed as a **reduction** rather than as a true "
         "resistance, because `damage_resistance` is holder-scoped and this barrier "
@@ -1925,7 +1921,7 @@ def rejuvenation_barrier(caster: Holder, target, fight: Fight) -> AttackResult |
     ],
 )
 def rejuvenation_barrier_holds(
-    holder: Holder, target, amount: int, fight: Fight, damage_type=None
+    holder: Holder, target, amount: int, fight: Fight, damage_type=None, *, preview=False,
 ) -> int:
     """Half of a physical hit, taken off anybody standing inside the barrier.
 
@@ -1948,11 +1944,13 @@ def rejuvenation_barrier_holds(
 
     if target is not holder:
         others = len(fight.conscious_party) - 1
-        if random.random() >= chance_within(Range.VERY_CLOSE, others):
+        reach = chance_within(Range.VERY_CLOSE, others)
+        if (reach < 1 if preview else random.random() >= reach):
             return 0
 
     sheltered = amount - amount // 2
-    fight.note(f"{target.name} is inside the barrier, and it takes {sheltered}")
+    if not preview:
+        fight.note(f"{target.name} is inside the barrier, and it takes {sheltered}")
     return sheltered
 
 

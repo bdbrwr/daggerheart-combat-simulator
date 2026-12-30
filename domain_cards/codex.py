@@ -97,7 +97,6 @@ from content.registry import (
     cover_member,
     extra_damage,
     free,
-    hope_die_choice_for,
     hp_transfer,
     insignificant_combat_effect,
     movement_effect,
@@ -106,13 +105,13 @@ from content.registry import (
     spellcast_bonus,
     total_extra_damage,
 )
-from content.spellcast import spellcast
+from content.spellcast import pc_reaction_roll, spellcast
 from content.pc_attacks import PCAttack, pc_damage_roll
 from content.offense import area_damage, meets_area_floor, offensive_area, offensive_spell
 from content.rolls import is_tag_team_roll
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
-from dice.duality import DualityOutcome, roll_duality
+from dice.duality import DualityOutcome
 
 # The GM's pool has to be worth draining before spending a spotlight's roll on a
 # condition that deals no damage. Below this, damage is the better use.
@@ -827,9 +826,8 @@ def _fireball_lands_on(
     """Resolve one creature's save and damage; return the damage dealt.
 
     A flat d20 for an adversary, which carries no traits, and Duality Dice plus
-    the best trait for a PC. `roll_d20` and `roll_duality` are called directly
-    rather than through a helper of their own: there is exactly one way to roll
-    each in this codebase and this is a second site that needs them.
+    the best trait for a PC. This is a fixed-Difficulty save against a blast,
+    not an opposed roll against the caster.
 
     The best trait is picked **by name** rather than by value, so the roll can
     record which trait it was made on alongside the modifier it contributed. Two
@@ -839,9 +837,7 @@ def _fireball_lands_on(
     traits = getattr(creature, "traits", None)
     if traits:
         best = max(traits, key=lambda name: traits[name])
-        save = roll_duality(
-            modifier=traits[best], difficulty=FIREBALL_DIFFICULTY, trait=best
-        )
+        save = pc_reaction_roll(creature, best, FIREBALL_DIFFICULTY, fight)
     else:
         save = roll_d20(evasion=FIREBALL_DIFFICULTY)
 
@@ -1132,11 +1128,8 @@ def repudiate(
 
     # A Reaction Roll, so it is not offered to the reroll hook and generates
     # neither Hope nor Fear - see SIMULATION-RULES.md.
-    reaction = roll_duality(
-        modifier=caster.traits[trait],
-        difficulty=attacker.difficulty,
-        hope_die=hope_die_choice_for(caster, fight),
-        trait=trait,
+    reaction = pc_reaction_roll(
+        caster, trait, attacker.difficulty, fight, source=attacker, swap_hope_die=True,
     )
     if not reaction.is_success:
         fight.note(f"{caster.name}'s repudiation fails ({reaction})")
@@ -1286,7 +1279,7 @@ def construct_strike(construct: Holder, target, fight: Fight):
     Never declines. The construct carries nothing else and has no weapon, so this
     is the whole of what its spotlight can resolve into.
     """
-    attack_roll = spellcast(construct, target, fight)
+    attack_roll = spellcast(construct, target, fight, attack=True)
     if attack_roll is None:
         return None
 
@@ -1661,9 +1654,7 @@ CODEX_TOUCHED_STRESS_CEILING = 3
         "for itself alone, by the user's ruling; a general swap would need a "
         "loadout that can be rewritten and a rule for what to swap in",
         "Two Spellcast Rolls the hook is not asked at - Splendor's Healing Hands "
-        "and Grace's Invisibility roll `roll_duality` by hand rather than through "
-        "the shared shape, for the reason recorded at the end of "
-        "domain_cards/PORTED.md",
+        "and Grace's Invisibility retain limited Spellcast Roll preparation.",
     ],
 )
 def codex_touched(caster: Holder, target, fight: Fight = None) -> int:
@@ -1905,9 +1896,9 @@ def magic_immunity(caster: Holder, fight: Fight) -> bool:
     return True
 
 
-@ally_damage_reduction(BOOK_OF_YARROW)
+@ally_damage_reduction(BOOK_OF_YARROW, passive=True)
 def magic_immunity_holds(
-    holder: Holder, target, amount: int, fight: Fight, damage_type=None
+    holder: Holder, target, amount: int, fight: Fight, damage_type=None, *, preview=False,
 ) -> int:
     """The magic that simply does not land. Returns the damage this hit should lose.
 
@@ -1927,7 +1918,8 @@ def magic_immunity_holds(
     if DamageType.MAGIC not in types_in(damage_type):
         return 0
 
-    fight.note(f"The magic washes over {holder.name}")
+    if not preview:
+        fight.note(f"The magic washes over {holder.name}")
     return amount
 
 

@@ -428,7 +428,7 @@ level.
 
 | Card | Disposition |
 |---|---|
-| **Fane of the Wilds** (Sg 9) | Modelled, partial. Tokens equal to the Sage cards in loadout and vault, spent **after** a Spellcast Roll to buy a failure back a point at a time |
+| **Fane of the Wilds** (Sg 9) | Modelled. Tokens equal to the Sage cards in loadout and vault after a long Rest; earn one on a final critical Sage Spellcast Roll and spend the minimum to rescue a qualifying cast of any domain |
 | **Plant Dominion** (Sg 9) | No combat effect - terrain, the Manifest Wall ruling |
 | **Overwhelming Aura** (Sp 9) | Modelled, partial. An adversary marks a Stress for aiming at the caster, hit or miss; the Presence clause is a declared gap |
 | **Salvation Beam** (Sp 9) | Modelled. Stress into other people's Hit Points, worst-off first |
@@ -1383,13 +1383,9 @@ total by four on average and, more importantly, makes the roll come up with
 **Hope** far more often - which is what decides whether the party keeps the
 spotlight.
 
-Two things about how it is built are worth knowing. Its Stress clear is a second
-hook on the same name (the Ferocity arrangement), and **which roll to pay out on
-is read off `DualityRollResult.hope_die_sides`** rather than a token the swap
-left behind - because `hope_die_for` is asked at roll sites the on-roll hook never
-hears about, so a token set on a Reaction Roll would sit there and fire on the
-next action roll instead. That field exists because Support Tank needed it one
-batch ago, which is the second use it has found.
+The Stress clear is a second hook on the same name (the Ferocity arrangement).
+It checks `DualityRollResult.hope_die_source` so a d20 from another effect does
+not pay out. Reaction Rolls cannot spend Signature Move's use.
 
 **Know Thy Enemy is the dismissal worth reading carefully**, because half of it
 is a real combat effect. "Mark a Stress to remove a Fear from the GM's Fear Pool"
@@ -1518,7 +1514,8 @@ registered on hooks that already existed - `action`, `death_move_ward`,
 
 **Telekinesis makes two rolls inside one action.** The lift uses `spellcast()`
 and resolves the Spotlight. The throw is the Attack Roll and can use attack
-hooks, but does not reopen Help, general rerolls or Hope/Fear generation.
+hooks, including a Focus reroll, but does not reopen Help, general rerolls
+(including Fane), or Hope/Fear generation.
 
 **Rapid Riposte is Redirect's twin.** The two answer the same trigger - an attack
 on you that failed - split by the band it came from, which both read off
@@ -2029,12 +2026,7 @@ Two consequences worth knowing:
   as made rather than being quietly changed; the difference is that a veiled PC
   swinging a weapon would keep the darkness where they currently lose it.
 
-**Two roll sites were deliberately left alone.** Splendor's *Healing Hands* and
-Grace's *Invisibility* both roll `roll_duality` by hand against a flat printed
-Difficulty, and both target a willing creature rather than making an attack. They
-could be folded into `spellcast(..., difficulty=N)`, and the tidiness argument
-says they should - but doing so would newly expose them to `total_roll_bonus` and
-`remake_action_roll`, which is a **behaviour change** rather than a
-consolidation: content that spends Hope for a roll bonus would start firing on a
-heal. Left as they are, and recorded here so the inconsistency is a decision
-rather than an oversight.
+**Two Spellcast Rolls use limited preparation.** Splendor's *Healing Hands*
+and Grace's *Invisibility* target willing creatures and use their printed
+Difficulty. They allow Fane's rescue without enabling unrelated roll bonuses
+or rerolls. See `SIMULATION-RULES.md`.

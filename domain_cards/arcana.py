@@ -63,7 +63,6 @@ from content.registry import (
     Holder,
     action,
     ally_damage_reduction,
-    hope_die_choice_for,
     move_rescind,
     movement_effect,
     no_combat_effect,
@@ -74,11 +73,11 @@ from content.registry import (
 )
 from content.offense import area_damage, meets_area_floor, offensive_area, offensive_spell
 from content.rolls import is_tag_team_roll
-from content.spellcast import spellcast
+from content.spellcast import pc_reaction_roll, spellcast
 from content.pc_attacks import PCAttack, pc_damage_roll
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup
-from dice.duality import DualityOutcome, roll_duality
+from dice.duality import DualityOutcome
 
 # --- Rune Ward ---------------------------------------------------------------
 
@@ -522,11 +521,8 @@ def counterspell(
     # neither Hope nor Fear - see SIMULATION-RULES.md. The card is vaulted on the
     # attempt rather than on the success: "this card is placed in your vault" is
     # what casting it costs, and a failed interruption still cast it.
-    reaction = roll_duality(
-        modifier=caster.traits[trait],
-        difficulty=attacker.difficulty,
-        hope_die=hope_die_choice_for(caster, fight),
-        trait=trait,
+    reaction = pc_reaction_roll(
+        caster, trait, attacker.difficulty, fight, source=attacker, swap_hope_die=True,
     )
     fight.set_token(caster, COUNTERSPELL_VAULTED, 1)
 
@@ -954,7 +950,8 @@ def telekinesis(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"for {damage_roll.total}"
     )
     return AttackResult(
-        attack_roll=grab, damage_roll=damage_roll, hp_marked=marked
+        attack_roll=replace(grab, reroll_source=throw.reroll_source),
+        damage_roll=damage_roll, hp_marked=marked
     )
 
 

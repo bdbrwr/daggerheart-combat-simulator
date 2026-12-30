@@ -16,7 +16,7 @@ from combat.common import Side
 from combat.rest import Rest
 from combat.session import Session
 from content.attack_targets import AttackObject
-from content.conditions import UNNERVED, UNSEEN, Condition
+from content.conditions import HIDDEN, UNNERVED, UNSEEN, Condition
 from content.names import canonical
 from content.registry import ArmorSlotPolicy, Interception, refuses_condition
 
@@ -631,9 +631,11 @@ class FightState:
         """
         ended = []
         for (holder_id, name), condition in list(self.conditions.items()):
-            if holder_id != id(holder) or condition.end is None:
+            if holder_id != id(holder):
                 continue
-            if condition.end(holder, self, moment):
+            if condition.ended_by_healing(holder) or (
+                condition.end is not None and condition.end(holder, self, moment)
+            ):
                 self.clear_condition(holder, name)
                 ended.append(name)
         if narrate:
@@ -674,28 +676,17 @@ class FightState:
         wanted = canonical(trait)
         return any(
             holder_id == id(holder)
+            and not condition.ended_by_healing(holder)
             and any(canonical(hobbled) == wanted for hobbled in condition.disadvantage_on)
             for (holder_id, _), condition in self.conditions.items()
         )
 
-    def is_hidden(self, combatant) -> bool:
-        """Whether rolls against `combatant` have Disadvantage right now.
-
-        The exact mirror of `is_vulnerable`, and the reason both live here rather
-        than on the combatants: a PC doesn't know which fight it is in, and an
-        adversary knows nothing about conditions at all.
-
-        Nothing is Hidden by the rules the way a PC with every Stress marked is
-        Vulnerable, so this is only ever content having applied it.
-
-        **Two condition names, one effect.** The SRD prints Hidden and Invisible
-        separately and they come to the same thing here - Grace's *Invisibility*
-        says "attack rolls against them are made with disadvantage", which is
-        precisely what Hidden was ruled to be worth. They stay two names so a
-        report says which card fired, and `content/conditions.py`'s `UNSEEN`
-        holds the list, so this reader never grows a branch.
-        """
-        return any(self.has_condition(combatant, name) for name in UNSEEN)
+    def is_hidden(self, combatant, *, attack=True) -> bool:
+        """Check concealment for an attack or an opposed non-attack roll."""
+        if attack:
+            return any(self.has_condition(combatant, name) for name in UNSEEN)
+        hidden = self.condition_on(combatant, HIDDEN)
+        return hidden is not None and not hidden.hidden_from_attacks_only
 
     def cannot_react(self, combatant) -> bool:
         """Whether a condition prevents this combatant from using Reactions."""

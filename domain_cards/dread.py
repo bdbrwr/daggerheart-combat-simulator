@@ -115,7 +115,7 @@ from content.registry import (
 )
 from content.offense import offensive_spell
 from content.rolls import is_tag_team_roll
-from content.spellcast import spellcast
+from content.spellcast import pc_reaction_roll, spellcast
 from content.pc_attacks import PCAttack, pc_damage_roll
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup
@@ -234,6 +234,8 @@ def blighting_strike(caster: Holder, target, fight: Fight) -> AttackResult | Non
 
 @ally_damage_reduction(
     BLIGHTING_STRIKE,
+    passive=True,
+    first_packet_only=True,
     unmodelled=[
         "'the target's next successful **attack**' is read as the next damage the "
         "blighted adversary deals, which is not quite the same thing: a feature "
@@ -245,7 +247,7 @@ def blighting_strike(caster: Holder, target, fight: Fight) -> AttackResult | Non
     ],
 )
 def blighting_strike_halves(
-    holder: Holder, target, amount: int, fight: Fight, damage_type=None
+    holder: Holder, target, amount: int, fight: Fight, damage_type=None, *, preview=False,
 ) -> int:
     """Half of a blighted adversary's next hit, taken off whoever it landed on.
 
@@ -275,9 +277,10 @@ def blighting_strike_halves(
         return 0
 
     # Spent on being collected, so one strike halves one hit.
-    fight.set_token(attacker, BLIGHTED, 0)
     blunted = amount - amount // 2
-    fight.note(f"The blight on {attacker.name} takes {blunted} off the blow")
+    if not preview:
+        fight.set_token(attacker, BLIGHTED, 0)
+        fight.note(f"The blight on {attacker.name} takes {blunted} off the blow")
     return blunted
 
 
@@ -524,8 +527,8 @@ def hideous_retribution(
     if not holder.will_spend_stress(1):
         return
 
-    reaction = roll_duality(
-        modifier=holder.traits[trait], difficulty=attacker.difficulty, trait=trait
+    reaction = pc_reaction_roll(
+        holder, trait, attacker.difficulty, fight, source=attacker, roll_dice=roll_duality,
     )
     if not reaction.is_success:
         fight.note(f"{holder.name} rounds on {attacker.name} and finds nothing")
@@ -1197,9 +1200,9 @@ def spectral_mist(holder: Holder, fight: Fight) -> bool:
     return True
 
 
-@ally_damage_reduction(SPECTRAL_MIST)
+@ally_damage_reduction(SPECTRAL_MIST, passive=True)
 def spectral_mist_passes_through(
-    holder: Holder, target, amount: int, fight: Fight, damage_type=None
+    holder: Holder, target, amount: int, fight: Fight, damage_type=None, *, preview=False,
 ) -> int:
     """Physical damage passing straight through whoever the mist still covers.
 
@@ -1216,7 +1219,8 @@ def spectral_mist_passes_through(
     if DamageType.PHYSICAL not in types_in(damage_type):
         return 0
 
-    fight.note(f"The blow passes straight through {target.name}")
+    if not preview:
+        fight.note(f"The blow passes straight through {target.name}")
     return amount
 
 
@@ -1440,9 +1444,8 @@ def dread_touched(roller: Holder, fight: Fight = None) -> bool:
     unmodelled=[
         TOUCHED_LOADOUT_GAP,
         "Two action rolls the hook is not asked at - Splendor's Healing Hands and "
-        "Grace's Invisibility both roll `roll_duality` by hand rather than through "
-        "the shared Spellcast shape. Sage-Touched and Inevitable declare the same "
-        "two",
+        "Grace's Invisibility retain limited Spellcast Roll preparation. "
+        "Sage-Touched and Inevitable declare the same two.",
     ],
 )
 def dread_touched_draws_on_the_pool(
@@ -1609,7 +1612,7 @@ ELDRITCH_FLESH = "Eldritch Flesh"
 ELDRITCH_FLESH_HOPE = 2
 
 
-@severity_response(ELDRITCH_FLESH)
+@severity_response(ELDRITCH_FLESH, passive=True)
 def eldritch_flesh(
     holder: Holder, amount: int, hp_to_mark: int, fight: Fight = None, damage_type=None
 ) -> int:

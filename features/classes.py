@@ -15,6 +15,8 @@ implemented stays `unimplemented` and says so in the coverage report.
 
 import random
 
+from dataclasses import replace
+
 from content.conditions import (
     DISTRACTED,
     RESTRAINED,
@@ -32,10 +34,12 @@ from content.registry import (
     ally_free_ability,
     damage_bonus,
     force_reroll,
+    force_damage_reroll,
     immunity,
     no_combat_effect,
     on_hit,
     on_roll,
+    reroll,
     severity_response,
 )
 
@@ -352,7 +356,7 @@ def unstoppable(guardian: Holder, fight: Fight) -> bool:
     return True
 
 
-@severity_response("Guardian")
+@severity_response("Guardian", passive=True)
 def unstoppable_reduces_severity(
     guardian: Holder, amount: int, hp_to_mark: int, fight=None, damage_type=None
 ) -> int:
@@ -452,8 +456,6 @@ RANGERS_FOCUS_COST = 1
 HOLD_THEM_OFF_TARGETS = 2
 
 RANGER_GAPS = [
-    "Ranger's Focus: ending the Focus to reroll the Duality Dice after a failed "
-    "attack - a roll that has resolved can't be re-made here",
     "Ranger's Focus: knowing precisely what direction the Focus is in, which is "
     "positioning and isn't tracked",
     "Hold Them Off: 'with a weapon' isn't enforced - an on-hit rider can't see "
@@ -473,7 +475,22 @@ def ranger_riders(ranger: Holder, target, result, fight: Fight) -> None:
     if result.damage_roll is None:
         return
     _hold_them_off(ranger, target, result, fight)
-    _rangers_focus(ranger, target, fight)
+    if (result.attack_roll.reroll_source != RANGERS_FOCUS
+            and id(target) not in result.attack_roll.missed_targets):
+        _rangers_focus(ranger, target, fight)
+
+
+@reroll("Ranger", limited_to="secondary_attack")
+def reroll_against_focus(ranger: Holder, roller, roll, remake, fight: Fight):
+    """End Focus in exchange for rerolling an attack that missed that target."""
+    if ranger is not roller:
+        return None
+    focus = fight.token_count(ranger, RANGERS_FOCUS)
+    if focus not in roll.missed_targets:
+        return None
+    fight.set_token(ranger, RANGERS_FOCUS, 0)
+    fight.note(f"{ranger.name} ends their Focus to reroll the attack")
+    return replace(remake(), reroll_source=RANGERS_FOCUS)
 
 
 def _hold_them_off(ranger: Holder, target, result, fight: Fight) -> None:
@@ -571,9 +588,6 @@ STRANGE_PATTERNS = "Strange Patterns"
 DUALITY_DIE_FACES = 12
 
 WIZARD_GAPS = [
-    "Not This Time: forcing a reroll of a *damage* roll. Only attack rolls can "
-    "be re-made, and a damage roll that has already been applied to a PC can't "
-    "be taken back without unwinding the hit",
     "Not This Time: on an adversary's *area* attack the near-death check is "
     "asked of whoever in the area is closest to going down, since one roll "
     "covers several PCs and the card has to be offered a single target",
@@ -583,7 +597,7 @@ WIZARD_GAPS = [
     "each fight instead, which comes to the same thing across a run of them",
 ]
 cover_effect("Wizard", "Strange Patterns", Status.MODELLED, "Gain Hope or clear Stress on the chosen die result.")
-cover_effect("Wizard", "Not This Time", Status.MODELLED, "Force an adversary to reroll an attack.")
+cover_effect("Wizard", "Not This Time", Status.MODELLED, "Force an adversary to reroll an attack or rolled damage.")
 cover_effect("Wizard", "Prestidigitation", Status.NO_COMBAT_EFFECT, "Minor sensory effects have no tracked combat effect.")
 
 
@@ -617,6 +631,22 @@ def strange_patterns(wizard: Holder, roll, fight: Fight) -> None:
     else:
         wizard.gain_hope(1)
         fight.note(f"{wizard.name} sees the pattern in a {watched}, and gains a Hope")
+
+
+@force_damage_reroll("Wizard")
+def not_this_time_damage(wizard: Holder, adversary, hits, damage_type, remake, fight: Fight):
+    """Spend on rolled damage only when a near-death recipient would drop."""
+    if not wizard.can_spend_hope(HOPE_FEATURE_COST):
+        return None
+    for index, (target, amount) in enumerate(hits):
+        if (target.is_conscious and target.hp_unmarked > 0 and target.is_near_death
+                and target.passive_damage_severity(
+                    amount, fight, damage_type, first_packet=index == 0,
+                ) >= target.hp_unmarked):
+            wizard.spend_hope(HOPE_FEATURE_COST)
+            fight.note(f"{wizard.name} forces {adversary.name} to reroll lethal damage to {target.name}")
+            return remake()
+    return None
 
 
 @force_reroll("Wizard")

@@ -1113,7 +1113,8 @@ def reapers_strike(holder: Holder, target, fight: Fight) -> AttackResult | None:
     fight.use_once_per_rest(holder, REAPERS_STRIKE, long=True)
 
     attack_roll = trait_action_roll(
-        holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area)
+        holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area),
+        opponents=area, attack=True,
     )
     if attack_roll is None:
         return None
@@ -1221,7 +1222,7 @@ def battle_monster(holder: Holder, target, fight: Fight) -> AttackResult | None:
     if not holder.will_spend_stress(BATTLE_MONSTER_STRESS):
         return None
 
-    attack_roll = trait_action_roll(holder, target, fight, trait=weapon.trait)
+    attack_roll = trait_action_roll(holder, target, fight, trait=weapon.trait, attack=True)
     if attack_roll is None:
         return None
     if not attack_roll.is_success:

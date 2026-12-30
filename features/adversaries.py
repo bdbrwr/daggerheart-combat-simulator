@@ -73,6 +73,7 @@ from content.conditions import (
     when_they_act,
 )
 from content.damage_types import BOTH, RESISTED, DamageType, includes
+from content.spellcast import pc_reaction_roll, target_disadvantage
 from content.names import ADVERSARY, canonical, qualified
 from content.registry import (
     movement_effect,
@@ -93,6 +94,7 @@ from content.registry import (
     before_attacked,
     condition_refusal,
     convert_party_roll,
+    on_final_party_roll,
     critical_refusal,
     damage_bonus,
     damage_multiplier,
@@ -102,6 +104,7 @@ from content.registry import (
     direct_damage,
     feature_parameter,
     force_adversary_reroll,
+    force_adversary_damage_reroll,
     insignificant_combat_effect,
     live_difficulty_bonus,
     no_combat_effect,
@@ -394,7 +397,7 @@ def weak_structure(
 # available - but it is invented, and it is a knob.
 
 
-def _reaction_roll(combatant, trait: str, difficulty: int, fight=None):
+def _reaction_roll(combatant, trait: str, difficulty: int, fight=None, *, source=None):
     """One combatant's Reaction Roll against `difficulty`, using `trait`.
 
     **Both sides of the table make these, on different dice.** A PC rolls Duality
@@ -406,11 +409,9 @@ def _reaction_roll(combatant, trait: str, difficulty: int, fight=None):
     by asking what kind of thing it is - the same duck-typing the damage hooks
     already rely on, and it keeps this from importing either class.
 
-    Not a wrapper around a roller: `roll_duality` and `roll_d20` are each called
-    here, at the site that needs them, and this only works out the modifier and
-    the state to roll in. A PC whose sheet doesn't carry the trait rolls at +0
-    rather than failing to roll, since every sheet carries all six and a missing
-    one is a malformed sheet rather than a rule.
+    A PC whose sheet doesn't carry the trait rolls at +0 rather than failing to
+    roll. Pass `source` only when the roll is opposed by a creature; a
+    fixed-Difficulty hazard does not inherit the source's concealment.
 
     A condition that hobbles the trait applies here as much as it does to an
     attack - "disadvantage on Agility Rolls" covers the Agility Reaction Roll a
@@ -435,17 +436,12 @@ def _reaction_roll(combatant, trait: str, difficulty: int, fight=None):
         # its attacks. Asked here because this is the one place a d20 Reaction Roll
         # is thrown; see `reaction_roll_bonus`.
         return roll_d20(
-            modifier=total_reaction_roll_bonus(combatant, fight), evasion=difficulty
+            modifier=total_reaction_roll_bonus(combatant, fight), evasion=difficulty,
+            advantage_state=target_disadvantage(source, fight),
         )
 
-    disadvantaged = fight is not None and fight.disadvantaged_on(combatant, trait)
-    return roll_duality(
-        modifier=traits.get(trait, 0),
-        difficulty=difficulty,
-        advantage_state=(
-            AdvantageState.DISADVANTAGE if disadvantaged else AdvantageState.NONE
-        ),
-        trait=trait,
+    return pc_reaction_roll(
+        combatant, trait, difficulty, fight, source=source, roll_dice=roll_duality,
     )
 
 
@@ -566,14 +562,24 @@ def _flames(adversary, fight, caught: list, dice, modifier: int, damage_type):
     spent, but nothing rolled to hit anybody.
     """
     damage = roll_damage(dice_groups=dice, modifier=modifier)
+    saves = {
+        id(creature): _reaction_roll(creature, "agility", adversary.difficulty, fight, source=adversary)
+        for creature in caught
+    }
+
+    def amount_for(pool, creature):
+        save = saves[id(creature)]
+        if save.is_critical:
+            return 0
+        return pool.total // 2 if save.is_success else pool.total
+
+    damage = force_adversary_damage_reroll(
+        adversary, damage, [creature for creature in caught if amount_for(damage, creature) > 0],
+        fight, damage_type, amount_for=amount_for,
+    )
     for creature in caught:
-        roll = _reaction_roll(creature, "agility", adversary.difficulty, fight)
-        if roll.is_critical:
-            dealt = 0
-        elif roll.is_success:
-            dealt = damage.total // 2
-        else:
-            dealt = damage.total
+        roll = saves[id(creature)]
+        dealt = amount_for(damage, creature)
         if dealt <= 0:
             fight.note(f"{creature.name} is untouched by the flames ({roll})")
             continue
@@ -637,7 +643,7 @@ def earth_eruption(adversary, target, fight: Fight):
     fight.note(f"{adversary.name} bursts out of the ground (Earth Eruption)")
 
     for creature in caught:
-        roll = _reaction_roll(creature, "agility", adversary.difficulty, fight)
+        roll = _reaction_roll(creature, "agility", adversary.difficulty, fight, source=adversary)
         if roll.is_success:
             fight.note(f"{creature.name} keeps their feet ({roll})")
             continue
@@ -746,6 +752,9 @@ def acid_bath(
     fight.note(f"{adversary.name} sprays acidic blood (Acid Bath)")
     for caught in splashed:
         damage = roll_damage(dice_groups=[DiceGroup(count=1, sides=10)], modifier=0)
+        damage = force_adversary_damage_reroll(
+            adversary, damage, [caught], fight, DamageType.PHYSICAL,
+        )
         caught.take_damage(damage.total, fight, damage_type=DamageType.PHYSICAL)
         fight.note(f"{caught.name} is bathed in it for {damage.total}")
 
@@ -956,6 +965,7 @@ def rampaging_fury(
 
     fight.note(f"{adversary.name} rampages (Rampaging Fury)")
     damage = roll_damage(dice_groups=[DiceGroup(count=2, sides=6)], modifier=3)
+    damage = force_adversary_damage_reroll(adversary, damage, trampled, fight, DamageType.PHYSICAL)
     for pc in trampled:
         pc.take_damage(damage.total, fight, direct=True, damage_type=DamageType.PHYSICAL)
         fight.note(f"{pc.name} is caught in the path for {damage.total}")
@@ -1901,11 +1911,12 @@ def spitter_die_rolls(adversary, fight=None) -> None:
 
     fight.note(f"{adversary.name} spits a spray of glass (Spitter Die)")
     for pc in caught:
-        roll = _reaction_roll(pc, "agility", adversary.difficulty, fight)
+        roll = _reaction_roll(pc, "agility", adversary.difficulty, fight, source=adversary)
         if roll.is_success:
             fight.note(f"{pc.name} ducks the spray ({roll})")
             continue
         damage = roll_damage(dice_groups=[DiceGroup(count=1, sides=4)], modifier=0)
+        damage = force_adversary_damage_reroll(adversary, damage, [pc], fight, DamageType.PHYSICAL)
         pc.take_damage(damage.total, fight, damage_type=DamageType.PHYSICAL)
         fight.note(f"{pc.name} is cut by the spray for {damage.total}")
 
@@ -2026,15 +2037,7 @@ HOBBLED = "Hobbled"
 _HOBBLING_SHOT = _ObjectAttack((DiceGroup(1, 12),), 3, stress=1, stress_after_hit=True)
 
 
-@_HOBBLING_SHOT.action(
-    HOBBLING_SHOT,
-    unmodelled=[
-        "Hobbling Shot: the disadvantage reaches a PC's weapon attacks and their "
-        "Reaction Rolls, which is where a trait is named. Content that rolls an "
-        "attack of its own - a Grimoire spell - doesn't consult it, so a "
-        "spellcaster whose trait is Agility escapes the hobble",
-    ],
-)
+@_HOBBLING_SHOT.action(HOBBLING_SHOT)
 def hobbling_shot(adversary, target, fight: Fight):
     """Attack at Far for 1d12+3, and hobble whoever it wounds.
 
@@ -2049,8 +2052,7 @@ def hobbling_shot(adversary, target, fight: Fight):
     The hobble is keyed on HP actually marked rather than on damage dealt, which
     is what the trigger says: a hit an Armor Slot swallowed whole wounded nobody.
     Like the Dire Wolf's Vulnerable it doesn't wear off on its own - somebody has
-    to heal before it lifts - and it is measured against the mark this attack
-    just made. See `until_they_clear_hp`.
+    to heal before it lifts, even if another wound arrives before that heal.
 
     USAGE POLICY - ruled. An Action costing Stress, so the Stress-desperation
     rule decides when it is on the table. Worth knowing that the rule never
@@ -2074,13 +2076,11 @@ def hobbling_shot(adversary, target, fight: Fight):
     if result.hp_marked <= 0 or isinstance(target, AttackObject):
         return result
 
-    # Measured after the hit has landed, so the HP this attack just marked is
-    # part of what has to be cleared.
     fight.apply_condition(
         target,
         Condition(
             name=HOBBLED,
-            end=until_they_clear_hp(target.hp_marked),
+            hp_cleared_at_application=target.hp_cleared,
             disadvantage_on=("agility",),
         ),
     )
@@ -2347,7 +2347,9 @@ def on_my_signal_ticks(adversary, roller, roll, fight=None) -> None:
             return roll_d20(
                 modifier=shooter.attack_modifier,
                 evasion=target.evasion,
-                advantage_state=AdvantageState.ADVANTAGE,
+                advantage_state=combined(
+                    AdvantageState.ADVANTAGE, target_disadvantage(target, fight, attack=True),
+                ),
             )
 
         shot = force_adversary_reroll(archer, target, swing(), swing, fight)
@@ -2378,6 +2380,9 @@ def on_my_signal_ticks(adversary, roller, roll, fight=None) -> None:
     if object_target:
         target.take_damage(damage.total)
     else:
+        damage = force_adversary_damage_reroll(
+            shooter, damage, [target], fight, shooter.type_of_damage(),
+        )
         target.take_damage(
             damage.total,
             fight,
@@ -3015,6 +3020,7 @@ def remake_reality(adversary, target, fight: Fight):
     fight.spend_fear(REMAKE_REALITY_FEAR)
     fight.note(f"{adversary.name} remakes the ground itself (GM spends a Fear)")
     damage = roll_damage(dice_groups=[DiceGroup(count=2, sides=6)], modifier=3)
+    damage = force_adversary_damage_reroll(adversary, damage, caught, fight, DamageType.MAGIC)
     for pc in caught:
         pc.take_damage(damage.total, fight, direct=True, damage_type=DamageType.MAGIC)
         fight.note(f"{pc.name} is caught in the change for {damage.total}")
@@ -3647,6 +3653,9 @@ def _ignited_burns(holder, fight, moment: str) -> None:
     if moment != BEFORE_AN_ACTION_ROLL:
         return
     burn = roll_damage(dice_groups=[DiceGroup(count=1, sides=4)], modifier=0)
+    source = fight.condition_on(holder, IGNITED).source
+    if source is not None:
+        burn = force_adversary_damage_reroll(source, burn, [holder], fight, DamageType.MAGIC)
     holder.take_damage(burn.total, fight, damage_type=DamageType.MAGIC)
     fight.note(f"{holder.name} is burning, and takes {burn.total}")
 
@@ -3699,6 +3708,7 @@ def ignite(adversary, target, fight: Fight):
             name=IGNITED,
             end=_breaks_free(("finesse",), IGNITE_ESCAPE_DIFFICULTY),
             effect=_ignited_burns,
+            source=adversary,
         ),
     )
     fight.note(f"{target.name} catches fire (Ignited until a Finesse Roll puts it out)")
@@ -3741,6 +3751,7 @@ def burning(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None) -> N
         return
 
     burn = roll_damage(dice_groups=[DiceGroup(count=1, sides=6)], modifier=0)
+    burn = force_adversary_damage_reroll(adversary, burn, [attacker], fight, DamageType.MAGIC)
     attacker.take_damage(burn.total, fight, direct=True, damage_type=DamageType.MAGIC)
     fight.note(
         f"{attacker.name} is scorched striking {adversary.name} for {burn.total} "
@@ -3928,7 +3939,7 @@ def no_quarter(adversary, target, fight: Fight):
         f"GM spends a Fear)"
     )
 
-    roll = _reaction_roll(target, "presence", adversary.difficulty, fight)
+    roll = _reaction_roll(target, "presence", adversary.difficulty, fight, source=adversary)
     if roll.is_critical:
         fight.note(f"{target.name} laughs it off ({roll})")
     elif roll.is_success:
@@ -4522,12 +4533,16 @@ def suppressing_blast(adversary, target, fight: Fight):
     # One roll shared by everyone caught, the way `_flames` does it - the page
     # describes a single blast rather than a roll per target.
     damage = roll_damage(dice_groups=[DiceGroup(count=1, sides=8)], modifier=2)
-    wounded = 0
+    exposed = []
     for pc in caught:
-        roll = _reaction_roll(pc, "agility", adversary.difficulty, fight)
+        roll = _reaction_roll(pc, "agility", adversary.difficulty, fight, source=adversary)
         if roll.is_success:
             fight.note(f"{pc.name} dives clear of the blast ({roll})")
-            continue
+        else:
+            exposed.append(pc)
+    damage = force_adversary_damage_reroll(adversary, damage, exposed, fight, DamageType.MAGIC)
+    wounded = 0
+    for pc in exposed:
         marked = pc.take_damage(damage.total, fight, damage_type=DamageType.MAGIC)
         fight.note(f"{pc.name} is caught for {damage.total}")
         if marked > 0:
@@ -4688,6 +4703,7 @@ def forest_control(adversary, target, fight: Fight):
         fight.note(f"{target.name} rolls clear of the falling tree ({roll})")
     else:
         damage = roll_damage(dice_groups=[DiceGroup(count=1, sides=10)], modifier=0)
+        damage = force_adversary_damage_reroll(adversary, damage, [target], fight, DamageType.PHYSICAL)
         target.take_damage(damage.total, fight, damage_type=DamageType.PHYSICAL)
         fight.note(f"{target.name} is crushed for {damage.total} ({roll})")
 
@@ -4952,6 +4968,7 @@ def crush(adversary, target, fight: Fight):
 
     adversary.spend_stress(1)
     damage = roll_damage(dice_groups=[DiceGroup(count=2, sides=6)], modifier=8)
+    damage = force_adversary_damage_reroll(adversary, damage, [caught], fight, DamageType.PHYSICAL)
     caught.take_damage(
         damage.total, fight, direct=True, damage_type=DamageType.PHYSICAL
     )
@@ -5349,7 +5366,7 @@ def _thorny_cage_breaks(adversary):
     """
 
     def ended(holder, fight, moment: str) -> bool:
-        roll = _reaction_roll(holder, "strength", adversary.difficulty, fight)
+        roll = _reaction_roll(holder, "strength", adversary.difficulty, fight, source=adversary)
         if roll.is_success:
             fight.note(f"{holder.name} forces the cage apart ({roll})")
             return True
@@ -6184,7 +6201,10 @@ def archers_bane(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None)
     if not fight.spend_fear(ARCHERS_BANE_FEAR):
         return
 
-    roll = roll_d20(modifier=adversary.attack_modifier, evasion=attacker.evasion)
+    roll = roll_d20(
+        modifier=adversary.attack_modifier, evasion=attacker.evasion,
+        advantage_state=target_disadvantage(attacker, fight, attack=True),
+    )
     if not roll.is_success:
         fight.note(
             f"{adversary.name}'s winds scatter around {attacker.name} ({roll})"
@@ -6615,11 +6635,8 @@ def terrifying_on_a_miss(
     told apart by the parameter - see the note above. A stat block writing the bare
     name gets the Knight's rule and this declines.
 
-    **This is `attack_missed`'s second call site.** The hook has always meant "the
-    target's own content answers an attack that failed against them", and until now
-    only the GM turn announced it - so it could only ever hear about an adversary
-    missing a PC. `items/weapons.py` now announces it too, which costs no new hook
-    and makes the two sides symmetric, exactly as `on_hit` already fires from both.
+    The hook receives the final roll against this holder, not the overall result
+    of a sweep or a defender's Reaction Roll after the attack hit.
 
     Note what it does to the fight rather than to the roll: a high Difficulty
     already makes the Queen hard to hit, and this makes every miss *pay* the GM -
@@ -7380,9 +7397,19 @@ def dance_in_the_flames(adversary, target, fight: Fight):
         f"{adversary.name} throws a candle, and it blooms into fire "
         f"(Dance in the Flames: {lit - 1} candles left)"
     )
+    shielded = {
+        id(pc): _reaction_roll(pc, "agility", adversary.difficulty, fight, source=adversary).is_success
+        for pc in caught
+    }
+
+    def amount_for(pool, pc):
+        return pool.total // 2 if shielded[id(pc)] else pool.total
+
+    damage = force_adversary_damage_reroll(
+        adversary, damage, caught, fight, DamageType.MAGIC, amount_for=amount_for,
+    )
     for pc in caught:
-        roll = _reaction_roll(pc, "agility", adversary.difficulty, fight)
-        dealt = damage.total // 2 if roll.is_success else damage.total
+        dealt = amount_for(damage, pc)
         pc.take_damage(dealt, fight, damage_type=DamageType.MAGIC)
         fight.note(f"{pc.name} takes {dealt} from the flames")
 
@@ -7394,16 +7421,7 @@ SHALLOW_CUTS = qualified(ADVERSARY, "Shallow Cuts")
 SHALLOW_CUTS_EACH = 1
 
 
-@convert_party_roll(
-    SHALLOW_CUTS,
-    unmodelled=[
-        "This rides the roll-**conversion** hook as a pure notice rather than "
-        "converting anything, because that hook is the only GM-side one asked on "
-        "*every* PC roll rather than on attack rolls alone. It always returns "
-        "None, so nothing it does can rewrite a roll. Fane of the Wilds uses a "
-        "bonus hook the same way",
-    ],
-)
+@on_final_party_roll(SHALLOW_CUTS)
 def shallow_cuts(adversary, roller, roll, fight=None):
     """Every failed roll costs a PC a point per Skinner underfoot.
 
@@ -7411,10 +7429,8 @@ def shallow_cuts(adversary, roller, roll, fight=None):
     within Melee range of them. Combine this damage."
 
     **Any failed roll, not just an attack**, which is what the page says - a missed
-    swing, a failed Spellcast, a Reaction Roll that came up short. That is why this
-    sits on the conversion hook: it is asked at the point a roll's outcome is spent,
-    for every roll a PC makes, where `on_party_attack_roll` would only ever hear
-    about attacks.
+    swing, a failed Spellcast, or a Reaction Roll that came up short. A roll
+    with no success/failure outcome is not a failure.
 
     SIMULATION RULE - policy, ruled. **How many Skinners are on that PC is the area
     rule**, asked at the moment the roll fails - `targets_reached` over the swarm at
@@ -7428,7 +7444,7 @@ def shallow_cuts(adversary, roller, roll, fight=None):
     Registered once for the swarm: the first Skinner asked answers for all of them,
     and the rest return nothing, so a pack of four does not deal four times over.
     """
-    if fight is None or roll.is_success:
+    if fight is None or roll.is_success is not False:
         return None
 
     kin = [
@@ -8047,7 +8063,7 @@ def enchant(adversary, target, fight: Fight):
     if not fight.spend_fear(ENCHANT_FEAR):
         return None
 
-    roll = _reaction_roll(target, "instinct", adversary.difficulty, fight)
+    roll = _reaction_roll(target, "instinct", adversary.difficulty, fight, source=adversary)
     if roll.is_success:
         fight.note(f"{target.name} shakes off the Kelpie's voice ({roll})")
         return AttackResult(attack_roll=None, damage_roll=None)
@@ -8208,6 +8224,7 @@ def spectral_suplex(adversary, target, fight: Fight):
         dice_groups=[DiceGroup(count=SUPLEX_DICE, sides=SUPLEX_DIE)],
         modifier=SUPLEX_MODIFIER,
     )
+    damage = force_adversary_damage_reroll(adversary, damage, [target], fight, DamageType.MAGIC)
     target.take_damage(damage.total, fight, damage_type=DamageType.MAGIC)
     fight.note(
         f"{adversary.name} hauls {target.name} off the ground for "
@@ -8254,7 +8271,7 @@ def unmasking_death(adversary, target, fight: Fight):
 
     fight.note(f"{adversary.name} lifts the mask, and {len(caught)} look at what is under it")
     for pc in caught:
-        roll = _reaction_roll(pc, "presence", adversary.difficulty, fight)
+        roll = _reaction_roll(pc, "presence", adversary.difficulty, fight, source=adversary)
         if roll.is_success:
             fight.note(f"{pc.name} holds their nerve ({roll})")
             continue
@@ -8672,6 +8689,7 @@ def double_swipe(adversary, target, fight: Fight):
         return roll_d20(
             modifier=adversary.attack_modifier,
             evasion=target.evasion,
+            advantage_state=target_disadvantage(target, fight, attack=True),
         )
 
     object_target = isinstance(target, AttackObject)
@@ -8689,6 +8707,10 @@ def double_swipe(adversary, target, fight: Fight):
 
     dice, modifier = _scaled_attack_damage(adversary, hits)
     damage = roll_damage(dice_groups=dice, modifier=modifier, is_critical=critical)
+    if not object_target:
+        damage = force_adversary_damage_reroll(
+            adversary, damage, [target], fight, adversary.type_of_damage(),
+        )
     marked = target.take_damage(damage.total) if object_target else target.take_damage(
         damage.total,
         fight,
@@ -8824,7 +8846,7 @@ def squirt_ink(adversary, target, fight: Fight):
     for creature in caught:
         if fight.is_vulnerable(creature):
             continue
-        roll = _reaction_roll(creature, "agility", adversary.difficulty, fight)
+        roll = _reaction_roll(creature, "agility", adversary.difficulty, fight, source=adversary)
         if roll.is_success:
             fight.note(f"{creature.name} keeps their footing ({roll})")
             continue
@@ -9029,10 +9051,7 @@ def fear_aura(adversary, pc, fight=None) -> None:
 
     **The reason `on_party_spotlight` exists.** The trigger is the spotlight
     arriving rather than a roll being made, and nothing on the GM's side of the
-    table announced that. Registering on `convert_party_roll` and returning None -
-    which fires about once per spotlight, and is the trick *Shallow Cuts* uses -
-    was offered and declined by the user: a hook is meant to name a moment
-    somebody at a table would recognise.
+    table announced that. The hook runs even if the PC takes no action roll.
 
     SIMULATION RULE - policy. "Within Very Close range" is the area rule, asked per
     spotlight so who is standing near the Phantom is re-rolled rather than fixed -
@@ -9602,12 +9621,14 @@ def feeding_frenzy(adversary, target, amount: int, hp_marked: int, fight=None) -
         for fish in biting:
             fight.consume_activation(fish)
 
-            def swing(biter=fish):
+            modifier = fish.attack_modifier + total_attack_roll_bonus(fish, target, fight)
+            advantage = target_disadvantage(target, fight, attack=True)
+
+            def swing():
                 return roll_d20(
-                    modifier=biter.attack_modifier + total_attack_roll_bonus(
-                        biter, target, fight
-                    ),
+                    modifier=modifier,
                     evasion=beat,
+                    advantage_state=advantage,
                 )
 
             bite = force_adversary_reroll(fish, target, swing(), swing, fight)
@@ -9628,6 +9649,7 @@ def feeding_frenzy(adversary, target, amount: int, hp_marked: int, fight=None) -
             modifier=biter.damage_modifier * hits,
             is_critical=critical,
         )
+        damage = force_adversary_damage_reroll(biter, damage, [target], fight, biter.type_of_damage())
         target.take_damage(
             damage.total,
             fight,
@@ -9724,6 +9746,7 @@ def broken_magic(adversary, target, fight: Fight, *, aim_attack=None, aim_effect
             dice_groups=[DiceGroup(count=DIMENSION_RIFT_DICE, sides=DIMENSION_RIFT_DIE)],
             modifier=0,
         )
+        damage = force_adversary_damage_reroll(adversary, damage, [target], fight, DamageType.MAGIC)
         target.take_damage(
             damage.total, fight, direct=True, damage_type=DamageType.MAGIC
         )
@@ -9822,6 +9845,7 @@ def feel_my_pain(
         dice_groups=[DiceGroup(count=adversary.stress_marked, sides=FEEL_MY_PAIN_DIE)],
         modifier=0,
     )
+    damage = force_adversary_damage_reroll(adversary, damage, caught, fight, DamageType.MAGIC)
     fight.note(
         f"{adversary.name} shares the pain with {len(caught)} for {damage.total}"
     )

@@ -136,17 +136,10 @@ ENRAPTURED = "Enraptured"
 # not here - Cinder Grasp's is 2d6 magic, and a future card's may not be.
 ON_FIRE = "On Fire"
 
-# **Invisible**, which the SRD prints as its own condition and which comes to
-# exactly what Hidden comes to here: "attack rolls against them are made with
-# disadvantage", which is Grace's *Invisibility* spelling out on its own card the
-# thing Hidden had to be ruled. Kept as a separate name rather than folded into
-# HIDDEN so a report says which one a combatant is under - a card called
-# Invisibility announcing "Hidden" reads as the wrong card having fired.
+# Invisibility only penalizes Attack Rolls, unlike genuine Hidden.
 INVISIBLE = "Invisible"
 
-# The conditions that make rolls against their holder Disadvantaged. Two names,
-# one effect, and the list lives here so `FightState.is_hidden` stays a single
-# generic reader rather than growing a branch per condition name.
+# Both conditions make attacks against their holder Disadvantaged.
 UNSEEN = (HIDDEN, INVISIBLE)
 
 # **Stunned**, which stops its holder acting at all. The last of the SRD's named
@@ -439,6 +432,9 @@ class Condition:
     every roll of that trait, read where the roll is made. `FightState`
     answers for it, the way it already answers for Vulnerable.
 
+    `hp_cleared_at_application` lets a condition stop applying as soon as its
+    PC clears HP, even if they took more damage after the condition landed.
+
     `source` is whoever applied it, when that matters. Most content only asks
     whether a condition is present, but some asks whose it is: the Jagged Knife
     Kneebreaker doubles damage against creatures **it** has Restrained, which is
@@ -480,6 +476,8 @@ class Condition:
     # Frenzied) needs nothing here, which is all of them but one.
     on_end: Callable | None = None
     disadvantage_on: tuple[str, ...] = ()
+    hidden_from_attacks_only: bool = False
+    hp_cleared_at_application: int | None = None
     source: object | None = None
     found_by: tuple[str, int] | None = None
 
@@ -535,6 +533,12 @@ class Condition:
     # slots off the back of one - so Bone's Brace is correctly unusable while
     # Frenzied without knowing this exists.
     denies_armor: bool = False
+
+    def ended_by_healing(self, holder) -> bool:
+        return (
+            self.hp_cleared_at_application is not None
+            and holder.hp_cleared > self.hp_cleared_at_application
+        )
 
 
 def when_they_act(holder, fight, moment: str) -> bool:

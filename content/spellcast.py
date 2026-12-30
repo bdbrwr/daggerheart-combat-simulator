@@ -2,13 +2,18 @@
 
 from dataclasses import replace
 
+from dice.common import AdvantageState, combined
 from dice.duality import roll_duality
 
+from .aoe import targets_beaten
 from .help import help_with_roll
 from .rolls import is_tag_team_roll
 from .registry import (
     Fight,
     Holder,
+    apply_attack_missed,
+    apply_final_party_roll,
+    apply_final_spellcast,
     granted_action_roll_advantage,
     hope_die_choice_for,
     remake_action_roll,
@@ -21,7 +26,8 @@ __all__ = ["spellcast", "trait_action_roll"]
 
 def spellcast(
     caster: Holder, target, fight: Fight = None, *, difficulty: int | None = None,
-    area: bool = False,
+    area: bool = False, domain=None, basic=False, opposed=None, attack=False,
+    opponents=(),
 ):
     """Make an explicit Spellcast Roll, or decline if the caster has no trait."""
     return prepared_action_roll(
@@ -30,7 +36,9 @@ def spellcast(
         fight,
         getattr(caster, "spellcast_trait", ""),
         None if area and is_tag_team_roll(caster) else difficulty,
-        is_spellcast=True,
+        is_spellcast=True, domain=domain, basic=basic,
+        opposed=(difficulty is None if opposed is None else opposed) and not opponents,
+        attack=attack, opponents=opponents,
     )
 
 
@@ -41,41 +49,143 @@ def trait_action_roll(
     *,
     trait: str,
     difficulty: int | None = None,
+    opponents=(),
+    attack=False,
 ):
     """Roll a named trait without Spellcast effects, even if the traits match."""
-    return prepared_action_roll(actor, target, fight, trait, difficulty, is_spellcast=False)
+    return prepared_action_roll(
+        actor, target, fight, trait, difficulty, is_spellcast=False,
+        opposed=difficulty is None and not opponents,
+        opponents=opponents, attack=attack,
+    )
+
+
+def target_disadvantage(target, fight, *, attack=False):
+    if target is not None and fight is not None and fight.is_hidden(target, attack=attack):
+        return AdvantageState.DISADVANTAGE
+    return AdvantageState.NONE
+
+
+def trait_disadvantage(actor, trait, fight):
+    if fight is not None and fight.disadvantaged_on(actor, trait):
+        return AdvantageState.DISADVANTAGE
+    return AdvantageState.NONE
+
+
+def _area_comparison(opponents, fight, *, attack):
+    defenses = [
+        (foe, foe.difficulty, target_disadvantage(foe, fight, attack=attack))
+        for foe in opponents
+    ]
+
+    def compare(roll_dice, *, advantage_state, difficulty, **inputs):
+        states = tuple(
+            (id(foe), combined(advantage_state, state)) for foe, _, state in defenses
+        )
+        swing = next(
+            (state for _, state in states if state is not AdvantageState.NONE),
+            AdvantageState.NONE,
+        )
+        roll = roll_dice(advantage_state=swing, difficulty=difficulty, **inputs)
+        outcomes = [
+            replace(roll, difficulty=against, advantage_state=state)
+            for (_, against, _), (_, state) in zip(defenses, states)
+        ]
+        return replace(
+            max(outcomes, key=lambda result: result.total - result.difficulty),
+            opposed_advantages=states,
+            missed_targets=tuple(
+                foe_id for (foe_id, _), result in zip(states, outcomes)
+                if attack and result.is_success is False
+            ),
+        )
+
+    return compare
+
+
+def pc_reaction_roll(
+    actor, trait, difficulty, fight=None, *, source=None, swap_hope_die=False, roll_dice=None,
+):
+    """Resolve a save without Action Roll preparation, rerolls, or payout."""
+    hope_die = {"hope_die": hope_die_choice_for(actor, fight, reaction=True)} if swap_hope_die else {}
+    roll = (roll_dice or roll_duality)(
+        modifier=actor.traits.get(trait, 0), difficulty=difficulty, trait=trait,
+        advantage_state=combined(
+            trait_disadvantage(actor, trait, fight), target_disadvantage(source, fight),
+        ),
+        **hope_die,
+    )
+    apply_final_party_roll(actor, roll, fight)
+    return roll
 
 
 def prepared_action_roll(
     actor, target, fight, trait, difficulty, *, is_spellcast, compare=None,
-    secondary=False,
+    secondary=False, domain=None, basic=False, opposed=False, attack=False, opponents=(),
 ):
     """Prepare once; a comparison can resolve the dice against multiple targets."""
     if not trait or trait not in actor.traits:
         return None
-
-    if secondary:
-        rolled = compare(roll_duality, modifier=actor.traits[trait], trait=trait)
-        return replace(rolled, is_spellcast=is_spellcast)
+    if opponents:
+        compare = _area_comparison(opponents, fight, attack=attack)
 
     # Being asked commits the cost of these hooks. Prepare once so that a
     # reroll rethrows dice without repaying for the action.
-    helped = help_with_roll(actor, fight)
-    modifier = actor.traits[trait] + total_roll_bonus(actor, target, fight, trait=trait)
-    if is_spellcast:
+    helped = help_with_roll(actor, None if secondary else fight)
+    modifier = actor.traits[trait]
+    if not (secondary or basic):
+        modifier += total_roll_bonus(actor, target, fight, trait=trait)
+    if is_spellcast and not (secondary or basic):
         modifier += total_spellcast_bonus(actor, target, fight)
     modifier += helped.bonus
     against = target.difficulty if difficulty is None else difficulty
-    hope_die = hope_die_choice_for(actor, fight)
-    advantage_state = granted_action_roll_advantage(actor, target, fight)
+    advantage_state = combined(
+        (AdvantageState.NONE if secondary or basic
+         else granted_action_roll_advantage(actor, target, fight)),
+        trait_disadvantage(actor, trait, fight),
+        target_disadvantage(target if opposed else None, fight, attack=attack),
+    )
 
     inputs = dict(
         modifier=modifier, difficulty=against, advantage_state=advantage_state,
-        hope_die=hope_die, help_dice=helped.dice, trait=trait,
+        help_dice=helped.dice, trait=trait,
     )
+    if not secondary:
+        inputs["hope_die"] = hope_die_choice_for(actor, fight)
+
+    # A Tag Team component prepares against its target but cannot announce a
+    # miss or offer an attack-specific reroll based on a discarded comparison.
+    track_attack = attack and not is_tag_team_roll(actor)
 
     def roll():
         result = roll_duality(**inputs) if compare is None else compare(roll_duality, **inputs)
-        return replace(result, is_spellcast=True) if is_spellcast else result
+        if is_spellcast:
+            result = replace(result, is_spellcast=True, spell_domain=domain)
+        if track_attack and compare is None and result.is_success is False:
+            result = replace(result, missed_targets=(id(target),))
+        return result
 
-    return remake_action_roll(actor, roll(), roll, fight)
+    final = remake_action_roll(
+        actor, roll(), roll, fight,
+        only="secondary_attack" if secondary else "spellcast_rescue" if basic else None,
+    )
+    if is_spellcast and not secondary and not is_tag_team_roll(actor):
+        apply_final_spellcast(actor, final, fight)
+    if basic:
+        # These casts allow the narrow rescue window without activating other
+        # Spellcast-only effects on the spotlight's result.
+        final = replace(final, is_spellcast=False)
+    if track_attack:
+        if opponents:
+            hit_ids = {id(foe) for foe in targets_beaten(final, opponents)}
+            states = dict(final.opposed_advantages)
+            missed = [foe for foe in opponents if id(foe) not in hit_ids]
+            final = replace(final, missed_targets=tuple(id(foe) for foe in missed))
+            for foe in missed:
+                apply_attack_missed(
+                    foe, actor, replace(final, difficulty=foe.difficulty, advantage_state=states[id(foe)]),
+                    fight,
+                )
+        elif final.is_success is False:
+            apply_attack_missed(target, actor, final, fight)
+    return final

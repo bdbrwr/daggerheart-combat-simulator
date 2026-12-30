@@ -546,13 +546,8 @@ SIGNATURE_MOVE_DIE = 20
 
 @hope_die(
     SIGNATURE_MOVE,
+    action_only=True,
     unmodelled=[
-        "'as part of an action you're taking' - `hope_die_for` is asked wherever "
-        "Duality Dice are rolled, and a PC's **Reaction Rolls** (Counterspell, "
-        "Repudiate) are among those sites. Nothing there distinguishes an action "
-        "roll from a reaction, so a Reaction Roll can claim the per-rest use. The "
-        "d20 still helps that roll; what is lost is the Stress, since the clear "
-        "below only ever fires on the spotlight's action roll",
         "Naming and describing the move is fiction with no mechanic attached, so "
         "nothing here records what the move is",
     ],
@@ -1052,7 +1047,8 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
 
     holder.spend_hope(SPLINTERING_STRIKE_HOPE)
     attack_roll = trait_action_roll(
-        holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area)
+        holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area),
+        opponents=area, attack=True,
     )
     if attack_roll is None:
         return None
@@ -1270,7 +1266,8 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
 
     holder.spend_hope(DEATHRUN_HOPE)
     attack_roll = trait_action_roll(
-        holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area)
+        holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area),
+        opponents=area, attack=True,
     )
     if attack_roll is None:
         return None

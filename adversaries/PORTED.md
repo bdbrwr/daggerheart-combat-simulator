@@ -349,14 +349,11 @@ is named in the parameter**, `Flying (X)`'s arrangement, so the Knight keeps
 homebrew — a parameter lets any stat block ask for either rule by writing it. See
 `SIMULATION-RULES.md`. Expect more of these as tiers 2-4 land.
 
-**No new hook, but one new call site.** *Terrifying (Miss)* fires when a PC's attack
-**fails** against the Queen, and `apply_attack_failed` is scoped to the attacker,
-so the Queen could not use it. `attack_missed` already means "the target's own
-content answers an attack that failed against them" and was only ever announced
-from the GM turn — so `items/weapons.py` now announces it too. Both sides of the
-table trigger one hook, exactly as `on_hit` already fires from both places, and
-dispatch scans the target's own features so a PC's *Redirect* and the Queen's
-*Terrifying* each fire only on their own side.
+**Target-side miss dispatch.** *Terrifying (Miss)* fires when a PC's attack
+finally fails against the Queen. `attack_missed` is announced from weapon and
+spell attacks, including the Queen's own comparison in a shared area roll.
+An effect that misses without making an Attack Roll, or a successful defender
+save after a hit, does not trigger it. See `SIMULATION-RULES.md`.
 
 **Three new conditions, and the family's whole shape is conditions with a printed
 way out:**
@@ -404,13 +401,9 @@ serving one Leader**: the party has had `ally_extra_damage` since Breaking Blow,
 and buffing the pack is exactly what the Leader role does, so more registrants
 are likely in tiers 2-4.
 
-**One feature that needed no machinery but uses a hook oddly.** *Shallow Cuts*
-fires "when a PC fails **a roll**", not only an attack, and `on_party_attack_roll`
-only ever hears about attacks. `convert_party_roll` is already GM-side and asked
-on *every* PC roll at the point the outcome is spent, so Shallow Cuts registers
-there as a pure notice and always returns `None`. That is the trick Fane of the
-Wilds uses with a bonus hook, and it is declared on the feature so the unusual use
-is visible rather than buried.
+**Shallow Cuts** observes final PC roll failures, including Reaction Rolls.
+The existing Melee reach policy counts the living Skinners underfoot, and
+the damage is combined into one physical hit. See `SIMULATION-RULES.md`.
 
 **The Candlemaker is the stat block to watch.** Its five candles are
 simultaneously its *Hidden*, its pack's damage bonus, and the ammunition for
@@ -1300,6 +1293,3 @@ of a physical Construct, which the fallback alone would have got wrong.
   Entangle and Tava's Armor spend the GM's Fear at the moment they apply a
   condition, rather than going through `Condition` and `when_the_gm_pays`. The
   same rule is expressed twice until they migrate.
-- **Area attacks can't be force-rerolled.** `Not This Time` re-makes "an attack
-  roll", and one already measured against five different Evasions can't be
-  re-made without unwinding all of them. Declared as a gap on the card.

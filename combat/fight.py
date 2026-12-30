@@ -27,6 +27,7 @@ from combat.common import FightOutcome, Side
 from combat.policy import take_adversary_turn, take_pc_turn
 from combat.report import FightResult
 from combat.state import FightState
+from content.registry import apply_final_party_roll
 from content import (
     activations_allowed,
     apply_adversary_on_spotlight,
@@ -209,10 +210,13 @@ def _take_pc_spotlight(state: FightState) -> None:
     # the Hope it hands the PC, the Fear it hands the GM, and whether the party
     # keeps the spotlight all follow from the same answer.
     roll = converted_party_roll(pc, result.attack_roll, state)
+    if roll is not None:
+        apply_final_party_roll(pc, roll, state)
     if result.tag_team_rolls:
         for actor, personal in result.tag_team_rolls:
             applied = replace(
                 roll, trait=personal.trait, is_spellcast=personal.is_spellcast,
+                spell_domain=personal.spell_domain,
                 hope_die_source=personal.hope_die_source,
             )
             _apply_duality_outcome(actor, applied, state, notify_allies=actor is pc)
