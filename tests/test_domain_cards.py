@@ -311,7 +311,7 @@ def test_genuine_spellcast_keeps_its_riders():
     assert caster.stress_marked == 1
     apply_on_roll(caster, roll, fight)
     assert fight.has_condition(caster, CLOAKED)
-    assert fight.token_count(caster, FANE_TOKENS) == 3
+    assert fight.token_count(caster, FANE_TOKENS) == 2  # Cinder Grasp is not Sage
 
 
 def _fixed_roll(hope, fear, difficulty=15):

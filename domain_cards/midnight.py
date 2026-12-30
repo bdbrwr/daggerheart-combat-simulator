@@ -337,7 +337,7 @@ def shadowbind(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not area:
         return None
 
-    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area))
+    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area), opponents=area)
     if attack_roll is None:
         return None
 
@@ -1427,7 +1427,9 @@ def eclipse(caster: Holder, target, fight: Fight) -> AttackResult | None:
     fight.set_token(caster, ECLIPSE_STANDING, 1)
 
     fight.apply_condition(
-        caster, Condition(name=HIDDEN, end=when_the_gm_pays, source=caster)
+        caster, Condition(
+            name=HIDDEN, end=when_the_gm_pays, source=caster, hidden_from_attacks_only=True,
+        )
     )
     for ally in fight.conscious_party:
         if ally is caster:
@@ -1435,7 +1437,8 @@ def eclipse(caster: Holder, target, fight: Fight) -> AttackResult | None:
         fight.apply_condition(
             ally,
             Condition(
-                name=HIDDEN, end=_while_the_shadow_holds(caster), source=caster
+                name=HIDDEN, end=_while_the_shadow_holds(caster), source=caster,
+                hidden_from_attacks_only=True,
             ),
         )
 
@@ -1567,9 +1570,9 @@ def specter_of_the_dark(holder: Holder, fight: Fight) -> bool:
     return True
 
 
-@ally_damage_reduction(SPECTER_OF_THE_DARK)
+@ally_damage_reduction(SPECTER_OF_THE_DARK, passive=True)
 def specter_holds(
-    holder: Holder, target, amount: int, fight: Fight, damage_type=None
+    holder: Holder, target, amount: int, fight: Fight, damage_type=None, *, preview=False,
 ) -> int:
     """The physical damage a Spectral holder simply does not take.
 
@@ -1587,7 +1590,8 @@ def specter_holds(
     if DamageType.PHYSICAL not in types_in(damage_type):
         return 0
 
-    fight.note(f"The blow passes straight through {holder.name}")
+    if not preview:
+        fight.note(f"The blow passes straight through {holder.name}")
     return amount
 
 

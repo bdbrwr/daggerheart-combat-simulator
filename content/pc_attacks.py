@@ -13,6 +13,8 @@ from .registry import (
     adjust_damage_pool,
     ally_granted_attack_advantage,
     apply_before_attacked,
+    apply_attack_missed,
+    apply_final_party_roll,
     apply_on_attacked,
     damage_proficiency_bonus,
     denies_critical_bonus,
@@ -25,7 +27,7 @@ from .registry import (
     total_live_difficulty_bonus,
 )
 from .rolls import is_tag_team_roll
-from .spellcast import prepared_action_roll, spellcast
+from .spellcast import prepared_action_roll, spellcast, target_disadvantage
 
 
 def finish_damage_dice(actor, damage, fight):
@@ -74,7 +76,8 @@ def pc_damage_roll(
 class PCAttack:
     """One attack roll, with a prepared comparison for each intended target."""
 
-    def __init__(self, actor, target, fight, *, area=None, trait=None, secondary=False):
+    def __init__(self, actor, target, fight, *, area=None, trait=None, secondary=False,
+                 domain=None):
         self.actor = actor
         self.target = target
         self.fight = fight
@@ -82,11 +85,15 @@ class PCAttack:
         self.targets = [target] if area is None else area
         self.trait = trait
         self.secondary = secondary
+        self.domain = domain
         self.tag_team = is_tag_team_roll(actor)
 
     def roll(self):
         if self.tag_team:
-            return spellcast(self.actor, self.target, self.fight, area=self.area is not None)
+            return spellcast(
+                self.actor, self.target, self.fight, area=self.area is not None,
+                domain=self.domain, opposed=False,
+            )
 
         actor, target, fight = self.actor, self.target, self.fight
         trait = self.trait if self.trait is not None else getattr(actor, "spellcast_trait", "")
@@ -100,16 +107,20 @@ class PCAttack:
         ally_advantage = ally_granted_attack_advantage(actor, target, fight)
         self.comparisons = [
             (foe, foe.difficulty + total_live_difficulty_bonus(foe, actor, fight),
-             party_attack_is_hobbled(actor, foe, None, fight))
+             combined(
+                 target_disadvantage(foe, fight, attack=True),
+                 AdvantageState.DISADVANTAGE
+                 if party_attack_is_hobbled(actor, foe, None, fight)
+                 else AdvantageState.NONE,
+             ))
             for foe in self.targets
         ]
 
         def compare(roll_dice, *, advantage_state=AdvantageState.NONE, difficulty=None, **kwargs):
             self.open_advantage = combined(advantage, ally_advantage, advantage_state)
             advantages = [
-                combined(advantage, ally_advantage, advantage_state,
-                         AdvantageState.DISADVANTAGE if hobbled else AdvantageState.NONE)
-                for _, _, hobbled in self.comparisons
+                combined(advantage, ally_advantage, advantage_state, defense)
+                for _, _, defense in self.comparisons
             ]
             # A single d6 is shared, even when only some comparisons use it.
             swing = next(
@@ -121,19 +132,39 @@ class PCAttack:
                 difficulty=min(against for _, against, _ in self.comparisons),
                 **kwargs,
             )
+            self.advantages = advantages
             if self.area is None:
-                return rolled
+                return replace(
+                    rolled, missed_targets=(id(target),) if rolled.is_success is False else (),
+                )
             comparisons = [
                 replace(rolled, advantage_state=state, difficulty=against)
                 for (_, against, _), state in zip(self.comparisons, advantages)
             ]
-            self.advantages = advantages
-            return max(comparisons, key=lambda roll: roll.total - roll.difficulty)
+            return replace(
+                max(comparisons, key=lambda roll: roll.total - roll.difficulty),
+                missed_targets=tuple(
+                    id(foe) for foe, result in zip(self.targets, comparisons)
+                    if result.is_success is False
+                ),
+            )
 
-        return prepared_action_roll(
+        roll = prepared_action_roll(
             actor, target, fight, trait, self.comparisons[0][1],
             is_spellcast=self.trait is None, compare=compare, secondary=self.secondary,
+            domain=self.domain,
         )
+        hit_ids = {id(foe) for foe in self.hits(roll)}
+        for (foe, difficulty, _), advantage_state in zip(self.comparisons, self.advantages):
+            if id(foe) not in hit_ids:
+                apply_attack_missed(
+                    foe, actor, replace(roll, difficulty=difficulty, advantage_state=advantage_state),
+                    fight,
+                )
+        roll = replace(roll, missed_targets=tuple(id(foe) for foe in self.targets if id(foe) not in hit_ids))
+        if self.secondary:
+            apply_final_party_roll(actor, roll, fight)
+        return roll
 
     def hits(self, roll):
         if self.area is None:

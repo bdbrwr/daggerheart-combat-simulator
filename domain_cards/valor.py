@@ -795,9 +795,8 @@ def inevitable_remembers(holder: Holder, roll, fight: Fight) -> None:
     INEVITABLE,
     unmodelled=[
         "Two action rolls the hook is not asked at - Splendor's Healing Hands "
-        "and Grace's Invisibility both roll `roll_duality` by hand rather than "
-        "through the shared Spellcast shape, for the reason recorded at the end "
-        "of domain_cards/PORTED.md. A Valor PC carrying either would keep the "
+        "and Grace's Invisibility use limited Spellcast Roll preparation. "
+        "A Valor PC carrying either would keep the "
         "advantage die for their next roll instead of spending it there",
         "An action roll a PC's options never reach - a card that declines before "
         "rolling doesn't spend the die, which is correct, but neither does a "

@@ -128,6 +128,7 @@ class PlayerCharacter:
     trait_bonuses: dict[str, int] = field(default_factory=dict)
 
     hp_marked: int = 0
+    hp_cleared: int = field(default=0, init=False)
     stress_marked: int = 0
     hope_marked: int = 0
     armor_marked: int = 0
@@ -210,7 +211,9 @@ class PlayerCharacter:
         self.hp_marked = min(self.hp_marked + amount, self.hp_max)
 
     def clear_hp(self, amount: int) -> None:
-        self.hp_marked = max(self.hp_marked - amount, 0)
+        before = self.hp_marked
+        self.hp_marked = max(before - amount, 0)
+        self.hp_cleared += max(before - self.hp_marked, 0)
 
     def mark_stress(self, amount: int, fight=None) -> None:
         """Mark Stress this PC is being *forced* to take.
@@ -594,6 +597,21 @@ class PlayerCharacter:
         if amount >= self.major_threshold:
             return 2
         return 1
+
+    def passive_damage_severity(
+        self, amount: int, fight=None, damage_type=None, *, first_packet=True,
+    ) -> int:
+        """HP threatened by known defenses, before armor and optional responses."""
+        kind = damage_type_named(damage_type)
+        amount = reduced(amount, resistance_to(self, kind, fight))
+        amount -= party_damage_reduction(
+            self, amount, fight, kind, passive_only=True, first_packet=first_packet,
+        )
+        if amount <= 0:
+            return 0
+        return soften_damage(
+            self, amount, self.severity_of(amount), fight, kind, passive_only=True,
+        )
 
     def take_damage(
         self, amount: int, fight=None, direct: bool = False, damage_type=None,

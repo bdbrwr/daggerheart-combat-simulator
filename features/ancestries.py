@@ -60,10 +60,6 @@ FAERIE_GAPS = [
     "Wings, ruled as having no effect and declared as such under "
     "its own name - a player can't know what a roll needs to beat, so there is "
     "no honest policy for when to mark the Stress",
-    "Luckbender: 'once per session' is gated as once per long rest, the longest "
-    "period the simulator tracks. Within a single fight the two are the same "
-    "thing; across an adventuring day with rests in it, this is more generous "
-    "than the card",
     "Luckbender: only the Duality Dice are meant to be rerolled, but the "
     "replacement re-makes the whole roll, so an Advantage or Help die is rolled "
     "again too",
@@ -98,16 +94,16 @@ def luckbender(faerie: Holder, roller: Holder, roll, remake, fight: Fight):
         the card text, not you.
 
     Declining is side-effect free, as the reroll contract requires: the Hope and
-    the per-rest use are both claimed only once the reroll is definitely
+    the per-session use are both claimed only once the reroll is definitely
     happening, and the range check comes before either.
     """
-    if roll.is_success:
+    if roll.is_success is not False:
         return None
     if faerie.hope_marked < LUCKBENDER_HOPE_FLOOR:
         return None
     if not faerie.can_spend_hope(LUCKBENDER_COST):
         return None
-    if not fight.can_use_once_per_rest(faerie, LUCKBENDER, long=True):
+    if not fight.can_use_once_per_session(faerie, LUCKBENDER):
         return None
 
     if roller is not faerie:
@@ -116,7 +112,7 @@ def luckbender(faerie: Holder, roller: Holder, roll, remake, fight: Fight):
             return None
 
     # Claimed last - everything above could still have declined.
-    if not fight.use_once_per_rest(faerie, LUCKBENDER, long=True):
+    if not fight.use_once_per_session(faerie, LUCKBENDER):
         return None
 
     faerie.spend_hope(LUCKBENDER_COST)

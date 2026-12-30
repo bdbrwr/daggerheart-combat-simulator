@@ -26,6 +26,7 @@ Range is recorded on the record and otherwise unused - nothing in the simulator
 tracks distance. See SIMULATION-RULES.md.
 """
 
+from dataclasses import replace
 from typing import Protocol
 
 from combat.results import AttackResult
@@ -308,7 +309,7 @@ def _weapon_attack(
     )
 
     def roll():
-        return roll_duality(
+        rolled = roll_duality(
             modifier=modifier,
             difficulty=difficulty,
             advantage_state=advantage_state,
@@ -316,6 +317,9 @@ def _weapon_attack(
             help_dice=help_offered.dice,
             trait=weapon.trait,
         )
+        if not tag_team and rolled.is_success is False:
+            return replace(rolled, missed_targets=(id(target),))
+        return rolled
 
     # Content that can re-make a resolved roll gets its say before anything
     # reads the result, so a reroll is indistinguishable from having rolled that

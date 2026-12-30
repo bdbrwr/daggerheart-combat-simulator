@@ -59,7 +59,6 @@ from content.aoe import (
 )
 from content.conditions import VULNERABLE, Condition, stunned_by, when_the_gm_pays
 from content.damage_types import DamageType
-from content.help import help_with_roll
 from content.registry import (
     character_sheet_effect,
     Fight,
@@ -72,7 +71,6 @@ from content.registry import (
     damage_typing,
     death_move_ward,
     free,
-    hope_die_choice_for,
     no_combat_effect,
     on_hit,
     on_targeted,
@@ -85,7 +83,7 @@ from content.pc_attacks import PCAttack
 from content.spellcast import spellcast
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
-from dice.duality import DualityOutcome, roll_duality
+from dice.duality import DualityOutcome
 
 # --- Invigoration ----------------------------------------------------------------
 
@@ -110,8 +108,7 @@ INVIGORATION_HOPE_FLOOR = 2
         "lost is the immediacy",
         "'within Close range' - no positions are tracked, so every conscious PC's "
         "spent uses are reachable",
-        "'once per session' limits are not modelled at all, so only per-rest uses "
-        "can be given back. Nothing in the project carries a per-session limit",
+        "Only spent per-Rest uses can be given back; per-Session uses are excluded.",
     ],
 )
 def invigoration(caster: Holder, fight: Fight) -> bool:
@@ -487,14 +484,7 @@ def healing_hands(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
     # Asked only once every decline above has passed, so an ally never pays a
     # Hope toward a heal that isn't happening.
-    helped = help_with_roll(caster, fight)
-    roll = roll_duality(
-        modifier=caster.traits[trait] + helped.bonus,
-        difficulty=HEALING_HANDS_DIFFICULTY,
-        hope_die=hope_die_choice_for(caster, fight),
-        help_dice=helped.dice,
-        trait=trait,
-    )
+    roll = spellcast(caster, patient, fight, difficulty=HEALING_HANDS_DIFFICULTY, basic=True)
     caster.spend_stress(1)
     cleared = 2 if roll.is_success else 1
     patient.clear_hp(cleared)

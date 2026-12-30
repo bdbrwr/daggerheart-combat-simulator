@@ -38,6 +38,8 @@ affect a fight is a judgement about the game and it's theirs to make. Anything
 not ruled on and not implemented stays `unimplemented`.
 """
 
+from dataclasses import replace
+
 from combat.results import AttackResult
 from content.aoe import Range, targets_in_area
 from content.conditions import VULNERABLE, Condition, when_the_gm_pays
@@ -45,6 +47,8 @@ from content.damage_types import DamageType, includes
 from content.grimoire import FeatureSet
 from content.party import in_trouble
 from content.registry import (
+    apply_attack_missed,
+    apply_final_spellcast,
     Fight,
     Holder,
     Status,
@@ -62,7 +66,8 @@ from content.registry import (
     total_roll_bonus,
 )
 from content.rolls import note_experience_utilised
-from dice.common import AdvantageState
+from content.spellcast import target_disadvantage, trait_disadvantage
+from dice.common import AdvantageState, combined
 from dice.damage import DiceGroup, roll_damage
 from dice.duality import DualityOutcome, roll_duality
 
@@ -433,21 +438,34 @@ def companion(ranger: Holder, target, fight: Fight) -> AttackResult | None:
         ranger, target, fight, trait=trait
     )
     hope_die = hope_die_choice_for(ranger, fight)
+    advantage = combined(
+        trait_disadvantage(ranger, trait, fight),
+        target_disadvantage(target, fight, attack=True),
+    )
 
     def roll():
-        return roll_duality(
+        rolled = roll_duality(
             modifier=modifier,
             difficulty=target.difficulty,
             hope_die=hope_die,
             trait=trait,
+            advantage_state=advantage,
+        )
+        return replace(
+            rolled, is_spellcast=True,
+            missed_targets=(id(target),) if rolled.is_success is False else (),
         )
 
     # Offered to the reroll hook so it reaches the companion's Spellcast Roll too.
     attack_roll = remake_action_roll(ranger, roll(), roll, fight)
+    apply_final_spellcast(ranger, attack_roll, fight)
 
     if not attack_roll.is_success:
+        apply_attack_missed(target, ranger, attack_roll, fight)
         fight.note(f"{ranger.name}'s companion misses {target.name}")
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
+
+    attack_roll = replace(attack_roll, missed_targets=())
 
     # "On a success, their damage roll uses your Proficiency and their damage
     # die" - the count is the Ranger's, the die is the companion's.

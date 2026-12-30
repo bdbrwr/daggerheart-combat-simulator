@@ -1549,7 +1549,9 @@ def test_a_critical_cast_puts_a_token_back():
         "content.spellcast.roll_duality",
         return_value=_roll(hope=7, fear=7, modifier=0, difficulty=20),
     ):
-        spellcast(caster, target, fight)
+        from domain_cards.sage import vicious_entangle
+
+        vicious_entangle(caster, target, fight)
 
     assert fight.token_count(caster, FANE_TOKENS) == 4
 

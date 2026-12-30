@@ -70,7 +70,6 @@ from content.conditions import (
     stunned_by,
     when_the_gm_pays,
 )
-from content.help import help_with_roll
 from content.registry import (
     character_sheet_effect,
     DamagePool,
@@ -79,10 +78,10 @@ from content.registry import (
     action,
     adversary_target_override,
     ally_on_hit,
+    apply_final_party_roll,
     armor_instead_of_stress,
     damage_pool,
     free,
-    hope_die_choice_for,
     no_combat_effect,
     on_damaged,
     out_of_combat_ability,
@@ -92,7 +91,6 @@ from content.spellcast import spellcast, trait_action_roll
 from dice.duality import DualityOutcome
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
-from dice.duality import roll_duality
 
 HYPNOTIC_SHIMMER = "Hypnotic Shimmer"
 
@@ -318,7 +316,7 @@ def hypnotic_shimmer(caster: Holder, target, fight: Fight) -> AttackResult | Non
     if len(area) < SHIMMER_WORTH_IT:
         return None
 
-    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area))
+    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area), opponents=area)
     if attack_roll is None:
         return None
 
@@ -396,14 +394,7 @@ def invisibility(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
     subject = min(fight.conscious_party, key=lambda pc: pc.hp_unmarked)
 
-    helped = help_with_roll(caster, fight)
-    roll = roll_duality(
-        modifier=caster.traits[trait] + helped.bonus,
-        difficulty=INVISIBILITY_DIFFICULTY,
-        hope_die=hope_die_choice_for(caster, fight),
-        help_dice=helped.dice,
-        trait=trait,
-    )
+    roll = spellcast(caster, subject, fight, difficulty=INVISIBILITY_DIFFICULTY, basic=True)
     if not roll.is_success:
         return AttackResult(attack_roll=roll, damage_roll=None)
 
@@ -524,7 +515,7 @@ def words_of_discord(caster: Holder, target, fight: Fight) -> AttackResult | Non
 
     whispered = focus_fire_target(fresh)
     attack_roll = spellcast(
-        caster, whispered, fight, difficulty=WORDS_OF_DISCORD_DIFFICULTY
+        caster, whispered, fight, difficulty=WORDS_OF_DISCORD_DIFFICULTY, opposed=True,
     )
     if attack_roll is None:
         return None
@@ -957,7 +948,7 @@ def mass_enrapture(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not caster.will_spend_stress(1):
         return None
 
-    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area))
+    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area), opponents=area)
     if attack_roll is None:
         return None
 
@@ -1040,8 +1031,11 @@ def encore(holder: Holder, attacker, target, result, fight: Fight = None) -> Non
     if result.damage_roll is None or target.is_defeated:
         return
 
-    roll = spellcast(holder, target, fight)
-    if roll is None or not roll.is_success:
+    roll = spellcast(holder, target, fight, attack=True)
+    if roll is None:
+        return
+    apply_final_party_roll(holder, roll, fight)
+    if not roll.is_success:
         return
 
     repeated = result.damage_roll.total

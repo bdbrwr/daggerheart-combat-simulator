@@ -14,6 +14,7 @@ from unittest.mock import patch
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
 from combat.rest import Rest
+from combat.session import Session
 from combat.state import FightState
 from content.registry import force_adversary_reroll, remake_action_roll
 from content.rolls import note_experience_utilised
@@ -265,7 +266,7 @@ def test_luckbender_holds_below_its_hope_floor():
     assert faerie.hope_marked == 5
 
 
-def test_luckbender_is_once_per_long_rest():
+def test_luckbender_is_once_per_session():
     faerie = _faerie(hope_marked=6)
     fight = _fight([faerie])
 
@@ -274,12 +275,20 @@ def test_luckbender_is_once_per_long_rest():
     assert luckbender(faerie, faerie, _failed(), _remake_duality, fight) is None
 
 
-def test_luckbender_is_already_spent_in_a_no_rest_encounter():
+def test_luckbender_is_available_in_a_fresh_session_without_a_rest():
     faerie = _faerie()
     fight = _fight([faerie], rest=Rest.NONE)
 
-    assert luckbender(faerie, faerie, _failed(), _remake_duality, fight) is None
-    assert faerie.hope_marked == 6
+    assert luckbender(faerie, faerie, _failed(), _remake_duality, fight) is not None
+    assert faerie.hope_marked == 3
+
+
+def test_luckbender_is_not_refreshed_by_a_rest_in_a_continued_session():
+    for rest in (Rest.SHORT, Rest.LONG):
+        faerie = _faerie()
+        fight = _fight([faerie], rest=rest, session=Session.CONTINUED)
+        assert luckbender(faerie, faerie, _failed(), _remake_duality, fight) is None
+        assert faerie.hope_marked == 6
 
 
 def _party_around(faerie: PlayerCharacter, ally: PlayerCharacter) -> list:
@@ -314,9 +323,9 @@ def test_an_ally_out_of_close_range_is_not_rescued():
     with patch("features.ancestries.random.random", return_value=0.99):
         assert luckbender(faerie, ally, _failed(), _remake_duality, fight) is None
 
-    # Declining has to be free: neither the Hope nor the per-rest use is spent.
+    # Declining has to be free: neither Hope nor the session use is spent.
     assert faerie.hope_marked == 6
-    assert fight.can_use_once_per_rest(faerie, LUCKBENDER, long=True)
+    assert fight.can_use_once_per_session(faerie, LUCKBENDER)
 
 
 def test_a_faerie_needs_no_range_check_for_her_own_roll():

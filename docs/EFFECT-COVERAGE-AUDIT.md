@@ -17,7 +17,6 @@ Issues opened: [between-fight effects #61](https://github.com/bdbrwr/daggerheart
 [companions #63](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/63),
 [typed damage #64](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/64),
 [attack identity #65](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/65),
-[roll gates #66](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/66),
 [non-weapon hooks #67](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/67),
 [secondary weapons #68](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/68),
 [adversary corrections #69](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/69),
@@ -30,7 +29,6 @@ Issues opened: [between-fight effects #61](https://github.com/bdbrwr/daggerheart
 | Tag Team content exceptions (#75–#77) | The shared Tag Team action and both Tactician clauses are modelled. Rings of Alliance, Camaraderie and Paranoia Glare remain separate follow-ups. |
 | Track resolved attacks, targets, damage sources, and defeats independently | Breaking Blow, Chokehold, Jump Scare, Twilight Toll, and Eclipse miss qualifying triggers that never pass through the PC turn's selected-target/damage-roll path. Champion's Edge, Critical Inspiration, Rousing Strike, and Lead by Example also rely on narrower trigger boundaries. Minion can spread damage from adversary splash; Dig Two Graves can use the remembered attacker instead of the actual killer; Stress overflow misses some self-defeat reactions. See [PC turn resolution](../combat/policy.py) and [adversary defeat paths](../adversaries/adversary.py). |
 | Preserve incoming attack identity and scope | Counterspell and Repudiate recognize magic damage rather than arbitrary magical effects. Bone-Touched, Arcane Reflection, and Arcane Deflection can negate damage without cancelling earlier hit riders; Confusing Aura, Blighting Strike, and Never Upstaged's token banking use damage events for attack triggers. Onslaught does not tell whether the holder was also a target of a multi-target attack. See [incoming damage](../characters/player_character.py), [Arcana](../domain_cards/arcana.py), [Codex](../domain_cards/codex.py), [Dread](../domain_cards/dread.py), [Grace](../domain_cards/grace.py), and [Blade](../domain_cards/blade.py). |
-| Unify eligible roll kinds and resource use gates | Shallow Cuts, Hobbling Shot, Terrifying (Miss), and Hidden miss applicable roll paths. Signature Move can affect Reaction Rolls, and Fane of the Wilds does not distinguish Sage spells. Luckbender uses a long-rest gate instead of the session gate. Ranger's Focus cannot end to reroll a failed attack; Wizard's Not This Time cannot reroll damage. See [Reaction Rolls](../combat/policy.py), [class features](../features/classes.py), and [ancestries](../features/ancestries.py). |
 | Preserve typed damage and resistance | Parallela and Encore can attribute copied spell damage to an equipped weapon, Face Your Fear cannot preserve different damage types in the same roll, and Rejuvenation Barrier can stack with resistance because it reduces damage through a separate hook. See [Codex](../domain_cards/codex.py), [Grace](../domain_cards/grace.py), [subclasses](../features/subclasses.py), and [Sage](../domain_cards/sage.py). |
 | Model permanent companion choices and companion targeting | Beastbound damage is untyped; the player's physical/magic choice has no input. Companion targeting, Stress and the corresponding removal, Companion Experiences, and advancement choices are absent. Natural Familiar's pre-fight setup and damage rider run, but its attack-triggered expiry cannot because it is not targetable. See [Beastbound](../features/subclasses.py) and [Natural Familiar](../domain_cards/sage.py). |
 | Support equipped secondary-weapon effects | The secondary weapon loads without contributing mechanics. Paired does not add damage to a primary swing or to Rapid Riposte. Keep any decision about actively attacking with it separate from passive bonuses. See [equipment loading](../characters/player_character.py) and [weapon resolution](../items/weapons.py). |
@@ -39,6 +37,12 @@ Issues opened: [between-fight effects #61](https://github.com/bdbrwr/daggerheart
 | Expand the supported content roster | Only a subset of classes, subclasses, ancestry/community features, gear, and consumables run. Examples with real combat mechanics include Beastform, Marked for Death, Thick Skin, Brave Face, Resilient, Shifting, Impenetrable, Painful, Hopeful, Burning, and weapon venoms. The Minor Health Potion title also differs from the simulator's Minor Healing Potion. This is separate from effects missing on already catalogued content. See the [item catalogue](../items/srd.json), [consumables](../items/consumables.py), and [porting scope](ROADMAP.md#srd-coverage). |
 
 ## Checked distinctions
+
+- **#66:** Shallow Cuts, Hobbling Shot, Terrifying (Miss), Hidden, Signature
+  Move, Fane of the Wilds, Luckbender, Ranger's Focus, and Not This Time now
+  use the applicable roll paths and usage gates. See
+  [reaction rolls](../SIMULATION-RULES.md#reaction-rolls),
+  [class features](../features/classes.py), and [ancestries](../features/ancestries.py).
 
 - **#67:** Ordinary non-weapon attacks and Damage Rolls now consult the named
   PC hooks according to their triggers. Wind Lord, Hive Mind, and No Vital

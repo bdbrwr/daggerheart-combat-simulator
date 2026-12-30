@@ -74,7 +74,13 @@ class DualityRollResult:
 
     # What the action calls for, not whether it uses the caster's Spellcast trait.
     is_spellcast: bool = False
+    spell_domain: str | None = None
     hope_die_source: str = ""
+    # Attack comparisons are prepared once; reroll offers may inspect the
+    # original misses without conflating them with the overall action outcome.
+    missed_targets: tuple[int, ...] = ()
+    reroll_source: str = ""
+    opposed_advantages: tuple[tuple[int, AdvantageState], ...] = ()
 
     @property
     def outcome(self) -> DualityOutcome:

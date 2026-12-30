@@ -32,7 +32,7 @@ from typing import Protocol
 
 from combat.results import AreaMiss, AttackResult
 from content.names import ADVERSARY, qualified
-from content.aoe import Range, band_named, targets_hit
+from content.aoe import Range, band_named
 from content.attack_preview import AttackPreview
 from content.attack_targets import AttackObject, object_area_pc_outcomes
 from content.damage_types import damage_type_named, reduced
@@ -47,6 +47,7 @@ from content.registry import (
     can_preview_area_comparisons,
     deals_direct_damage,
     force_adversary_reroll,
+    force_adversary_damage_reroll,
     harden_damage,
     incoming_damage_multiplier,
     marked_as_stress_instead,
@@ -63,7 +64,8 @@ from content.registry import (
     total_difficulty_bonus,
     total_evasion_bonus,
 )
-from dice.common import AdvantageState
+from content.spellcast import target_disadvantage
+from dice.common import AdvantageState, combined
 from dice.d20 import d20_success_chance, roll_d20
 from dice.damage import DiceGroup, mean_damage, roll_damage
 
@@ -502,9 +504,9 @@ class Adversary:
         if not targets and not objects:
             return AttackResult(attack_roll=None, damage_roll=None), []
 
-        attack_roll, struck, misses = (
+        attack_roll, struck, misses, critical_hits = (
             self._roll_against_area(targets, advantage_state, fight)
-            if targets else (None, [], ())
+            if targets else (None, [], (), set())
         )
         kind = damage_type_named(self.type_of_damage(damage_type))
         damage_roll = None
@@ -516,6 +518,16 @@ class Adversary:
             )
             if direct is None and struck:
                 direct = deals_direct_damage(self, fight)
+            multipliers = {id(target): incoming_damage_multiplier(target, self, fight) for target in struck}
+
+            def amount_for(roll, target):
+                if roll.is_critical and id(target) not in critical_hits:
+                    roll = replace(roll, is_critical=False)
+                return int(roll.total * multipliers[id(target)])
+
+            damage_roll = force_adversary_damage_reroll(
+                self, damage_roll, struck, fight, kind, amount_for=amount_for,
+            )
             for target in objects:
                 damage = replace(damage_roll, is_critical=False)
                 dealt = self._dealt(damage, target, fight)
@@ -526,7 +538,7 @@ class Adversary:
                         f"({target.hp_marked}/{target.hp_max} HP marked)"
                     )
             for target in struck:
-                dealt = self._dealt(damage_roll, target, fight)
+                dealt = amount_for(damage_roll, target)
                 pc_marked += target.take_damage(
                     dealt, fight, direct=direct, damage_type=kind
                 )
@@ -563,40 +575,53 @@ class Adversary:
             for target in targets
         }
 
-        area_evasion = min(evasions.values())
+        # Draw an extra d20 if any comparison needs one. Unaffected PCs still
+        # compare the first die alone.
+        advantages = {
+            id(target): combined(advantage_state, target_disadvantage(target, fight, attack=True))
+            for target in targets
+        }
+        rolled_with = next(
+            (state for state in advantages.values() if state is not AdvantageState.NONE),
+            AdvantageState.NONE,
+        )
 
-        def swing(evasion):
-            return roll_d20(
-                modifier=sweeps_at,
-                evasion=evasion,
-                advantage_state=advantage_state,
+        def compared(roll, target):
+            return replace(
+                roll, evasion=evasions[id(target)], advantage_state=advantages[id(target)],
             )
 
-        initial = swing(area_evasion)
+        def swing():
+            return roll_d20(
+                modifier=sweeps_at,
+                advantage_state=rolled_with,
+            )
+
+        initial = swing()
         threatened = min(
-            targets_hit(initial, targets, evasions) or targets,
+            [target for target in targets if compared(initial, target).is_success] or targets,
             key=lambda target: target.hp_unmarked,
         )
         # Reroll content sees the comparison for the PC it is protecting.
         # The result returned to the area attack still succeeds on any hit.
-        evasion = evasions[id(threatened)]
         attack_roll = force_adversary_reroll(
             self,
             threatened,
-            replace(initial, evasion=evasion),
-            lambda: swing(evasion),
+            compared(initial, threatened),
+            lambda: compared(swing(), threatened),
             fight,
         )
-        attack_roll = replace(attack_roll, evasion=area_evasion)
-
-        struck = targets_hit(attack_roll, targets, evasions)
-        hit_ids = {id(target) for target in struck}
-        misses = tuple(
-            (target, replace(attack_roll, evasion=evasions[id(target)]))
-            for target in targets
-            if id(target) not in hit_ids
+        comparisons = [(target, compared(attack_roll, target)) for target in targets]
+        struck = [target for target, roll in comparisons if roll.is_success]
+        attack_roll = max(
+            (roll for _, roll in comparisons),
+            key=lambda roll: (roll.is_success, roll.is_critical, roll.total - roll.evasion),
         )
-        return attack_roll, struck, misses
+        misses = tuple(
+            (target, roll) for target, roll in comparisons if not roll.is_success
+        )
+        critical_hits = {id(target) for target, roll in comparisons if roll.is_critical}
+        return attack_roll, struck, misses, critical_hits
 
     def offer_area_miss_reactions(self, misses: tuple[AreaMiss, ...], fight) -> None:
         """Offer each recorded miss after the sweep and its hit effects settle."""
@@ -681,6 +706,9 @@ class Adversary:
         swings_at = (
             self.attack_modifier if attack_modifier is None else attack_modifier
         ) + total_attack_roll_bonus(self, target, fight)
+        advantage_state = combined(
+            advantage_state, target_disadvantage(target, fight, attack=True),
+        )
 
         def swing():
             return roll_d20(
@@ -719,11 +747,17 @@ class Adversary:
         # interfere - the same arrangement `area_attack` already uses.
         if direct is None:
             direct = deals_direct_damage(self, fight)
+        kind = self.type_of_damage(damage_type)
+        multiplier = incoming_damage_multiplier(target, self, fight)
+        damage_roll = force_adversary_damage_reroll(
+            self, damage_roll, [target], fight, kind,
+            amount_for=lambda roll, _: int(roll.total * multiplier),
+        )
         marked = target.take_damage(
-            self._dealt(damage_roll, target, fight),
+            int(damage_roll.total * multiplier),
             fight,
             direct=direct,
-            damage_type=self.type_of_damage(damage_type),
+            damage_type=kind,
             armor_for_hit=armor_for_hit,
         )
         return AttackResult(

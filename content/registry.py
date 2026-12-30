@@ -35,7 +35,7 @@ from content.names import base_name, canonical, parameter
 from content.rolls import is_tag_team_roll
 from content.attack_preview import AttackPreview
 from dice.common import AdvantageState, combined
-from dice.damage import mean_damage
+from dice.damage import mean_damage, roll_damage
 from dice.duality import HopeDie
 
 # Packages holding content definitions. Adding a content type is adding a line
@@ -236,7 +236,7 @@ class Fight(Protocol):
     def remove(self, adversary) -> None: ...
     def release_conditions_from(self, source) -> list: ...
     def is_vulnerable(self, combatant) -> bool: ...
-    def is_hidden(self, combatant) -> bool: ...
+    def is_hidden(self, combatant, *, attack=True) -> bool: ...
 
     # Whether a condition currently stops this combatant marking Armor Slots -
     # Blade's *Frenzy*. On the protocol because `PlayerCharacter.take_damage` asks
@@ -314,7 +314,10 @@ _tag_team_hope_dice: dict[str, Callable] = {}
 _roll_bonuses: dict[str, Callable] = {}
 _on_rolls: dict[str, Callable] = {}
 _rerolls: dict[str, Callable] = {}
+_final_spellcasts: dict[str, Callable] = {}
+_final_party_rolls: dict[str, Callable] = {}
 _force_rerolls: dict[str, Callable] = {}
+_force_damage_rerolls: dict[str, Callable] = {}
 _fight_starts: dict[str, Callable] = {}
 _free_abilities: dict[str, Callable] = {}
 _ally_free_abilities: dict[str, Callable] = {}
@@ -400,7 +403,7 @@ _discovering = False
 # --- Declaring ---------------------------------------------------------------
 
 
-def severity_response(name: str, unmodelled: Iterable[str] = ()):
+def severity_response(name: str, unmodelled: Iterable[str] = (), *, passive=False):
     """Register content that changes the HP an incoming hit marks.
 
     Signature: `(holder, amount, hp_to_mark, fight, damage_type) -> int` - the HP
@@ -425,7 +428,11 @@ def severity_response(name: str, unmodelled: Iterable[str] = ()):
     than assume it's there.
     """
 
-    return _register_hook(_severity_responses, name, unmodelled)
+    def decorate(respond):
+        respond.passive = passive
+        return _register_hook(_severity_responses, name, unmodelled)(respond)
+
+    return decorate
 
 
 def ally_damage_bonus(name: str, unmodelled: Iterable[str] = (), *, preview=None):
@@ -733,8 +740,8 @@ def on_party_spotlight(name: str, unmodelled: Iterable[str] = ()):
 
     **Built rather than improvised, which was the user's ruling.** The cheap
     alternative was to register on `convert_party_roll` and return None - it is
-    asked on every PC roll, so it fires about once per spotlight - which is the
-    trick *Shallow Cuts* uses. That was declined: a hook is meant to name a moment
+    asked when the spotlight roll's outcome is spent. That was declined:
+    a hook is meant to name a moment
     somebody at a table would recognise, and a feature filed under a hook that
     means something else cannot be checked against the page. See
     SIMULATION-RULES.md.
@@ -2359,7 +2366,9 @@ def evasion_bonus(name: str, unmodelled: Iterable[str] = ()):
     return _register_hook(_evasion_bonuses, name, unmodelled)
 
 
-def ally_damage_reduction(name: str, unmodelled: Iterable[str] = ()):
+def ally_damage_reduction(
+    name: str, unmodelled: Iterable[str] = (), *, passive=False, first_packet_only=False,
+):
     """Register party content that subtracts from the raw damage a PC is taking.
 
     Signature: `(holder, target, amount, fight, damage_type) -> int` - how much to
@@ -2388,10 +2397,15 @@ def ally_damage_reduction(name: str, unmodelled: Iterable[str] = ()):
     needs one yet, so there isn't one.
     """
 
-    return _register_hook(_ally_damage_reductions, name, unmodelled)
+    def decorate(reduce):
+        reduce.passive = passive
+        reduce.first_packet_only = first_packet_only
+        return _register_hook(_ally_damage_reductions, name, unmodelled)(reduce)
+
+    return decorate
 
 
-def hope_die(name: str, unmodelled: Iterable[str] = ()):
+def hope_die(name: str, unmodelled: Iterable[str] = (), *, action_only=False):
     """Register content that changes the size of the Hope Die.
 
     Signature: `(holder, fight) -> int | None` - the die to roll instead of a
@@ -2403,7 +2417,11 @@ def hope_die(name: str, unmodelled: Iterable[str] = ()):
     it. Content that wants to be choosier should decline before claiming.
     """
 
-    return _register_hook(_hope_dice, name, unmodelled)
+    def decorate(swap):
+        swap.action_only = action_only
+        return _register_hook(_hope_dice, name, unmodelled)(swap)
+
+    return decorate
 
 
 @dataclass(frozen=True)
@@ -2541,7 +2559,7 @@ def ally_on_roll(name: str, unmodelled: Iterable[str] = ()):
     return _register_hook(_ally_on_rolls, name, unmodelled)
 
 
-def reroll(name: str, unmodelled: Iterable[str] = ()):
+def reroll(name: str, unmodelled: Iterable[str] = (), *, limited_to=None):
     """Register content that can re-make a PC's action roll after it resolves.
 
     Signature: `(holder, roller, roll, remake, fight) -> DualityRollResult | None`
@@ -2561,7 +2579,35 @@ def reroll(name: str, unmodelled: Iterable[str] = ()):
     pay second.
     """
 
-    return _register_hook(_rerolls, name, unmodelled)
+    def decorate(offer):
+        offer.limited_to = limited_to
+        return _register_hook(_rerolls, name, unmodelled)(offer)
+
+    return decorate
+
+
+def on_final_spellcast(name: str):
+    """Observe `(caster, roll, fight)` after all replacements have been decided."""
+    return _register_hook(_final_spellcasts, name, ())
+
+
+def apply_final_spellcast(caster, roll, fight):
+    if fight is None:
+        return
+    _discover()
+    for observe in _available_hooks(_final_spellcasts, caster, fight):
+        observe(caster, roll, fight)
+
+
+def on_final_party_roll(name: str):
+    """Observe `(adversary, roller, roll, fight)` without converting the outcome."""
+    return _register_hook(_final_party_rolls, name, ())
+
+
+def apply_final_party_roll(roller, roll, fight):
+    _discover()
+    for adversary, observe in _gm_offers(fight, _final_party_rolls, shuffled=False):
+        observe(adversary, roller, roll, fight)
 
 
 def move_rescind(name: str, unmodelled: Iterable[str] = ()):
@@ -2621,6 +2667,11 @@ def force_reroll(name: str, unmodelled: Iterable[str] = ()):
     """
 
     return _register_hook(_force_rerolls, name, unmodelled)
+
+
+def force_damage_reroll(name: str):
+    """Offer a replacement given recipient/amount pairs and a pool remake callback."""
+    return _register_hook(_force_damage_rerolls, name, ())
 
 
 def no_combat_effect(name: str, reason: str) -> None:
@@ -3177,7 +3228,7 @@ def preview_tag_team_hope_die(holder: Holder, fight: Fight) -> int:
     return max(offers, key=lambda pair: (pair[1].priority, pair[1].sides))[1].sides
 
 
-def hope_die_choice_for(holder: Holder, fight: Fight) -> HopeDie:
+def hope_die_choice_for(holder: Holder, fight: Fight, *, reaction=False) -> HopeDie:
     """Choose and commit a Hope Die; retain the effect that supplied it.
 
     Consulted once, immediately before an action roll is made. The first piece
@@ -3185,7 +3236,7 @@ def hope_die_choice_for(holder: Holder, fight: Fight) -> HopeDie:
     doesn't depend on the order a sheet was written in.
     """
     _discover()
-    if is_tag_team_roll(holder):
+    if not reaction and is_tag_team_roll(holder):
         offers = _tag_team_die_offers(holder, fight)
         if offers:
             best = max((offer.priority, offer.sides) for _, offer in offers)
@@ -3199,6 +3250,7 @@ def hope_die_choice_for(holder: Holder, fight: Fight) -> HopeDie:
         (canonical(name), found)
         for name in holder.named_features
         if (found := _registered(_hope_dice, name)) is not None
+        and not (reaction and found.action_only)
     ]
     random.shuffle(candidates)
 
@@ -3798,7 +3850,9 @@ def converted_party_roll(roller: Holder, roll, fight: Fight = None):
     return roll
 
 
-def remake_action_roll(roller: Holder, roll, remake: Callable, fight: Fight = None):
+def remake_action_roll(
+    roller: Holder, roll, remake: Callable, fight: Fight = None, *, only=None,
+):
     """Give the party a chance to replace an action roll that has just resolved.
 
     Returns the roll to carry on with - the replacement if anything offered one,
@@ -3818,7 +3872,12 @@ def remake_action_roll(roller: Holder, roll, remake: Callable, fight: Fight = No
     free, since `content/spellcast.py` does it for every card in every domain.
     """
     _discover()
-    for holder, offer in _party_offers(fight, _rerolls):
+    offers = _party_offers(fight, _rerolls, shuffled=only is None)
+    if only is not None:
+        offers = [(holder, offer) for holder, offer in offers if offer.limited_to == only]
+        if len(offers) > 1:
+            random.shuffle(offers)
+    for holder, offer in offers:
         replacement = offer(holder, roller, roll, remake, fight)
         if replacement is not None:
             return replacement
@@ -3875,6 +3934,35 @@ def force_adversary_reroll(
     _discover()
     for holder, offer in _party_offers(fight, _force_rerolls):
         replacement = offer(holder, attacker, target, roll, remake, fight)
+        if replacement is not None:
+            return replacement
+    return roll
+
+
+def force_adversary_damage_reroll(
+    attacker, roll, targets, fight, damage_type, *, amount_for=None,
+):
+    """Offer the original roll with the already-determined amount for each recipient."""
+    _discover()
+    if not any(group.count for group in roll.dice_groups):
+        return roll
+    offers = _party_offers(fight, _force_damage_rerolls)
+    if not offers:
+        return roll
+    hits = tuple(
+        (target, roll.total if amount_for is None else amount_for(roll, target))
+        for target in targets if hasattr(target, "passive_damage_severity")
+    )
+    if not hits:
+        return roll
+
+    def remake():
+        return roll_damage(
+            roll.dice_groups, roll.modifier, roll.is_critical, roll.drop_lowest, roll.multiplier,
+        )
+
+    for holder, offer in offers:
+        replacement = offer(holder, attacker, hits, damage_type, remake, fight)
         if replacement is not None:
             return replacement
     return roll
@@ -4264,7 +4352,10 @@ def total_evasion_bonus(target, attacker, fight: Fight = None) -> int:
     return total
 
 
-def party_damage_reduction(target, amount: int, fight: Fight = None, damage_type=None) -> int:
+def party_damage_reduction(
+    target, amount: int, fight: Fight = None, damage_type=None, *, passive_only=False,
+    first_packet=True,
+) -> int:
     """How much party content takes off the damage `target` is about to suffer.
 
     Zero unless something answers. Every registrant is asked and the answers sum,
@@ -4276,9 +4367,21 @@ def party_damage_reduction(target, amount: int, fight: Fight = None, damage_type
     because "reduced below zero" and "reduced to zero" are the same hit.
     """
     _discover()
+    offers = _party_offers(fight, _ally_damage_reductions, shuffled=not passive_only)
+    if not passive_only:
+        return sum(reduce(holder, target, amount, fight, damage_type) for holder, reduce in offers)
+
     total = 0
-    for holder, reduce in _party_offers(fight, _ally_damage_reductions):
-        total += reduce(holder, target, amount, fight, damage_type)
+    previewed_once = set()
+    for holder, reduce in offers:
+        if not reduce.passive:
+            continue
+        if reduce.first_packet_only and (not first_packet or reduce in previewed_once):
+            continue
+        prevented = reduce(holder, target, amount, fight, damage_type, preview=True)
+        total += prevented
+        if prevented and reduce.first_packet_only:
+            previewed_once.add(reduce)
     return total
 
 
@@ -4502,7 +4605,8 @@ def apply_ally_on_damaged(target, amount: int, hp_marked: int, fight: Fight = No
 
 
 def soften_damage(
-    character: Holder, amount: int, hp_to_mark: int, fight=None, damage_type=None
+    character: Holder, amount: int, hp_to_mark: int, fight=None, damage_type=None,
+    *, passive_only=False,
 ) -> int:
     """Let every damage-response this character carries soften a hit.
 
@@ -4521,7 +4625,7 @@ def soften_damage(
     _discover()
     for name in character.named_features:
         respond = _available_hook(_severity_responses, name, character, fight)
-        if respond is not None:
+        if respond is not None and (not passive_only or respond.passive):
             hp_to_mark = respond(character, amount, hp_to_mark, fight, damage_type)
     return hp_to_mark
 
