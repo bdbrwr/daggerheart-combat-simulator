@@ -20,6 +20,13 @@ class DualityOutcome(Enum):
     FEAR = "fear"
     CRIT = "crit"
 
+
+@dataclass(frozen=True)
+class HopeDie:
+    sides: int = 12
+    source: str = ""
+
+
 @dataclass(frozen=True)
 class DualityRollResult:
     """Immutable result of a single duality (2d12) roll.
@@ -67,6 +74,7 @@ class DualityRollResult:
 
     # What the action calls for, not whether it uses the caster's Spellcast trait.
     is_spellcast: bool = False
+    hope_die_source: str = ""
 
     @property
     def outcome(self) -> DualityOutcome:
@@ -138,7 +146,7 @@ def roll_duality(
     difficulty: int | None = None,
     advantage_state: AdvantageState = AdvantageState.NONE,
     help_dice: list[int] | None = None,
-    hope_die = 12,
+    hope_die: int | HopeDie = 12,
     fear_die = 12,
     trait: str = "",
 ) -> DualityRollResult:
@@ -162,7 +170,8 @@ def roll_duality(
         A DualityRollResult with every raw die roll recorded.
     """
 
-    hope_die_result = random.randint(1,hope_die)
+    selected_hope_die = hope_die if isinstance(hope_die, HopeDie) else HopeDie(hope_die)
+    hope_die_result = random.randint(1, selected_hope_die.sides)
     fear_die_result = random.randint(1,fear_die)
 
     advantage_die_result = None
@@ -181,7 +190,8 @@ def roll_duality(
         advantage_die_result=advantage_die_result,
         help_dice_results=help_dice_results,
         difficulty=difficulty,
-        hope_die_sides=hope_die,
+        hope_die_sides=selected_hope_die.sides,
         fear_die_sides=fear_die,
         trait=trait,
+        hope_die_source=selected_hope_die.source,
     )

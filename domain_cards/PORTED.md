@@ -995,7 +995,7 @@ p. 121.
 | **Scramble** (Bl 3) | Modelled. Once per rest, the first incoming hit of the fight is avoided **entirely** - the whole damage is returned, so no Armor Slot is spent either |
 | **Versatile Fighter** (Bl 3) | Choose the weapon trait on the character sheet with `equipment.primary_weapon.overrides.trait`, at no Stress cost. Separately, a Stress buys the top face of one damage die on weapon damage rolls, always the die furthest from its own maximum. Non-weapon damage remains a gap. |
 | **Brace** (Bo 3) | Modelled. A Stress marks a second Armor Slot, but only where that slot would actually save an HP |
-| **Tactician** (Bo 3) | Modelled, partial. Lends the holder's best Experience to an ally they are helping. Its Tag Team clause is a declared gap |
+| **Tactician** (Bo 3) | Modelled. Lends the holder's best Experience to an ally they are helping. The holder rolls their own d20 Hope Die on a Tag Team Roll without spending another die swap, except when Signature Move can remove Vulnerable. |
 | **Counterspell** (Ar 3) | Modelled. Interrupts one incoming **magic-damage** hit party-wide on a Spellcast Reaction Roll, then vaults itself - and buys itself back for its printed Recall Cost in Stress |
 | **Flight** (Ar 3) | No combat effect - nothing represents a PC being off the ground |
 

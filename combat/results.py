@@ -70,6 +70,10 @@ class AttackResult:
     area_pc_hits: tuple["PlayerCharacter", ...] = ()
     area_pc_hp_marked: int = 0
 
+    # A Tag Team counts as one action, but each participant reads its outcome
+    # with their own roll context (trait and source of a Hope Die override).
+    tag_team_rolls: tuple[tuple["PlayerCharacter", DualityRollResult], ...] = ()
+
     @property
     def made_an_attack(self) -> bool:
         """Whether this action attacked (possibly without rolling).
@@ -98,6 +102,9 @@ class AreaDamage:
     ) -> None:
         unmarked = target.hp_unmarked
         marked = target.take_damage(amount, fight, damage_type=damage_type)
+        self.record(marked, unmarked, friendly=friendly)
+
+    def record(self, marked: int, unmarked: int, *, friendly=False) -> None:
         self.hp_marked += marked
         if not friendly:
             self.adversary_hp_marked += min(marked, unmarked)

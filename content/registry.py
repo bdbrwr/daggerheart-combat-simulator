@@ -32,7 +32,9 @@ from typing import Callable, Iterable, Literal, NamedTuple, Protocol
 from content.attack_targets import AttackObject
 from content.damage_types import UNREDUCED, strongest, types_in
 from content.names import base_name, canonical, parameter
+from content.rolls import is_tag_team_roll
 from dice.common import AdvantageState, combined
+from dice.duality import HopeDie
 
 # Packages holding content definitions. Adding a content type is adding a line
 # here plus the package; nothing else in the codebase changes.
@@ -306,6 +308,7 @@ _coverage_members: dict[str, tuple[str, list[str]]] = {}
 #                      it. Both are scanned party-wide, not holder-wide
 _actions: dict[str, Callable] = {}
 _hope_dice: dict[str, Callable] = {}
+_tag_team_hope_dice: dict[str, Callable] = {}
 _roll_bonuses: dict[str, Callable] = {}
 _on_rolls: dict[str, Callable] = {}
 _rerolls: dict[str, Callable] = {}
@@ -1170,14 +1173,23 @@ def ally_free_ability(name: str, unmodelled: Iterable[str] = ()):
     return _register_hook(_ally_free_abilities, name, unmodelled)
 
 
-def damage_bonus(name: str, unmodelled: Iterable[str] = ()):
+def _with_projection(register, projection):
+    """Attach an optional cost-free forecast without registering a new effect."""
+    def decorate(handler):
+        handler.projection = handler if projection is True else projection
+        return register(handler)
+
+    return decorate
+
+
+def damage_bonus(name: str, unmodelled: Iterable[str] = (), *, projection=None):
     """Register content that adds to the damage of an attack already happening.
 
     Signature: `(holder, target, fight) -> int`. Applied before thresholds, so
     it can change how many HP a hit marks rather than only the number printed.
     """
 
-    return _register_hook(_damage_bonuses, name, unmodelled)
+    return _with_projection(_register_hook(_damage_bonuses, name, unmodelled), projection)
 
 
 def extra_damage(name: str, unmodelled: Iterable[str] = ()):
@@ -2320,7 +2332,19 @@ def hope_die(name: str, unmodelled: Iterable[str] = ()):
     return _register_hook(_hope_dice, name, unmodelled)
 
 
-def roll_bonus(name: str, unmodelled: Iterable[str] = ()):
+@dataclass(frozen=True)
+class HopeDieOffer:
+    sides: int
+    priority: int = 0
+    commit: Callable[[], object] | None = None
+
+
+def tag_team_hope_die(name: str):
+    """Offer a Tag Team Hope Die without spending anything until selected."""
+    return _register_hook(_tag_team_hope_dice, name, ())
+
+
+def roll_bonus(name: str, unmodelled: Iterable[str] = (), *, projection=None):
     """Register content that adds to an action roll before it's made.
 
     Signature: `(holder, target, fight, trait) -> int`. Like `hope_die`, being
@@ -2341,10 +2365,10 @@ def roll_bonus(name: str, unmodelled: Iterable[str] = ()):
     registrant, so a caller that has nothing to say passes nothing.
     """
 
-    return _register_hook(_roll_bonuses, name, unmodelled)
+    return _with_projection(_register_hook(_roll_bonuses, name, unmodelled), projection)
 
 
-def spellcast_bonus(name: str, unmodelled: Iterable[str] = ()):
+def spellcast_bonus(name: str, unmodelled: Iterable[str] = (), *, projection=None):
     """Register content that adds to a **Spellcast Roll** and to nothing else.
 
     Signature: `(holder, target, fight) -> int` - the bonus, or 0 to decline.
@@ -2370,7 +2394,7 @@ def spellcast_bonus(name: str, unmodelled: Iterable[str] = ()):
     `roll_duality` by hand against a flat printed Difficulty.
     """
 
-    return _register_hook(_spellcast_bonuses, name, unmodelled)
+    return _with_projection(_register_hook(_spellcast_bonuses, name, unmodelled), projection)
 
 
 def attack_failed(name: str, unmodelled: Iterable[str] = ()):
@@ -2918,7 +2942,7 @@ def find_guard(name: str) -> Callable | None:
 # number stays constant as content is added; only the definition packages grow.
 
 
-def action_options(holder: Holder) -> list[Callable]:
+def action_options(holder: Holder, *, shuffled: bool = True) -> list[Callable]:
     """Every roll-making ability the loadout offers, in a random order.
 
     A loadout is an unordered list - the order someone typed their cards in -
@@ -2939,8 +2963,19 @@ def action_options(holder: Holder) -> list[Callable]:
         for name in holder.named_features
         if (found := _registered(_actions, name)) is not None
     ]
-    random.shuffle(options)
+    if shuffled:
+        random.shuffle(options)
     return options
+
+
+def offensive_spell_options(holder: Holder, target, fight: Fight, *, hope: int):
+    """Preview the holder's single-roll damaging spells without committing."""
+    for action in action_options(holder, shuffled=False):
+        members = getattr(action, "offensive_members", lambda: (action,))
+        for spell in members():
+            plan = getattr(spell, "offensive_plan", None)
+            if plan is not None and (offer := plan(holder, target, fight, hope=hope)) is not None:
+                yield offer
 
 
 def take_action(holder: Holder, target, fight: Fight):
@@ -3040,25 +3075,58 @@ DEFAULT_HOPE_DIE = 12
 
 
 def hope_die_for(holder: Holder, fight: Fight) -> int:
-    """The Hope Die this holder rolls right now - a d12 unless something swaps it.
+    """Return only the die size for a caller that doesn't make a roll."""
+    return hope_die_choice_for(holder, fight).sides
+
+
+def _tag_team_die_offers(holder: Holder, fight: Fight):
+    _discover()
+    offers = []
+    for name in holder.named_features:
+        prepare = _registered(_tag_team_hope_dice, name)
+        if prepare is not None and (offer := prepare(holder, fight)) is not None:
+            offers.append((canonical(name), offer))
+    return offers
+
+
+def preview_tag_team_hope_die(holder: Holder, fight: Fight) -> int:
+    """Read the likely die size without consuming a limited use."""
+    offers = _tag_team_die_offers(holder, fight)
+    if not offers:
+        return DEFAULT_HOPE_DIE
+    return max(offers, key=lambda pair: (pair[1].priority, pair[1].sides))[1].sides
+
+
+def hope_die_choice_for(holder: Holder, fight: Fight) -> HopeDie:
+    """Choose and commit a Hope Die; retain the effect that supplied it.
 
     Consulted once, immediately before an action roll is made. The first piece
     of content that offers a die wins; candidates are shuffled so that which one
     doesn't depend on the order a sheet was written in.
     """
     _discover()
+    if is_tag_team_roll(holder):
+        offers = _tag_team_die_offers(holder, fight)
+        if offers:
+            best = max((offer.priority, offer.sides) for _, offer in offers)
+            source, offer = random.choice([
+                pair for pair in offers if (pair[1].priority, pair[1].sides) == best
+            ])
+            if offer.commit is not None:
+                offer.commit()
+            return HopeDie(offer.sides, source)
     candidates = [
-        found
+        (canonical(name), found)
         for name in holder.named_features
         if (found := _registered(_hope_dice, name)) is not None
     ]
     random.shuffle(candidates)
 
-    for swap in candidates:
+    for source, swap in candidates:
         sides = swap(holder, fight)
         if sides:
-            return sides
-    return DEFAULT_HOPE_DIE
+            return HopeDie(sides, source)
+    return HopeDie(DEFAULT_HOPE_DIE)
 
 
 def total_roll_bonus(
@@ -3108,6 +3176,35 @@ def total_spellcast_bonus(holder: Holder, target, fight: Fight = None) -> int:
         if contribute is not None:
             total += contribute(holder, target, fight)
     return total
+
+
+def projected_roll_bonus(holder, target, fight, trait, *, names=None, spellcast=False):
+    """Only registered, side-effect-free forecasts, never the committing hooks."""
+    _discover()
+    bonus = 0
+    for name in holder.named_features if names is None else names:
+        roll = getattr(_registered(_roll_bonuses, name), "projection", None)
+        if roll is not None:
+            bonus += roll(holder, target, fight, trait)
+        if spellcast:
+            spell = getattr(_registered(_spellcast_bonuses, name), "projection", None)
+            if spell is not None:
+                bonus += spell(holder, target, fight)
+    return bonus
+
+
+def projected_weapon_damage_bonus(holder, target, fight):
+    """Forecast flat weapon damage and any Stress those bonuses will cost."""
+    _discover()
+    bonus = stress = 0
+    for name in holder.named_features:
+        forecast = getattr(_available_hook(_damage_bonuses, name, holder, fight), "projection", None)
+        if forecast is not None:
+            estimate = forecast(holder, target, fight)
+            extra, cost = estimate if isinstance(estimate, tuple) else (estimate, 0)
+            bonus += extra
+            stress += cost
+    return bonus, stress
 
 
 def apply_attack_failed(attacker, target, roll, fight: Fight = None) -> None:
@@ -3501,7 +3598,9 @@ def incoming_damage_multiplier(target, attacker, fight: Fight = None) -> float:
     return multiplier
 
 
-def resistance_to(target, damage_type=None, fight: Fight = None) -> float:
+def resistance_to(
+    target, damage_type=None, fight: Fight = None, *, require_all_types: bool = False,
+) -> float:
     """How much of a hit of this type reaches `target`, as a factor.
 
     `UNREDUCED` unless something the target carries says otherwise; a half for a
@@ -3525,6 +3624,8 @@ def resistance_to(target, damage_type=None, fight: Fight = None) -> float:
     kinds = types_in(damage_type)
     if not kinds:
         return UNREDUCED
+    if require_all_types and len(kinds) > 1:
+        return max(resistance_to(target, kind, fight) for kind in kinds)
 
     _discover()
     factors = []

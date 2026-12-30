@@ -28,6 +28,52 @@ own copy of it. That is still `roll_duality` called from the site that knows wha
 to roll - there is now one such site for spells instead of six.
 """
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+_tag_team_participants = ContextVar("tag_team_participants", default=frozenset())
+_tag_team_roller = ContextVar("tag_team_roller", default=None)
+_tag_team_stress_reserved = ContextVar("tag_team_stress_reserved", default=0)
+_tag_team_main = ContextVar("tag_team_main", default=None)
+
+
+@contextmanager
+def participating_in_tag_team(main_target, *participants):
+    token = _tag_team_participants.set(frozenset(map(id, participants)))
+    target_token = _tag_team_main.set(main_target)
+    try:
+        yield
+    finally:
+        _tag_team_main.reset(target_token)
+        _tag_team_participants.reset(token)
+
+
+def is_tag_team_participant(holder) -> bool:
+    return id(holder) in _tag_team_participants.get()
+
+
+@contextmanager
+def rolling_tag_team_component(holder, stress_reserved=0):
+    token = _tag_team_roller.set(holder)
+    stress_token = _tag_team_stress_reserved.set(stress_reserved)
+    try:
+        yield
+    finally:
+        _tag_team_stress_reserved.reset(stress_token)
+        _tag_team_roller.reset(token)
+
+
+def is_tag_team_roll(holder) -> bool:
+    return holder is _tag_team_roller.get()
+
+
+def reserved_tag_team_stress(holder) -> int:
+    return _tag_team_stress_reserved.get() if is_tag_team_roll(holder) else 0
+
+
+def is_tag_team_main_target(target) -> bool:
+    return target is _tag_team_main.get()
+
 __all__ = [
     "EXPERIENCE_HOPE_FLOOR",
     "EXPERIENCE_UTILISED",

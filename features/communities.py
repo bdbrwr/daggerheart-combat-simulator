@@ -12,10 +12,12 @@ full; the verbatim wording is on the SRD site.
 from content.registry import (
     Fight,
     Holder,
+    HopeDieOffer,
     hope_die,
     no_combat_effect,
     on_roll,
     roll_bonus,
+    tag_team_hope_die,
 )
 from dice.duality import DualityOutcome
 
@@ -48,6 +50,13 @@ def dedicated(holder: Holder, fight: Fight) -> int | None:
         return None
     fight.note(f"{holder.name} is Dedicated - rolling a d20 as their Hope Die")
     return ORDERBORNE_HOPE_DIE
+
+
+@tag_team_hope_die("Orderborne")
+def dedicated_tag_team(holder: Holder, fight: Fight) -> HopeDieOffer | None:
+    if fight is None or not fight.can_use_once_per_rest(holder, "Dedicated"):
+        return None
+    return HopeDieOffer(ORDERBORNE_HOPE_DIE, commit=lambda: dedicated(holder, fight))
 
 
 KNOW_THE_TIDE = "Know the Tide"

@@ -104,6 +104,8 @@ from content.registry import (
     total_extra_damage,
 )
 from content.spellcast import spellcast
+from content.offense import DamageOffer, area_damage, meets_area_floor, offensive_area, offensive_spell
+from content.rolls import is_tag_team_roll
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
 
@@ -190,6 +192,7 @@ def force_of_nature(holder: Holder, fight: Fight) -> bool:
 
 @damage_bonus(
     FORCE_OF_NATURE,
+    projection=True,
     unmodelled=[
         "'when you succeed on an attack **or Spellcast Roll**' - `damage_bonus` is "
         "asked where a PC swings and by the cards that swing through it, and "
@@ -273,6 +276,14 @@ TEMPESTS = {
     HURRICANE: (3, 10, 10),
     SANDSTORM: (5, 6, 9),
 }
+TAG_TEAM_TEMPEST = max(TEMPESTS, key=lambda weather: (
+    TEMPESTS[weather][0] * (TEMPESTS[weather][1] + 1) / 2 + TEMPESTS[weather][2]
+))
+
+
+def _tempest_offense(caster, target, fight, hope):
+    count, sides, modifier = TEMPESTS[TAG_TEAM_TEMPEST]
+    return dict(dice=(DiceGroup(count, sides),), damage_bonus=modifier)
 
 # The sandstorm itself, carried as a condition on the caster so that "until the GM
 # spends a Fear on their turn to end this spell" is answered by the shared ender
@@ -291,6 +302,7 @@ SANDSTORM_SHROUD = "Sandstorm"
         "and so reaches somebody either way; what is lost is only the rider",
     ],
 )
+@offensive_spell(_tempest_offense)
 def tempest(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Tempest (Sage, level 10). Three weathers, one roll, and the GM pays to stop it.
 
@@ -320,14 +332,14 @@ def tempest(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if fight is None:
         return None
 
-    area = targets_in_area(Range.FAR, fight.living_adversaries)
+    area = offensive_area(caster, target, Range.FAR, fight)
     if not area:
         return None
 
-    weather = random.choice(list(TEMPESTS))
+    weather = TAG_TEAM_TEMPEST if is_tag_team_roll(caster) else random.choice(list(TEMPESTS))
     count, sides, modifier = TEMPESTS[weather]
 
-    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area))
+    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
     if attack_roll is None:
         return None
 
@@ -345,7 +357,7 @@ def tempest(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
     damage = AreaDamage()
     for adversary in beaten:
-        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.MAGIC)
+        yield from area_damage(damage, adversary, damage_roll.total, DamageType.MAGIC)
         if weather == BLIZZARD and not adversary.is_defeated:
             fight.apply_condition(
                 adversary,
@@ -562,6 +574,9 @@ TOWERING_STALK_WORTH_IT = 2
         "positions are tracked, so the second target is any other adversary",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(1, 8),), damage_bonus=1,
+))
 def vicious_entangle(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Vicious Entangle (Sage, level 1).
 
@@ -582,7 +597,7 @@ def vicious_entangle(caster: Holder, target, fight: Fight) -> AttackResult | Non
     Never declines. Unlike Slumber, this deals damage whatever the GM's pool
     looks like, so there's no state in which casting it is a wasted spotlight.
     """
-    attack_roll = spellcast(caster, target, fight)
+    attack_roll = yield spellcast(caster, target, fight)
     if attack_roll is None:
         return None
 
@@ -595,7 +610,7 @@ def vicious_entangle(caster: Holder, target, fight: Fight) -> AttackResult | Non
         modifier=1,
         is_critical=attack_roll.is_critical,
     )
-    marked = target.take_damage(damage_roll.total, damage_type=DamageType.PHYSICAL)
+    marked = yield DamageOffer(target, damage_roll.total, DamageType.PHYSICAL, use_fight=False)
     fight.spend_fear(1)
     fight.note(
         f"{caster.name} entangles {target.name} for {damage_roll.total} "
@@ -723,6 +738,10 @@ def beetles_take_the_hit(
         "the area rule in SIMULATION-RULES.md decides how many are caught",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(FIRE_FLIES_DICE, FIRE_FLIES_DIE),),
+    damage_bonus=FIRE_FLIES_MODIFIER, hope_cost=1,
+))
 def fire_flies(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Conjure Swarm, second half. Spellcast against everything within Close range.
 
@@ -744,11 +763,11 @@ def fire_flies(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not caster.can_spend_hope(1):
         return None
 
-    area = targets_in_area(Range.CLOSE, fight.living_adversaries)
-    if len(area) < FIRE_FLIES_WORTH_IT:
+    area = offensive_area(caster, target, Range.CLOSE, fight)
+    if not meets_area_floor(caster, area, FIRE_FLIES_WORTH_IT):
         return None
 
-    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area))
+    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
     if attack_roll is None:
         return None
 
@@ -766,7 +785,7 @@ def fire_flies(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
     damage = AreaDamage()
     for adversary in caught:
-        damage.deal(adversary, damage_roll.total, damage_type=DamageType.MAGIC)
+        yield from area_damage(damage, adversary, damage_roll.total, DamageType.MAGIC, use_fight=False)
     fight.note(
         f"{caster.name} looses fire flies, catching {len(caught)} "
         f"for {damage_roll.total} each"
@@ -864,6 +883,10 @@ def familiar_flanks(attacker: Holder, target, roll, fight: Fight = None) -> list
         "than emptying the track into one projectile",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(caster.proficiency, CORROSIVE_DIE),),
+    damage_bonus=CORROSIVE_MODIFIER,
+))
 def corrosive_projectile(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Corrosive Projectile (Sage, level 3).
 
@@ -894,7 +917,7 @@ def corrosive_projectile(caster: Holder, target, fight: Fight) -> AttackResult |
     affordable, so there is no state in which casting it is a wasted spotlight -
     the corrosion is an extra the caster pays for afterwards if they can.
     """
-    attack_roll = spellcast(caster, target, fight)
+    attack_roll = yield spellcast(caster, target, fight)
     if attack_roll is None:
         return None
 
@@ -907,7 +930,7 @@ def corrosive_projectile(caster: Holder, target, fight: Fight) -> AttackResult |
         modifier=CORROSIVE_MODIFIER,
         is_critical=attack_roll.is_critical,
     )
-    marked = target.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC)
+    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
     fight.note(
         f"{caster.name} hits {target.name} with a corrosive projectile "
         f"for {damage_roll.total}"
@@ -958,6 +981,10 @@ def _corrode(caster: Holder, target, fight: Fight) -> None:
         "where anybody lands is not",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(caster.proficiency, TOWERING_STALK_DIE),),
+    stress_cost=1, delayed_stress_cost=1, limited_uses=1,
+) if fight.can_use_once_per_rest(caster, TOWERING_STALK) else None)
 def towering_stalk(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Towering Stalk (Sage, level 3).
 
@@ -990,14 +1017,14 @@ def towering_stalk(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """
     if not fight.can_use_once_per_rest(caster, TOWERING_STALK):
         return None
-    if not caster.will_spend_stress(1):
+    if not is_tag_team_roll(caster) and not caster.will_spend_stress(1):
         return None
 
-    area = targets_in_area(Range.CLOSE, fight.living_adversaries)
-    if len(area) < TOWERING_STALK_WORTH_IT:
+    area = offensive_area(caster, target, Range.CLOSE, fight)
+    if not meets_area_floor(caster, area, TOWERING_STALK_WORTH_IT):
         return None
 
-    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area))
+    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
     if attack_roll is None:
         return None
 
@@ -1015,7 +1042,7 @@ def towering_stalk(caster: Holder, target, fight: Fight) -> AttackResult | None:
     )
     damage = AreaDamage()
     for adversary in caught:
-        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.PHYSICAL)
+        yield from area_damage(damage, adversary, damage_roll.total, DamageType.PHYSICAL)
     fight.note(
         f"{caster.name}'s stalk erupts, lifting {len(caught)} and dropping them "
         f"for {damage_roll.total} each"
@@ -1502,7 +1529,7 @@ TOUCHED_LOADOUT_GAP = (
 )
 
 
-@spellcast_bonus(SAGE_TOUCHED, unmodelled=[TOUCHED_LOADOUT_GAP])
+@spellcast_bonus(SAGE_TOUCHED, unmodelled=[TOUCHED_LOADOUT_GAP], projection=True)
 def sage_touched(caster: Holder, target, fight: Fight = None) -> int:
     """Sage-Touched (Sage, level 7), first clause.
 

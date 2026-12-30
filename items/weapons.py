@@ -36,7 +36,7 @@ from content import (
     dealt_damage_scaling,
     dealt_damage_type,
     denies_critical_bonus,
-    hope_die_for,
+    hope_die_choice_for,
     remake_action_roll,
     total_ally_extra_damage,
     total_ally_roll_bonus,
@@ -47,6 +47,7 @@ from content import (
 )
 from content.damage_types import damage_type_named
 from content.help import help_with_roll
+from content.offense import DamageOffer, play_attack
 from content.registry import (
     ally_granted_attack_advantage,
     apply_attack_failed,
@@ -136,10 +137,19 @@ def attack_with_holder_preparation(
     roll bonus. Asking the hooks can spend resources, so consult them once in
     this order, before the target can react and even if the attack misses.
     """
+    return play_attack(staged_weapon_attack(
+        attacker, weapon, target, advantage_state, fight=fight, bonus=bonus,
+    ), fight)
+
+
+def staged_weapon_attack(
+    attacker, weapon, target, advantage_state=AdvantageState.NONE, *,
+    fight, bonus=0, tag_team=False,
+):
     bonus += total_roll_bonus(attacker, target, fight, trait=weapon.trait)
     damage_bonus = total_damage_bonus(attacker, target, fight)
-    hope_die = hope_die_for(attacker, fight)
-    return attack_with(
+    hope_die = hope_die_choice_for(attacker, fight)
+    return _weapon_attack(
         attacker,
         weapon,
         target,
@@ -148,6 +158,7 @@ def attack_with_holder_preparation(
         damage_bonus=damage_bonus,
         hope_die=hope_die,
         fight=fight,
+        tag_team=tag_team,
     )
 
 
@@ -171,12 +182,22 @@ def attack_with(
     can change how many HP a hit marks and not just the number printed. So is
     everything the two dispatch calls below contribute, for the same reason.
     """
+    return play_attack(_weapon_attack(
+        attacker, weapon, target, advantage_state, bonus, damage_bonus, hope_die, fight,
+    ), fight)
+
+
+def _weapon_attack(
+    attacker, weapon, target, advantage_state, bonus, damage_bonus, hope_die,
+    fight, *, tag_team=False,
+):
     # Content the *target* carries that interrupts an attack before it is rolled -
     # the Harrier's Fall Back, which counterattacks the moment somebody closes to
     # Melee. Fired first, because "before the attack roll" is the trigger, and it
     # cannot stop what follows: the swing happens either way. Nothing here knows
     # what any of it is.
-    apply_before_attacked(target, attacker, weapon, fight)
+    if not tag_team:
+        apply_before_attacked(target, attacker, weapon, fight)
 
     # Content the *attacker* carries that grants Advantage on the swing they're
     # making - the Blade card Reckless, which marks a Stress for it. The GM side
@@ -238,7 +259,7 @@ def attack_with(
     # the attacker carries - see `content/help.py`. Asked here, outside the
     # closure, for the reason the modifier is worked out here: being asked is the
     # commitment, and the helper's Hope is spent on being consulted.
-    help_offered = help_with_roll(attacker, fight)
+    help_offered = help_with_roll(attacker, None if tag_team else fight)
 
     modifier = (
         # Indexed, not `.get(..., 0)`: the catalogue already validated the
@@ -295,7 +316,7 @@ def attack_with(
     # reads the result, so a reroll is indistinguishable from having rolled that
     # way first. It re-makes the roll through the same closure, on identical
     # terms.
-    attack_roll = remake_action_roll(attacker, roll(), roll, fight)
+    attack_roll = yield remake_action_roll(attacker, roll(), roll, fight)
 
     if not attack_roll.is_success:
         # Content the *attacker* carries that answers their own swing coming up
@@ -304,7 +325,6 @@ def attack_with(
         # whoever was swung at and is asked from the GM turn; this is the one
         # place a PC's attack is known to have failed with the target still in
         # hand. Nothing here knows what any of it is.
-        apply_attack_failed(attacker, target, attack_roll, fight)
         # And content the **target** carries that answers an attack failing
         # against them - the Darkweave Queen's Terrifying, which banks a Fear
         # every time a PC comes up short. This is `attack_missed`'s second call
@@ -314,7 +334,9 @@ def attack_with(
         # table trigger it now, exactly as `on_hit` already fires from here and
         # from the GM turn. Dispatch scans the target's own features, so a PC's
         # Redirect and an adversary's Terrifying each fire only on their own side.
-        apply_attack_missed(target, attacker, attack_roll, fight)
+        if not tag_team:
+            apply_attack_failed(attacker, target, attack_roll, fight)
+            apply_attack_missed(target, attacker, attack_roll, fight)
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
     pool = prepare_weapon_damage_pool(
@@ -398,7 +420,7 @@ def attack_with(
     dealt = max(damage_roll.total, floor) if floor else damage_roll.total
 
     damage_type = dealt_damage_type(attacker, target, weapon.damage_type, fight)
-    marked = target.take_damage(dealt, fight, damage_type=damage_type)
+    marked = yield DamageOffer(target, dealt, damage_type)
 
     # Content the *target* carries that punishes being hit - the Glass Snake's
     # shards of glass. Asked after the damage lands, because the trigger is a
@@ -408,7 +430,8 @@ def attack_with(
     #
     # Both figures the hit produced go through: the damage rolled, and the HP it
     # finally cost. The SRD keys such features on either - see `on_attacked`.
-    apply_on_attacked(target, attacker, weapon, dealt, marked, fight)
+    if not tag_team:
+        apply_on_attacked(target, attacker, weapon, dealt, marked, fight)
 
     return AttackResult(
         attack_roll=attack_roll,

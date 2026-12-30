@@ -854,7 +854,8 @@ class Adversary:
         return False
 
     def take_damage(
-        self, amount: int, fight=None, direct: bool = False, damage_type=None
+        self, amount: int, fight=None, direct: bool = False, damage_type=None,
+        *, require_all_types: bool = False,
     ) -> int:
         """Mark HP per the SRD's Damage Thresholds rule; return the HP marked.
 
@@ -895,7 +896,9 @@ class Adversary:
         # attacked after `is_defeated` first goes true.
         was_defeated = self.is_defeated
 
-        amount = reduced(amount, resistance_to(self, kind, fight))
+        amount = reduced(amount, resistance_to(
+            self, kind, fight, require_all_types=require_all_types,
+        ))
         if amount <= 0:
             hp_to_mark = 0
         elif amount >= self.severe_threshold:

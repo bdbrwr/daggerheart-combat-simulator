@@ -33,7 +33,7 @@ from dice.damage import DiceGroup
 RELIABLE_BONUS = 1
 
 
-@roll_bonus(qualified(WEAPON, "Reliable"))
+@roll_bonus(qualified(WEAPON, "Reliable"), projection=True)
 def reliable(attacker: Holder, target, fight: Fight, trait: str = "") -> int:
     """*Reliable*: +1 to attack rolls.
 

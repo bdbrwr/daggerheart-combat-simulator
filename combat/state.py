@@ -48,6 +48,7 @@ class FightState:
     # acting forever: everyone goes once before anyone goes twice. Tracked by
     # id() because PlayerCharacter is a mutable dataclass and so unhashable.
     acted_this_pass: set[int] = field(default_factory=set)
+    temporary_allies: set[int] = field(default_factory=set)
 
     # Targeting memory: an adversary hits back at whoever hit it, so it needs
     # to remember who that was. Keyed by id() for the same reason.
@@ -456,6 +457,7 @@ class FightState:
         buys the GM an extra activation each turn. See SIMULATION-RULES.md.
         """
         self.party = [*self.party, combatant]
+        self.temporary_allies.add(id(combatant))
 
     def remove(self, adversary: Adversary) -> None:
         """Take an adversary out of the fight **without** defeating it.

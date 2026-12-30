@@ -62,7 +62,7 @@ from content.registry import (
     Holder,
     action,
     ally_damage_reduction,
-    hope_die_for,
+    hope_die_choice_for,
     move_rescind,
     movement_effect,
     no_combat_effect,
@@ -71,6 +71,8 @@ from content.registry import (
     spellcast_bonus,
     total_extra_damage,
 )
+from content.offense import DamageOffer, area_damage, meets_area_floor, offensive_area, offensive_spell
+from content.rolls import is_tag_team_roll
 from content.spellcast import spellcast
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
@@ -213,12 +215,23 @@ CHAOS_TOKENS = "Unleash Chaos tokens"
 CHAOS_DIE = 10
 
 
+def _chaos_offense(caster, target, fight, hope):
+    capacity = caster.traits[caster.spellcast_trait]
+    if capacity <= 0:
+        return None
+    if fight.can_use_once_per_session(caster, UNLEASH_CHAOS):
+        return dict(dice=(DiceGroup(capacity, CHAOS_DIE),), limited_uses=1)
+    tokens = fight.token_count(caster, CHAOS_TOKENS)
+    return dict(dice=(DiceGroup(tokens or capacity, CHAOS_DIE),), stress_cost=int(not tokens))
+
+
 @action(
     UNLEASH_CHAOS,
     unmodelled=[
         "'within Far range' - no positions are tracked, so this always reaches",
     ],
 )
+@offensive_spell(_chaos_offense)
 def unleash_chaos(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Unleash Chaos (Arcana, level 1).
 
@@ -270,7 +283,7 @@ def unleash_chaos(caster: Holder, target, fight: Fight) -> AttackResult | None:
         tokens = capacity
         fight.note(f"{caster.name} marks a Stress to refill Unleash Chaos")
 
-    attack_roll = spellcast(caster, target, fight)
+    attack_roll = yield spellcast(caster, target, fight)
     if attack_roll is None:
         return None
 
@@ -284,7 +297,7 @@ def unleash_chaos(caster: Holder, target, fight: Fight) -> AttackResult | None:
         + total_extra_damage(caster, target, attack_roll, fight),
         is_critical=attack_roll.is_critical,
     )
-    marked = target.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC)
+    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
     fight.note(
         f"{caster.name} unleashes {tokens}d10 of chaos at {target.name} "
         f"for {damage_roll.total}"
@@ -326,6 +339,9 @@ BURN_DIE = 6
         "caster reaching for a target they could not touch",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(1, CINDER_GRASP_DIE),), damage_bonus=CINDER_GRASP_MODIFIER,
+))
 def cinder_grasp(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Cinder Grasp (Arcana, level 2).
 
@@ -351,7 +367,7 @@ def cinder_grasp(caster: Holder, target, fight: Fight) -> AttackResult | None:
     A flat 1d20+3 rather than Proficiency dice: the card doesn't say "using your
     Proficiency", so it doesn't scale.
     """
-    attack_roll = spellcast(caster, target, fight)
+    attack_roll = yield spellcast(caster, target, fight)
     if attack_roll is None:
         return None
 
@@ -364,7 +380,7 @@ def cinder_grasp(caster: Holder, target, fight: Fight) -> AttackResult | None:
         modifier=CINDER_GRASP_MODIFIER,
         is_critical=attack_roll.is_critical,
     )
-    marked = target.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC)
+    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
 
     if not target.is_defeated:
         fight.apply_condition(
@@ -507,7 +523,7 @@ def counterspell(
     reaction = roll_duality(
         modifier=caster.traits[trait],
         difficulty=attacker.difficulty,
-        hope_die=hope_die_for(caster, fight),
+        hope_die=hope_die_choice_for(caster, fight),
         trait=trait,
     )
     fight.set_token(caster, COUNTERSPELL_VAULTED, 1)
@@ -542,6 +558,10 @@ PRESERVATION_BLAST_MODIFIER = 3
         "it from a place the card would put them out of reach of",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(caster.traits[caster.spellcast_trait], PRESERVATION_BLAST_DIE),),
+    damage_bonus=PRESERVATION_BLAST_MODIFIER,
+) if caster.traits[caster.spellcast_trait] > 0 else None)
 def preservation_blast(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Preservation Blast (Arcana, level 4).
 
@@ -572,11 +592,11 @@ def preservation_blast(caster: Holder, target, fight: Fight) -> AttackResult | N
     if dice <= 0:
         return None
 
-    area = targets_in_area(Range.MELEE, fight.living_adversaries)
+    area = offensive_area(caster, target, Range.MELEE, fight)
     if not area:
         return None
 
-    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area))
+    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
     if attack_roll is None:
         return None
 
@@ -593,7 +613,7 @@ def preservation_blast(caster: Holder, target, fight: Fight) -> AttackResult | N
 
     damage = AreaDamage()
     for adversary in caught:
-        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.MAGIC)
+        yield from area_damage(damage, adversary, damage_roll.total, DamageType.MAGIC)
 
     fight.note(
         f"{caster.name} looses a preservation blast, catching {len(caught)} "
@@ -633,6 +653,11 @@ CHAIN_LIGHTNING_MINIMUM_TARGETS = 2
         "carrying it into a third across the room - has no representation here",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(CHAIN_LIGHTNING_DICE, CHAIN_LIGHTNING_DIE),),
+    damage_bonus=CHAIN_LIGHTNING_MODIFIER, stress_cost=CHAIN_LIGHTNING_STRESS,
+    reaction_scale=lambda total: min(max(total - 1, 0), 19) / 20,
+))
 def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Chain Lightning (Arcana, level 5).
 
@@ -674,8 +699,8 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
     if not trait or trait not in caster.traits:
         return None
 
-    area = targets_in_area(Range.CLOSE, fight.living_adversaries)
-    if len(area) < CHAIN_LIGHTNING_MINIMUM_TARGETS:
+    area = offensive_area(caster, target, Range.CLOSE, fight)
+    if not meets_area_floor(caster, area, CHAIN_LIGHTNING_MINIMUM_TARGETS):
         return None
     if not caster.will_spend_stress(CHAIN_LIGHTNING_STRESS):
         return None
@@ -683,7 +708,7 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
     # The Stress buys the roll, so it is marked once the cast is definitely going
     # ahead and never on a decline.
     caster.spend_stress(CHAIN_LIGHTNING_STRESS)
-    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area))
+    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
     if attack_roll is None:
         return None
 
@@ -704,7 +729,7 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
     # the second of a pair from the chain.
     reached = {id(adversary) for adversary in area}
     damage = AreaDamage()
-    struck = _shocked(beaten, attack_roll.total, damage_roll.total, fight, damage)
+    struck = yield from _shocked(beaten, attack_roll.total, damage_roll.total, fight, damage)
     hit_target = any(foe is target for foe in struck)
     fight.note(
         f"{caster.name} looses chain lightning, catching {len(struck)} "
@@ -721,7 +746,7 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
             break
         wave = targets_in_area(Range.CLOSE, onward)
         reached.update(id(adversary) for adversary in wave)
-        struck = _shocked(wave, attack_roll.total, damage_roll.total, fight, damage)
+        struck = yield from _shocked(wave, attack_roll.total, damage_roll.total, fight, damage)
         hit_target = hit_target or any(foe is target for foe in struck)
         if struck:
             fight.note(f"The lightning arcs onward into {len(struck)} more")
@@ -734,7 +759,7 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
 
 def _shocked(
     targets: list, difficulty: int, amount: int, fight: Fight, damage: AreaDamage
-) -> list:
+):
     """Damage the targets that fail their Reaction Roll and return them.
 
     A flat d20 against `difficulty` per adversary - no modifier, since adversaries
@@ -748,7 +773,7 @@ def _shocked(
         if roll_d20(evasion=difficulty).is_success:
             fight.note(f"{adversary.name} shrugs off the lightning")
             continue
-        damage.deal(adversary, amount, fight, damage_type=DamageType.MAGIC)
+        yield from area_damage(damage, adversary, amount, DamageType.MAGIC)
         caught.append(adversary)
     return caught
 
@@ -956,7 +981,7 @@ TOUCHED_LOADOUT_GAP = (
 )
 
 
-@spellcast_bonus(ARCANA_TOUCHED, unmodelled=[TOUCHED_LOADOUT_GAP])
+@spellcast_bonus(ARCANA_TOUCHED, unmodelled=[TOUCHED_LOADOUT_GAP], projection=True)
 def arcana_touched(caster: Holder, target, fight: Fight = None) -> int:
     """Arcana-Touched (Arcana, level 7), first clause.
 
@@ -1377,6 +1402,11 @@ EARTHQUAKE_MODIFIER = 8
         "makes one better or worse at riding out an earthquake",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(EARTHQUAKE_DICE, EARTHQUAKE_DIE),),
+    damage_bonus=EARTHQUAKE_MODIFIER, difficulty=EARTHQUAKE_DIFFICULTY, limited_uses=1,
+    damage_scale=(EARTHQUAKE_REACTION - 1 + (21 - EARTHQUAKE_REACTION) / 2) / 20,
+) if fight.can_use_once_per_rest(caster, EARTHQUAKE) else None)
 def earthquake(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Earthquake (Arcana, level 9). Shake the whole field at once.
 
@@ -1426,11 +1456,11 @@ def earthquake(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not fight.can_use_once_per_rest(caster, EARTHQUAKE):
         return None
 
-    area = targets_in_area(Range.VERY_FAR, fight.living_adversaries)
+    area = offensive_area(caster, target, Range.VERY_FAR, fight)
     if not area:
         return None
 
-    attack_roll = spellcast(caster, target, fight, difficulty=EARTHQUAKE_DIFFICULTY)
+    attack_roll = yield spellcast(caster, target, fight, difficulty=EARTHQUAKE_DIFFICULTY)
     if attack_roll is None:
         return None
     if not attack_roll.is_success:
@@ -1455,11 +1485,11 @@ def earthquake(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage = AreaDamage()
     for adversary in area:
         if roll_d20(evasion=EARTHQUAKE_REACTION).is_success:
-            damage.deal(adversary, halved, fight, damage_type=DamageType.PHYSICAL)
+            yield from area_damage(damage, adversary, halved, DamageType.PHYSICAL)
             fight.note(f"{adversary.name} rides it out, taking {halved}")
             continue
 
-        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.PHYSICAL)
+        yield from area_damage(damage, adversary, damage_roll.total, DamageType.PHYSICAL)
         if not adversary.is_defeated:
             fight.apply_condition(
                 adversary,
@@ -1547,6 +1577,17 @@ FALLING_SKY_MODIFIER = 2
 FALLING_SKY_WORTH_IT = 2
 
 
+def _falling_sky_offense(caster, target, fight, hope):
+    shards = caster.stress_max - caster.stress_marked - 1
+    if shards < 1:
+        return None
+    return dict(
+        dice=(DiceGroup(shards, FALLING_SKY_DIE),),
+        damage_bonus=FALLING_SKY_MODIFIER * shards, stress_cost=shards,
+        delayed_stress_cost=shards,
+    )
+
+
 @action(
     FALLING_SKY,
     unmodelled=[
@@ -1554,6 +1595,7 @@ FALLING_SKY_WORTH_IT = 2
         "the area rule in SIMULATION-RULES.md decides how many the shards catch",
     ],
 )
+@offensive_spell(_falling_sky_offense)
 def falling_sky(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Falling Sky (Arcana, level 10). Stress, by the handful, straight into damage.
 
@@ -1582,13 +1624,13 @@ def falling_sky(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if fight is None:
         return None
 
-    area = targets_in_area(Range.FAR, fight.living_adversaries)
-    if len(area) < FALLING_SKY_WORTH_IT:
+    area = offensive_area(caster, target, Range.FAR, fight)
+    if not meets_area_floor(caster, area, FALLING_SKY_WORTH_IT):
         return None
-    if not caster.will_spend_stress(1):
+    if not is_tag_team_roll(caster) and not caster.will_spend_stress(1):
         return None
 
-    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area))
+    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
     if attack_roll is None:
         return None
 
@@ -1611,7 +1653,7 @@ def falling_sky(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
     damage = AreaDamage()
     for adversary in beaten:
-        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.MAGIC)
+        yield from area_damage(damage, adversary, damage_roll.total, DamageType.MAGIC)
 
     fight.note(
         f"{caster.name} marks {shards} Stress and brings the sky down on "

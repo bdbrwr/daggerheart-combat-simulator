@@ -82,7 +82,7 @@ from content.registry import (
     armor_instead_of_stress,
     damage_pool,
     free,
-    hope_die_for,
+    hope_die_choice_for,
     no_combat_effect,
     on_damaged,
     out_of_combat_ability,
@@ -400,7 +400,7 @@ def invisibility(caster: Holder, target, fight: Fight) -> AttackResult | None:
     roll = roll_duality(
         modifier=caster.traits[trait] + helped.bonus,
         difficulty=INVISIBILITY_DIFFICULTY,
-        hope_die=hope_die_for(caster, fight),
+        hope_die=hope_die_choice_for(caster, fight),
         help_dice=helped.dice,
         trait=trait,
     )

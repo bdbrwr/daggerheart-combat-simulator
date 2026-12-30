@@ -53,7 +53,7 @@ from content.registry import (
     character_sheet_effect,
     cover_effect,
     extra_damage,
-    hope_die_for,
+    hope_die_choice_for,
     no_combat_effect,
     remake_action_roll,
     roll_bonus,
@@ -432,7 +432,7 @@ def companion(ranger: Holder, target, fight: Fight) -> AttackResult | None:
     modifier = ranger.traits[trait] + total_roll_bonus(
         ranger, target, fight, trait=trait
     )
-    hope_die = hope_die_for(ranger, fight)
+    hope_die = hope_die_choice_for(ranger, fight)
 
     def roll():
         return roll_duality(

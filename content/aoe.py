@@ -17,6 +17,7 @@ import random
 from enum import Enum
 
 from content.names import canonical
+from content.rolls import is_tag_team_main_target
 
 # How many adversaries count as "a lot" for a Melee area effect, which reaches
 # 3 at or above this and 2 below it - before the spread roll below takes one off.
@@ -104,6 +105,7 @@ def targets_beaten(roll, targets: list) -> list:
     return [
         target
         for target in targets
+        if not (is_tag_team_main_target(target) and roll.is_success is False)
         if roll.is_critical or roll.total >= target.difficulty
     ]
 

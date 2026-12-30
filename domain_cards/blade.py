@@ -573,8 +573,17 @@ RAGE_UP_USES = 2
 RAGE_UP_MULTIPLIER = 2
 
 
+def _rage_up_projection(holder, target, fight):
+    strength = holder.traits.get("strength", 0)
+    if strength <= 0:
+        return 0, 0
+    paid = max(0, min(RAGE_UP_USES, holder.stress_max - holder.stress_marked - 1))
+    return paid * RAGE_UP_MULTIPLIER * strength, paid
+
+
 @damage_bonus(
     RAGE_UP,
+    projection=_rage_up_projection,
     unmodelled=[
         "Damage rolled by anything other than a weapon swing. `total_damage_bonus` "
         "is asked where a PC swings - `combat/policy.py` and Bone's Boost - and "
@@ -665,6 +674,7 @@ BLADE_TOUCHED_ATTACK = 2
 
 @roll_bonus(
     BLADE_TOUCHED,
+    projection=True,
     unmodelled=[
         "'When 4 or more of the domain cards in your loadout are from the Blade "
         "domain' - the loadout is not counted. The user's ruling is that carrying "
@@ -970,6 +980,7 @@ def frenzy(holder: Holder, fight: Fight) -> bool:
 
 @damage_bonus(
     FRENZY,
+    projection=True,
     unmodelled=[
         "Damage rolled by anything other than a weapon swing. `total_damage_bonus` "
         "is asked where a PC swings - `combat/policy.py` and Bone's Boost - and a "

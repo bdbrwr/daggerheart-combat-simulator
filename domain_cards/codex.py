@@ -98,7 +98,7 @@ from content.registry import (
     cover_member,
     extra_damage,
     free,
-    hope_die_for,
+    hope_die_choice_for,
     hp_transfer,
     insignificant_combat_effect,
     movement_effect,
@@ -108,6 +108,7 @@ from content.registry import (
     total_extra_damage,
 )
 from content.spellcast import spellcast
+from content.offense import DamageOffer, area_damage, meets_area_floor, offensive_area, offensive_spell
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
 from dice.duality import DualityOutcome, roll_duality
@@ -125,6 +126,9 @@ BARRAGE_HOPE_FLOOR = 2
 # --- Book of Ava -------------------------------------------------------------
 
 AVA = Grimoire("Book of Ava")
+POWER_PUSH_DIE = 10
+POWER_PUSH_MODIFIER = 2
+ICE_SPIKE_DIE = 6
 
 
 @AVA.action(
@@ -135,12 +139,15 @@ AVA = Grimoire("Book of Ava")
         "available, which is generous for a caster who would rarely be in melee",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(caster.proficiency, POWER_PUSH_DIE),), damage_bonus=POWER_PUSH_MODIFIER,
+))
 def power_push(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Power Push (Book of Ava). Spellcast against a target in Melee range; on a
     success they're knocked back to Far and take d10+2 magic damage using
     Proficiency.
     """
-    attack_roll = spellcast(caster, target, fight)
+    attack_roll = yield spellcast(caster, target, fight)
     if attack_roll is None:
         return None
 
@@ -148,12 +155,12 @@ def power_push(caster: Holder, target, fight: Fight) -> AttackResult | None:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
     damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=caster.proficiency, sides=10)]
+        dice_groups=[DiceGroup(count=caster.proficiency, sides=POWER_PUSH_DIE)]
         + total_extra_damage(caster, target, attack_roll, fight),
-        modifier=2,
+        modifier=POWER_PUSH_MODIFIER,
         is_critical=attack_roll.is_critical,
     )
-    marked = target.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC)
+    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
     fight.note(f"{caster.name} casts Power Push at {target.name}")
     return AttackResult(
         attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
@@ -168,6 +175,9 @@ def power_push(caster: Holder, target, fight: Fight) -> AttackResult | None:
         "one, and that is what decides between them. Here the choice is random",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(caster.proficiency, ICE_SPIKE_DIE),),
+))
 def ice_spike(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Ice Spike (Book of Ava). Spellcast against the target's Difficulty when used
     as a weapon; on a success, d6 physical damage using Proficiency.
@@ -179,7 +189,7 @@ def ice_spike(caster: Holder, target, fight: Fight) -> AttackResult | None:
     least honest about not knowing, where always taking the bigger die would
     quietly assume the caster is always in melee.
     """
-    attack_roll = spellcast(caster, target, fight)
+    attack_roll = yield spellcast(caster, target, fight)
     if attack_roll is None:
         return None
 
@@ -187,14 +197,14 @@ def ice_spike(caster: Holder, target, fight: Fight) -> AttackResult | None:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
     damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=caster.proficiency, sides=6)]
+        dice_groups=[DiceGroup(count=caster.proficiency, sides=ICE_SPIKE_DIE)]
         + total_extra_damage(caster, target, attack_roll, fight),
         is_critical=attack_roll.is_critical,
     )
     # Physical, unusually for a Codex spell - the card says so, and it is the one
     # place a magic-resistant adversary would notice the difference between the
     # Book of Ava's two attack spells.
-    marked = target.take_damage(damage_roll.total, fight, damage_type=DamageType.PHYSICAL)
+    marked = yield DamageOffer(target, damage_roll.total, DamageType.PHYSICAL)
     fight.note(f"{caster.name} strikes {target.name} with an Ice Spike")
     return AttackResult(
         attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
@@ -326,6 +336,9 @@ WILD_FLAME_DIE = 6
         "Wizard casting it from the back line where the card puts them in reach",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(WILD_FLAME_DICE, WILD_FLAME_DIE),),
+))
 def wild_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Wild Flame (Book of Tyfar).
 
@@ -349,11 +362,11 @@ def wild_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
     Action features and what its desperation rule measures - so this reaches
     across the table into a resource the GM side has been spending freely.
     """
-    area = targets_in_area(Range.MELEE, fight.living_adversaries)[:WILD_FLAME_TARGETS]
+    area = offensive_area(caster, target, Range.MELEE, fight)[:WILD_FLAME_TARGETS]
     if not area:
         return None
 
-    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area))
+    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
     if attack_roll is None:
         return None
 
@@ -369,7 +382,9 @@ def wild_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
     damage = AreaDamage()
     for adversary in caught:
-        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.MAGIC)
+        unmarked = adversary.hp_unmarked
+        marked = yield DamageOffer(adversary, damage_roll.total, DamageType.MAGIC)
+        damage.record(marked, unmarked)
         # Not a voluntary cost, so it is marked rather than spent - and an
         # adversary with a full Stress track marks a Hit Point instead, since the
         # SRD's overflow rule applies on both sides of the table.
@@ -717,6 +732,11 @@ def mystic_tether(caster: Holder, target, fight: Fight) -> AttackResult | None:
         "the target is answered by the area rule, rolled per combatant",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(caster.proficiency, FIREBALL_DIE),),
+    damage_bonus=FIREBALL_MODIFIER,
+    damage_scale=(FIREBALL_DIFFICULTY - 1 + (20 - FIREBALL_DIFFICULTY) / 2) / 20,
+))
 def fireball(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Fireball (Book of Norai).
 
@@ -748,7 +768,7 @@ def fireball(caster: Holder, target, fight: Fight) -> AttackResult | None:
     like, and the caster is never themselves in the blast (the area is measured
     around the target).
     """
-    attack_roll = spellcast(caster, target, fight)
+    attack_roll = yield spellcast(caster, target, fight)
     if attack_roll is None:
         return None
 
@@ -767,7 +787,7 @@ def fireball(caster: Holder, target, fight: Fight) -> AttackResult | None:
     adversaries = {id(foe) for foe in fight.living_adversaries}
     hit_target = False
     for creature in caught:
-        taken = _fireball_lands_on(
+        taken = yield from _fireball_lands_on(
             creature, damage_roll.total, fight, damage,
             friendly=id(creature) not in adversaries,
         )
@@ -809,7 +829,7 @@ def _splashed(caster: Holder, target, fight: Fight) -> list:
 
 def _fireball_lands_on(
     creature, amount: int, fight: Fight, damage: AreaDamage, *, friendly: bool
-) -> int:
+):
     """Resolve one creature's save and damage; return the damage dealt.
 
     A flat d20 for an adversary, which carries no traits, and Duality Dice plus
@@ -836,7 +856,7 @@ def _fireball_lands_on(
         return 0
 
     taken = amount if not save.is_success else amount // 2
-    damage.deal(creature, taken, fight, damage_type=DamageType.MAGIC, friendly=friendly)
+    yield from area_damage(damage, creature, taken, DamageType.MAGIC, friendly=friendly)
     if save.is_success:
         fight.note(f"{creature.name} shields against the blast, taking {taken}")
     return taken
@@ -938,6 +958,10 @@ def arcane_deflection(
         "the band it is answered at is a ruling rather than the printed number",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(WALL_OF_FLAME_DICE, WALL_OF_FLAME_DIE),),
+    damage_bonus=WALL_OF_FLAME_MODIFIER, difficulty=WALL_OF_FLAME_DIFFICULTY,
+))
 def wall_of_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Wall of Flame (Book of Grynn).
 
@@ -972,11 +996,11 @@ def wall_of_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if fight is None:
         return None
 
-    caught = targets_in_area(Range.CLOSE, fight.living_adversaries)
-    if len(caught) < WALL_OF_FLAME_WORTH_IT:
+    caught = offensive_area(caster, target, Range.CLOSE, fight)
+    if not meets_area_floor(caster, caught, WALL_OF_FLAME_WORTH_IT):
         return None
 
-    attack_roll = spellcast(
+    attack_roll = yield spellcast(
         caster, target, fight, difficulty=WALL_OF_FLAME_DIFFICULTY
     )
     if attack_roll is None:
@@ -994,7 +1018,7 @@ def wall_of_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
     damage = AreaDamage()
     for adversary in caught:
-        damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.MAGIC)
+        yield from area_damage(damage, adversary, damage_roll.total, DamageType.MAGIC)
 
     fight.note(
         f"{caster.name} raises a wall of flame across {len(caught)} "
@@ -1112,7 +1136,7 @@ def repudiate(
     reaction = roll_duality(
         modifier=caster.traits[trait],
         difficulty=attacker.difficulty,
-        hope_die=hope_die_for(caster, fight),
+        hope_die=hope_die_choice_for(caster, fight),
         trait=trait,
     )
     if not reaction.is_success:

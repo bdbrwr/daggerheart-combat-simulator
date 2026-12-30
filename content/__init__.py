@@ -112,6 +112,7 @@ from .registry import (
     hope_die,
     hp_transfer,
     incoming_damage_multiplier,
+    hope_die_choice_for,
     hope_die_for,
     immunity,
     insignificant_combat_effect,
