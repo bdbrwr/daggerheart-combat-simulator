@@ -138,7 +138,7 @@ the balance numbers, and none of them is wrong in a rules sense.
 | **Tireless ignores forced Stress rather than overflowing it** | `features/adversaries.py` → `tireless`; `adversaries/adversary.py` → `mark_stress`; `content/registry.py` → `stress_refusal` | The Spellbound Armor prints `Stress: None` and "can't be forced to mark Stress... the Armor ignores that part of the effect". A zero-length track is **not** a refusal — it is a track that is always full, which the SRD's own overflow rule turns into a Hit Point for every Stress anybody forces on it, and that is the opposite of the page. So the refusal is asked before anything is marked and stops the overflow too. The consequence worth knowing: every party feature that forces Stress onto an adversary — Death Grip, Hypnotic Shimmer, a wall of hunger — does nothing at all to this stat block. |
 | **No Vital Organs denies the critical *bonus*, not the critical** | `features/adversaries.py` → `no_vital_organs`; `items/weapons.py`; `content/registry.py` → `critical_refusal` | "The Creation doesn't take extra damage from attacks that critically succeed against it." A critical still succeeds regardless of Difficulty, which is most of what a natural 20 buys; what goes is the maximum-damage-dice bonus on top. Asked where a PC's swing hands `roll_damage` its criticality, because every softening hook downstream receives a number with the bonus already baked in and no amount of subtracting afterwards knows how much of the total it was. Content that rolls its own damage is never asked and states its own critical — the same discriminator `standard_damage_type` and `damage_typing` already use. |
 | **A hook is chosen for what it means, not for when it fires** | `content/registry.py` → `on_party_spotlight`; contrast `features/adversaries.py` → `shallow_cuts` | Not a game rule at all, and recorded here because it changes what gets built. The Phantom's *Fear Aura* triggers on "a PC who **takes the spotlight**", and the cheap option was to register on `convert_party_roll` and return None — that hook is asked on every PC roll, so it fires about once per spotlight, and the Redcap Skinner's *Shallow Cuts* already rides it that way. The user declined it: a hook is meant to name a moment somebody at a table would recognise, and content filed under one that means something else cannot be checked against the printed page. So the moment got its own hook and one call site. *Shallow Cuts* stands as it is, declared as an unusual use, and is not a precedent to copy. |
-| **Come Back Worse is uncapped** | `features/adversaries.py` → `come_back_worse`, `COME_BACK_TIMES` | "When the Rabble Mawb is defeated, you can spend a Fear to bring it back to life... The Rabble Mawb gains a bonus to all rolls equal to the number of times this feature has been used." The page sets no limit, and the user ruled it stands: the Fear pool is the only bound, and every revival is a Fear not spent on an activation. One revival each, and a tunable constant, were both offered and declined — the reasoning that left the Jagged Knife Lieutenant's *More Where That Came From* unbounded, since capping it would make the escalating-bonus clause dead text. Worth naming the consequence: this is the first thing in the catalogue that can lengthen a fight without bound, and `MAX_PC_ACTIONS` is the only backstop. The bonus reaches attack rolls alone, since an adversary's Reaction Roll is a flat d20 no bonus hook is asked from; declared as a gap. |
+| **Come Back Worse is uncapped** | `features/adversaries.py` → `come_back_worse`, `COME_BACK_TIMES` | "When the Rabble Mawb is defeated, you can spend a Fear to bring it back to life... The Rabble Mawb gains a bonus to all rolls equal to the number of times this feature has been used." The page sets no limit, and the user ruled it stands: the Fear pool is the only bound, and every revival is a Fear not spent on an activation. One revival each, and a tunable constant, were both offered and declined — the reasoning that left the Jagged Knife Lieutenant's *More Where That Came From* unbounded, since capping it would make the escalating-bonus clause dead text. Worth naming the consequence: this is the first thing in the catalogue that can lengthen a fight without bound, and `MAX_PC_ACTIONS` is the only backstop. See [Reaction Rolls](#reaction-rolls) for how the bonus applies. |
 | **Child of Night is authored as the average uplift**, like `Flying (X)` | `features/adversaries.py` → `child_of_night` | "While in **moonlight**, the Rugaru gains a +2 bonus to their Difficulty", and nothing represents where or when a fight happens. Ruled to the parameter, so `Child of Night (2)` carries the qualifier and a daylight Rugaru is authored with a smaller number or drops the feature. Reading it as simply always on — the *Sage-Touched* ruling for "while in a natural environment" — and dismissing it outright were both offered and declined. The knob is in the JSON where a reader can check it against the page. |
 | **A frenzy does not feed on the blood it draws** — one per wound | `features/adversaries.py` → `feeding_frenzy`, `FRENZY_UNDERWAY` | Not a printed limit and not a policy about when a GM reaches for it, but a guard the implementation needs: the school's own bites make their victim mark Hit Points, which is this feature's own trigger, so an unguarded version re-enters itself until the Fear pool is empty. Held back on the reading that the page describes one reaction to one wound. The flag is a **pool** rather than a token because it belongs to the feature rather than to any one fish. Worth knowing that this is the first piece of content whose trigger its own effect satisfies; anything else built on `adversary_on_damaged` that also deals damage will need the same guard. |
 | **Feeding Frenzy turns on the GM's own side** | `features/adversaries.py` → `feeding_frenzy`; `content/registry.py` → `adversary_on_damaged` | "When a **creature** marks HP, you can spend a Fear to spotlight all Sawtoothed Gillbeasts within Very Close range of them... each make a standard attack against them." The standing printed-noun rule, which the SRD alternates deliberately, so this reaches a wounded ally as readily as a wounded PC — a Gillbeast fielded beside anything else is a liability to it. PCs-only, and anything-but-another-Gillbeast, were both offered and declined. The successes are combined into one damage roll (the *On My Signal* arithmetic), and every Gillbeast swept spends an activation, so the school does not come round again that turn. One of them answers for the rest, so a Fear buys one frenzy rather than one per fish. |
@@ -501,6 +501,37 @@ because two PC cards depend on it — **Slumber** declines below 3 Fear and
 The SRD does not say whether the pool is public; this table plays it face up, so
 both checks stand.
 
+### Roll types
+
+#### PC Action Rolls
+
+PC Action Rolls use Duality Dice. By default, the PC gains Hope on a roll with
+Hope or a critical, and the GM gains Fear on a roll with Fear. A resolved
+failure or roll with Fear normally passes the Spotlight to the GM. An additional
+feature roll need not follow that procedure: Telekinesis's second Spellcast
+Roll generates neither Hope nor Fear, for example.
+
+| Roll | What it resolves |
+|---|---|
+| **Trait Roll** | An ordinary ability check using a named character trait, such as a Strength Roll to break out of a cage. Using the same trait as the PC's Spellcast trait does not make it a Spellcast Roll. |
+| **Attack Roll** | Whether an attack hits a target. This includes weapon and unarmed attacks as rules concepts. A hit normally leads to a separate Damage Roll. The simulator does not offer a default unarmed attack when a PC has no usable weapon. |
+| **Spellcast Roll** | Whether a magical action succeeds, using the PC's Spellcast trait. A Spellcast Roll meant to deal damage is also an Attack Roll; a non-damaging cast is not. For example, Fireball starts with a Spellcast Roll that is also an Attack Roll, then creatures caught in the blast make separate Reaction Rolls. |
+| **Tag Team Roll** | Two PCs each roll and use the better result for one shared action. The action makes one Spotlight decision, and the main target checks their combined damage against its thresholds once. See the [Tag Team policies](#1-simulation-policies) for costs, eligibility, and how the better result is chosen. |
+| **Group Action Roll** | A group check distinct from a Tag Team Roll. Not modelled. |
+
+#### Other rolls
+
+| Roll | What it resolves |
+|---|---|
+| **PC Reaction Roll** | A response to an effect, rolled with Duality Dice and a trait. It does not generate Hope or Fear or move the Spotlight. See [Reaction Rolls](#reaction-rolls). |
+| **GM Roll: Adversary Attack Roll** | Whether an adversary hits a target: d20 plus its attack modifier against the target's Evasion. |
+| **GM Roll: Adversary Reaction Roll** | An adversary's response to an effect: a d20 against Difficulty, normally without a modifier. See [Reaction Rolls](#reaction-rolls). |
+| **Damage Roll** | How much damage an attack or effect deals, not whether it hits. Some effects roll damage without an Attack Roll. |
+| **Scar Roll** | Whether a PC taking **Avoid Death** gains a scar: roll a d12; a result at or below the PC's level permanently crosses out one Hope slot. **Avoid Death** is the only Death Move the simulator uses. |
+
+Rolls made only to resolve an individual feature, such as a familiar's d6,
+are documented with that feature rather than listed as separate roll types.
+
 ### How much a PC can do before passing the spotlight
 
 The rules put no hard number on the actions that don't require a roll, so a
@@ -790,11 +821,13 @@ Where a failure is "15 damage and Vulnerable" and a success is "5 damage", a
 critical is nothing at all.
 
 **Both sides make them, on different dice.** A PC rolls Duality Dice plus the
-named trait. An **adversary rolls a flat d20 with no modifier**, because a stat
-block carries no traits — the bare die against the Difficulty
-(`features/adversaries.py` → `_reaction_roll`). Both results answer `is_success`
-and `is_critical`, which is all any feature reads, so no feature has to know
-which side rolled.
+named trait. An **adversary rolls a d20 against Difficulty** with no trait
+modifier. The shared Reaction Roll resolver can still apply feature bonuses,
+such as the Rabble Mawb's *Come Back Worse*. Some features roll their saves
+directly instead: Fireball uses a flat d20
+(`features/adversaries.py` → `_reaction_roll`; `domain_cards/codex.py` →
+`_fireball_lands_on`). Both results answer `is_success` and `is_critical`, so
+callers need not know which side rolled.
 
 **Read the printed noun: "creatures" includes the adversary's own side,
 "targets" does not.** The SRD alternates the two deliberately. The Minor Fire

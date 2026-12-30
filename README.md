@@ -17,7 +17,8 @@ saying how much of each combatant it actually ran — because a win rate produce
 by a half-implemented party is misleading without it.
 
 See the [roadmap](docs/ROADMAP.md) for planned SRD coverage and sequenced
-combat, and the [glossary](GLOSSARY.md) for simulator terminology.
+combat, the [roll types](SIMULATION-RULES.md#roll-types) for what the simulator
+rolls, and the [glossary](GLOSSARY.md) for simulator terminology.
 
 ## Requirements
 
