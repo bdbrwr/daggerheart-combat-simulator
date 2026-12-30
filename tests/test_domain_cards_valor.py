@@ -1108,7 +1108,7 @@ def _pound_with(saved: bool, thresholds: int):
         die_results=[[10, 10, 10, 10]],
         modifier=0,
     )
-    with patch("domain_cards.valor.roll_damage", return_value=fixed), patch(
+    with patch("content.pc_attacks.roll_damage", return_value=fixed), patch(
         "domain_cards.valor.roll_d20"
     ) as rolled:
         rolled.return_value.is_success = saved

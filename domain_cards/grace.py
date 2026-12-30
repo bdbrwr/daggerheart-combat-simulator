@@ -592,7 +592,13 @@ NEVER_UPSTAGED_TOKENS = "Never Upstaged tokens"
 NEVER_UPSTAGED_BONUS = 5
 
 
-@on_damaged(NEVER_UPSTAGED)
+@on_damaged(
+    NEVER_UPSTAGED,
+    unmodelled=[
+        "Token banking still reads incoming HP marked by damage, including sources "
+        "that were not attacks. Incoming attack identity is tracked separately in #65.",
+    ],
+)
 def never_upstaged(
     holder: Holder,
     amount: int,
@@ -639,16 +645,7 @@ def never_upstaged(
     )
 
 
-@damage_pool(
-    NEVER_UPSTAGED,
-    unmodelled=[
-        "Damage rolled by anything other than a weapon swing. `adjust_damage_pool` "
-        "is asked from `items/weapons.py` and from Bone's Rapid Riposte, and the "
-        "cards that roll Proficiency dice of their own never consult it - so a "
-        "Grace character who banks tokens and then casts is holding them still. "
-        "The same gap Splendor's Voice of Reason declares",
-    ],
-)
+@damage_pool(NEVER_UPSTAGED)
 def never_upstaged_repays(
     holder: Holder, weapon, pool: DamagePool, fight: Fight = None, roll=None
 ) -> DamagePool:
@@ -666,7 +663,7 @@ def never_upstaged_repays(
     Being asked is the commitment: the damage roll follows immediately, so the
     tokens are cleared here rather than waiting for something to notice the hit.
     """
-    if fight is None:
+    if fight is None or roll is None:
         return pool
 
     tokens = fight.token_count(holder, NEVER_UPSTAGED_TOKENS)

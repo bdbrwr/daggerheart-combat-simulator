@@ -927,7 +927,7 @@ def test_entangle_deals_damage_and_drains_a_fear_for_the_restrain():
 
     with (
         patch("content.spellcast.roll_duality", return_value=HIT),
-        patch("domain_cards.sage.roll_damage", return_value=_damage(6)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)),
     ):
         result = vicious_entangle(ranger, adversary, fight)
 
@@ -943,7 +943,7 @@ def test_a_missed_entangle_costs_the_gm_nothing():
 
     with (
         patch("content.spellcast.roll_duality", return_value=MISS),
-        patch("domain_cards.sage.roll_damage") as mock_roll_damage,
+        patch("content.pc_attacks.roll_damage") as mock_roll_damage,
     ):
         result = vicious_entangle(ranger, adversary, fight)
 
@@ -960,7 +960,7 @@ def test_a_hope_buys_a_second_restrain_and_a_second_fear():
 
     with (
         patch("content.spellcast.roll_duality", return_value=HIT),
-        patch("domain_cards.sage.roll_damage", return_value=_damage(6)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)),
     ):
         vicious_entangle(ranger, first, fight)
 
@@ -975,7 +975,7 @@ def test_no_hope_is_spent_with_nobody_else_to_restrain():
 
     with (
         patch("content.spellcast.roll_duality", return_value=HIT),
-        patch("domain_cards.sage.roll_damage", return_value=_damage(6)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)),
     ):
         vicious_entangle(ranger, adversary, fight)
 
@@ -990,7 +990,7 @@ def test_no_hope_is_spent_when_the_gm_has_no_fear_left_to_take():
 
     with (
         patch("content.spellcast.roll_duality", return_value=HIT),
-        patch("domain_cards.sage.roll_damage", return_value=_damage(6)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)),
     ):
         vicious_entangle(ranger, first, fight)
 
@@ -1111,7 +1111,7 @@ def test_fire_flies_hits_everything_it_reaches_and_costs_one_hope():
 
     with (
         patch("content.spellcast.roll_duality", return_value=HIT),
-        patch("domain_cards.sage.roll_damage", return_value=damage) as mock_roll_damage,
+        patch("content.pc_attacks.roll_damage", return_value=damage) as mock_roll_damage,
     ):
         result = fire_flies(ranger, crowd[0], fight)
 
@@ -1140,7 +1140,7 @@ def test_fire_flies_is_rolled_against_the_area_and_resolved_per_target():
 
     with (
         patch("content.spellcast.roll_duality", return_value=HIT) as mock_roll_duality,
-        patch("domain_cards.sage.roll_damage", return_value=damage),
+        patch("content.pc_attacks.roll_damage", return_value=damage),
     ):
         result = fire_flies(ranger, hard, fight)
 
@@ -1158,7 +1158,7 @@ def test_fire_flies_spends_no_hope_when_the_roll_beat_nobody():
 
     with (
         patch("content.spellcast.roll_duality", return_value=MISS),
-        patch("domain_cards.sage.roll_damage") as mock_roll_damage,
+        patch("content.pc_attacks.roll_damage") as mock_roll_damage,
     ):
         result = fire_flies(ranger, crowd[0], fight)
 
@@ -1722,7 +1722,7 @@ def test_a_blizzard_leaves_what_it_catches_vulnerable():
     with (
         _blowing(BLIZZARD),
         patch("content.spellcast.roll_duality", return_value=HIT),
-        patch("domain_cards.sage.roll_damage", return_value=_damage(30)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(30)),
     ):
         result = tempest(caster, field[0], fight)
 
@@ -1737,7 +1737,7 @@ def test_the_gm_pays_a_fear_to_clear_the_blizzard():
     with (
         _blowing(BLIZZARD),
         patch("content.spellcast.roll_duality", return_value=HIT),
-        patch("domain_cards.sage.roll_damage", return_value=_damage(30)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(30)),
     ):
         tempest(caster, field[0], fight)
 
@@ -1751,7 +1751,7 @@ def test_a_hurricane_leaves_nothing_behind_but_the_damage():
     with (
         _blowing(HURRICANE),
         patch("content.spellcast.roll_duality", return_value=HIT),
-        patch("domain_cards.sage.roll_damage", return_value=_damage(30)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(30)),
     ):
         tempest(caster, field[0], fight)
 
@@ -1766,7 +1766,7 @@ def test_a_sandstorm_hangs_over_the_caster_until_the_gm_pays():
     with (
         _blowing(SANDSTORM),
         patch("content.spellcast.roll_duality", return_value=HIT),
-        patch("domain_cards.sage.roll_damage", return_value=_damage(30)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(30)),
     ):
         tempest(caster, field[0], fight)
 
@@ -1805,7 +1805,7 @@ def test_the_tempest_catches_the_whole_far_band():
         _the_whole_field(),
         _blowing(HURRICANE),
         patch("content.spellcast.roll_duality", return_value=HIT),
-        patch("domain_cards.sage.roll_damage", return_value=_damage(30)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(30)),
     ):
         tempest(caster, field[0], fight)
 
@@ -1820,7 +1820,7 @@ def test_a_missed_tempest_rolls_no_damage():
     with (
         _blowing(BLIZZARD),
         patch("content.spellcast.roll_duality", return_value=MISS),
-        patch("domain_cards.sage.roll_damage") as rolled,
+        patch("content.pc_attacks.roll_damage") as rolled,
     ):
         result = tempest(caster, adversary, fight)
 

@@ -84,6 +84,54 @@ def _make_state(party=None, adversaries=None, **overrides) -> FightState:
     )
 
 
+def _play_one_spell(monkeypatch, cards, faces, *, proficiency=1, **target_stats):
+    caster = _make_character(
+        primary_weapon=None, spellcast_trait="agility", hope_marked=1,
+        proficiency=proficiency, domain_cards_loadout=cards,
+    )
+    target = _make_adversary(**target_stats)
+    encounter = SimpleNamespace(
+        name="Unarmed caster", spawn=lambda: ([caster], [target]),
+        starting_spotlight=Side.PCS, starting_fear=0, rest=Rest.LONG,
+        session=Session.FRESH,
+    )
+    monkeypatch.setattr("combat.fight.MAX_PC_ACTIONS", 1)
+    faces = iter(faces)
+
+    def die(low, high):
+        face = next(faces)
+        assert low <= face <= high
+        return face
+
+    monkeypatch.setattr(random, "randint", die)
+    run_fight(encounter)
+    return caster, target
+
+
+@pytest.mark.parametrize("reckless", [False, True])
+def test_reckless_turns_an_unarmed_spell_attack_miss_into_a_hit(monkeypatch, reckless):
+    cards = ["Bolt Beacon", "Reckless"] if reckless else ["Bolt Beacon"]
+    faces = [8, 4, 3, 5] if reckless else [8, 4]
+    caster, target = _play_one_spell(
+        monkeypatch, cards, faces, difficulty=13,
+    )
+
+    expected = int(reckless)
+    assert caster.stress_marked == expected
+    assert target.hp_marked == expected
+
+
+def test_spell_damage_rerolls_before_maximizing_a_die(monkeypatch):
+    caster, target = _play_one_spell(
+        monkeypatch, ["Bolt Beacon", "Not Good Enough", "Versatile Fighter"],
+        [10, 4, 1, 4, 7], proficiency=2,
+        major_threshold=10, severe_threshold=16,
+    )
+
+    assert caster.stress_marked == 1
+    assert target.hp_marked == 3
+
+
 def _play_tag_team(monkeypatch, initiator, partner, targets, faces, *, session=Session.FRESH):
     monkeypatch.setattr(random, "choice", lambda options: options[0])
     monkeypatch.setattr(random, "shuffle", lambda options: options.reverse())

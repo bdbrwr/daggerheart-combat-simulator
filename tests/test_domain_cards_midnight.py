@@ -333,7 +333,11 @@ def test_a_vulnerable_target_takes_more_than_the_others():
     fixed = DamageRollResult(
         dice_groups=[DiceGroup(count=1, sides=8)], die_results=[[5]], modifier=0
     )
-    with _bunched(), patch("domain_cards.midnight.roll_damage", return_value=fixed):
+    with (
+        _bunched(),
+        patch("content.pc_attacks.roll_damage", return_value=fixed),
+        patch("domain_cards.midnight.roll_damage", return_value=fixed),
+    ):
         rain_of_blades(caster, mob[0], state)
 
     assert mob[0].hp_marked == 1  # 5, below the Major threshold

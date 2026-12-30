@@ -43,10 +43,11 @@ handful: each Stress is a whole 1d20+2, so a full track empties into one cast.
 """
 
 import random
+from functools import partial
 from dataclasses import replace
 
 from combat.results import AreaDamage, AttackResult
-from content.aoe import Range, area_difficulty, targets_beaten, targets_in_area
+from content.aoe import Range, targets_in_area
 from content.conditions import (
     CLOAKED,
     ON_FIRE,
@@ -71,11 +72,12 @@ from content.registry import (
     spellcast_bonus,
     total_extra_damage,
 )
-from content.offense import DamageOffer, area_damage, meets_area_floor, offensive_area, offensive_spell
+from content.offense import area_damage, meets_area_floor, offensive_area, offensive_spell
 from content.rolls import is_tag_team_roll
 from content.spellcast import spellcast
+from content.pc_attacks import PCAttack, pc_damage_roll
 from dice.d20 import roll_d20
-from dice.damage import DiceGroup, roll_damage
+from dice.damage import DiceGroup
 from dice.duality import DualityOutcome, roll_duality
 
 # --- Rune Ward ---------------------------------------------------------------
@@ -283,7 +285,8 @@ def unleash_chaos(caster: Holder, target, fight: Fight) -> AttackResult | None:
         tokens = capacity
         fight.note(f"{caster.name} marks a Stress to refill Unleash Chaos")
 
-    attack_roll = yield spellcast(caster, target, fight)
+    attack = PCAttack(caster, target, fight)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
@@ -292,12 +295,10 @@ def unleash_chaos(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not attack_roll.is_success:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=tokens, sides=CHAOS_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        is_critical=attack_roll.is_critical,
+    damage_roll = attack.damage(
+        attack_roll, dice_groups=[DiceGroup(count=tokens, sides=CHAOS_DIE)],
     )
-    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
     fight.note(
         f"{caster.name} unleashes {tokens}d10 of chaos at {target.name} "
         f"for {damage_roll.total}"
@@ -367,20 +368,19 @@ def cinder_grasp(caster: Holder, target, fight: Fight) -> AttackResult | None:
     A flat 1d20+3 rather than Proficiency dice: the card doesn't say "using your
     Proficiency", so it doesn't scale.
     """
-    attack_roll = yield spellcast(caster, target, fight)
+    attack = PCAttack(caster, target, fight)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
     if not attack_roll.is_success:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=1, sides=CINDER_GRASP_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
+    damage_roll = attack.damage(
+        attack_roll, dice_groups=[DiceGroup(count=1, sides=CINDER_GRASP_DIE)],
         modifier=CINDER_GRASP_MODIFIER,
-        is_critical=attack_roll.is_critical,
     )
-    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
 
     if not target.is_defeated:
         fight.apply_condition(
@@ -388,7 +388,7 @@ def cinder_grasp(caster: Holder, target, fight: Fight) -> AttackResult | None:
             Condition(
                 name=ON_FIRE,
                 end=when_the_gm_pays,
-                effect=_burns,
+                effect=partial(_burns, caster),
                 source=caster,
             ),
         )
@@ -401,7 +401,7 @@ def cinder_grasp(caster: Holder, target, fight: Fight) -> AttackResult | None:
     )
 
 
-def _burns(holder, fight: Fight, moment: str) -> None:
+def _burns(caster, holder, fight: Fight, moment: str) -> None:
     """The 2d6 On Fire costs its holder every time they act.
 
     Announced by the loop at `WHEN_THEY_ACT`, which fires *after* the action has
@@ -416,7 +416,9 @@ def _burns(holder, fight: Fight, moment: str) -> None:
     if moment != WHEN_THEY_ACT:
         return
 
-    burn = roll_damage(dice_groups=[DiceGroup(count=BURN_DICE, sides=BURN_DIE)])
+    burn = pc_damage_roll(
+        caster, fight, dice_groups=[DiceGroup(count=BURN_DICE, sides=BURN_DIE)],
+    )
     holder.take_damage(burn.total, fight, damage_type=DamageType.MAGIC)
     fight.note(f"{holder.name} burns for {burn.total}")
 
@@ -596,24 +598,23 @@ def preservation_blast(caster: Holder, target, fight: Fight) -> AttackResult | N
     if not area:
         return None
 
-    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
+    attack = PCAttack(caster, target, fight, area=area)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
-    caught = targets_beaten(attack_roll, area)
+    caught = attack.hits(attack_roll)
     if not caught:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=dice, sides=PRESERVATION_BLAST_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
+    damage_roll = attack.damage(
+        attack_roll, dice_groups=[DiceGroup(count=dice, sides=PRESERVATION_BLAST_DIE)],
         modifier=PRESERVATION_BLAST_MODIFIER,
-        is_critical=attack_roll.is_critical,
     )
 
     damage = AreaDamage()
     for adversary in caught:
-        yield from area_damage(damage, adversary, damage_roll.total, DamageType.MAGIC)
+        yield from attack.deal_rolled(adversary, damage_roll, DamageType.MAGIC, tally=damage)
 
     fight.note(
         f"{caster.name} looses a preservation blast, catching {len(caught)} "
@@ -708,20 +709,19 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
     # The Stress buys the roll, so it is marked once the cast is definitely going
     # ahead and never on a decline.
     caster.spend_stress(CHAIN_LIGHTNING_STRESS)
-    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
+    attack = PCAttack(caster, target, fight, area=area)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
-    beaten = targets_beaten(attack_roll, area)
+    beaten = attack.hits(attack_roll)
     if not beaten:
         fight.note(f"{caster.name}'s lightning finds nobody ({attack_roll})")
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=CHAIN_LIGHTNING_DICE, sides=CHAIN_LIGHTNING_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
+    damage_roll = attack.damage(
+        attack_roll, dice_groups=[DiceGroup(count=CHAIN_LIGHTNING_DICE, sides=CHAIN_LIGHTNING_DIE)],
         modifier=CHAIN_LIGHTNING_MODIFIER,
-        is_critical=attack_roll.is_critical,
     )
 
     # Held by identity: `Adversary` is a plain dataclass, so two spawned copies of
@@ -729,7 +729,8 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
     # the second of a pair from the chain.
     reached = {id(adversary) for adversary in area}
     damage = AreaDamage()
-    struck = yield from _shocked(beaten, attack_roll.total, damage_roll.total, fight, damage)
+    save_dc = attack.unopposed_total(attack_roll)
+    struck = yield from _shocked(beaten, save_dc, damage_roll, fight, damage, attack=attack)
     hit_target = any(foe is target for foe in struck)
     fight.note(
         f"{caster.name} looses chain lightning, catching {len(struck)} "
@@ -746,7 +747,7 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
             break
         wave = targets_in_area(Range.CLOSE, onward)
         reached.update(id(adversary) for adversary in wave)
-        struck = yield from _shocked(wave, attack_roll.total, damage_roll.total, fight, damage)
+        struck = yield from _shocked(wave, save_dc, damage_roll, fight, damage)
         hit_target = hit_target or any(foe is target for foe in struck)
         if struck:
             fight.note(f"The lightning arcs onward into {len(struck)} more")
@@ -758,7 +759,7 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
 
 
 def _shocked(
-    targets: list, difficulty: int, amount: int, fight: Fight, damage: AreaDamage
+    targets: list, difficulty: int, rolled, fight: Fight, damage: AreaDamage, *, attack=None,
 ):
     """Damage the targets that fail their Reaction Roll and return them.
 
@@ -773,7 +774,10 @@ def _shocked(
         if roll_d20(evasion=difficulty).is_success:
             fight.note(f"{adversary.name} shrugs off the lightning")
             continue
-        yield from area_damage(damage, adversary, amount, DamageType.MAGIC)
+        if attack is not None:
+            yield from attack.deal_rolled(adversary, rolled, DamageType.MAGIC, tally=damage)
+        else:
+            yield from area_damage(damage, adversary, rolled.total, DamageType.MAGIC)
         caught.append(adversary)
     return caught
 
@@ -857,8 +861,8 @@ TELEKINESIS_MINIMUM_TARGETS = 2
         "them at",
         "'against a target within Far range', twice - no positions are tracked, "
         "so both the lift and the throw always reach",
-        "The additional Spellcast Roll is rolled on the caster's Spellcast trait "
-        "alone. Content bonuses, an ally's Help and a swapped Hope Die are all "
+        "The additional Spellcast Roll gets attack hooks but not general roll bonuses. "
+        "Those bonuses, an ally's Help and a swapped Hope Die are all "
         "hooks whose contract is that **being asked is the commitment**, and "
         "asking them a second time inside one action would charge for them twice "
         "- so the throw gets none of them",
@@ -932,29 +936,19 @@ def telekinesis(caster: Holder, target, fight: Fight) -> AttackResult | None:
         fight.note(f"{caster.name} reaches for {lifted.name} and can't lift them")
         return AttackResult(attack_roll=grab, damage_roll=None)
 
-    # The additional Spellcast Roll. Rolled here rather than through
-    # `content/spellcast.py` on purpose - see the declared gaps: that helper asks
-    # three commitment hooks, and this is the second roll of one action.
-    throw = roll_duality(
-        modifier=caster.traits[trait], difficulty=target.difficulty, trait=trait
-    )
+    # The throw gets attack hooks but does not recommit general Spellcast hooks.
+    attack = PCAttack(caster, target, fight, secondary=True)
+    throw = attack.roll()
     if not throw.is_success:
         fight.note(
             f"{caster.name} hurls {lifted.name} at {target.name} and misses ({throw})"
         )
         return AttackResult(attack_roll=grab, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=caster.proficiency, sides=TELEKINESIS_DIE)]
-        # Asked with the **throw**, since that is the roll that landed - content
-        # keying on how an attack came out is asking about the one that hit.
-        + total_extra_damage(caster, target, throw, fight),
-        modifier=TELEKINESIS_MODIFIER,
-        is_critical=throw.is_critical,
+    damage_roll = attack.damage(
+        throw, proficiency_die=TELEKINESIS_DIE, modifier=TELEKINESIS_MODIFIER,
     )
-    marked = target.take_damage(
-        damage_roll.total, fight, damage_type=DamageType.PHYSICAL
-    )
+    marked = attack.deal_now(target, damage_roll.total, DamageType.PHYSICAL)
     fight.note(
         f"{caster.name} throws {lifted.name} into {target.name} "
         f"for {damage_roll.total}"
@@ -1460,6 +1454,7 @@ def earthquake(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not area:
         return None
 
+    tag_team = is_tag_team_roll(caster)
     attack_roll = yield spellcast(caster, target, fight, difficulty=EARTHQUAKE_DIFFICULTY)
     if attack_roll is None:
         return None
@@ -1469,11 +1464,12 @@ def earthquake(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
     fight.use_once_per_rest(caster, EARTHQUAKE)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=EARTHQUAKE_DICE, sides=EARTHQUAKE_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
+    damage_roll = pc_damage_roll(
+        caster, fight, dice_groups=[DiceGroup(count=EARTHQUAKE_DICE, sides=EARTHQUAKE_DIE)],
         modifier=EARTHQUAKE_MODIFIER,
-        is_critical=attack_roll.is_critical,
+        spellcast_roll=attack_roll, legacy=tag_team,
+        extra_dice=(total_extra_damage(caster, target, attack_roll, fight)
+                    if tag_team else ()),
     )
     halved = damage_roll.total // 2
 
@@ -1630,11 +1626,12 @@ def falling_sky(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not is_tag_team_roll(caster) and not caster.will_spend_stress(1):
         return None
 
-    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
+    attack = PCAttack(caster, target, fight, area=area)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
-    beaten = targets_beaten(attack_roll, area)
+    beaten = attack.hits(attack_roll)
     if not beaten:
         fight.note(f"{caster.name}'s shards find nobody ({attack_roll})")
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
@@ -1644,16 +1641,14 @@ def falling_sky(caster: Holder, target, fight: Fight) -> AttackResult | None:
         caster.spend_stress(1)
         shards += 1
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=shards, sides=FALLING_SKY_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
+    damage_roll = attack.damage(
+        attack_roll, dice_groups=[DiceGroup(count=shards, sides=FALLING_SKY_DIE)],
         modifier=FALLING_SKY_MODIFIER * shards,
-        is_critical=attack_roll.is_critical,
     )
 
     damage = AreaDamage()
     for adversary in beaten:
-        yield from area_damage(damage, adversary, damage_roll.total, DamageType.MAGIC)
+        yield from attack.deal_rolled(adversary, damage_roll, DamageType.MAGIC, tally=damage)
 
     fight.note(
         f"{caster.name} marks {shards} Stress and brings the sky down on "

@@ -259,7 +259,7 @@ def test_a_roll_with_hope_rolls_the_smaller_die():
 
     with (
         _casting(WITH_HOPE),
-        patch("domain_cards.dread.roll_damage", return_value=_damage(6)) as rolled,
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)) as rolled,
     ):
         blighting_strike(caster, target, fight)
 
@@ -272,7 +272,7 @@ def test_a_roll_with_fear_rolls_the_bigger_die():
 
     with (
         _casting(WITH_FEAR),
-        patch("domain_cards.dread.roll_damage", return_value=_damage(6)) as rolled,
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)) as rolled,
     ):
         blighting_strike(caster, target, fight)
 
@@ -284,7 +284,7 @@ def test_a_landed_strike_blights_the_target():
 
     with (
         _casting(WITH_HOPE),
-        patch("domain_cards.dread.roll_damage", return_value=_damage(6)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)),
     ):
         blighting_strike(caster, target, fight)
 
@@ -298,7 +298,7 @@ def test_a_target_the_strike_finished_is_not_blighted():
 
     with (
         _casting(WITH_HOPE),
-        patch("domain_cards.dread.roll_damage", return_value=_damage(40)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(40)),
     ):
         blighting_strike(caster, target, fight)
 
@@ -536,7 +536,7 @@ def test_the_reaction_hurts_the_adversary_that_hurt_an_ally():
     with (
         _in_range(),
         patch("domain_cards.dread.roll_duality", return_value=_roll(9, 6, 10)),
-        patch("domain_cards.dread.roll_damage", return_value=_damage(6)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)),
     ):
         apply_ally_on_damaged(allies[0], 6, 1, fight)
 
@@ -551,7 +551,7 @@ def test_a_failed_reaction_costs_no_stress():
     with (
         _in_range(),
         patch("domain_cards.dread.roll_duality", return_value=_roll(2, 3, 10)),
-        patch("domain_cards.dread.roll_damage") as rolled,
+        patch("content.pc_attacks.roll_damage") as rolled,
     ):
         apply_ally_on_damaged(allies[0], 6, 1, fight)
 
@@ -607,7 +607,7 @@ def test_the_siphon_clears_what_the_target_marked():
 
     with (
         _casting(WITH_HOPE),
-        patch("domain_cards.dread.roll_damage", return_value=_damage(11)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(11)),
     ):
         result = siphon_essence(caster, target, fight)
 
@@ -622,7 +622,7 @@ def test_a_roll_with_fear_buys_an_extra_die():
 
     with (
         _casting(WITH_FEAR),
-        patch("domain_cards.dread.roll_damage", return_value=_damage(6)) as rolled,
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)) as rolled,
     ):
         siphon_essence(caster, target, fight)
 
@@ -644,7 +644,7 @@ def test_the_siphon_is_once_per_long_rest():
 
     with (
         _casting(WITH_HOPE),
-        patch("domain_cards.dread.roll_damage", return_value=_damage(11)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(11)),
     ):
         assert siphon_essence(caster, target, fight) is not None
         caster.hp_marked = 4
@@ -865,7 +865,7 @@ def test_the_horror_deals_damage_with_no_roll_at_all():
     holder, target, fight = _summoning()
 
     with (
-        patch("domain_cards.dread.roll_damage", return_value=_damage(6)) as rolled,
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)) as rolled,
         _saving(die=18),
     ):
         assert summon_horror(holder, fight) is True
@@ -880,7 +880,7 @@ def test_a_failed_reaction_roll_forces_stress_equal_to_the_hit():
     holder, target, fight = _summoning()
 
     with (
-        patch("domain_cards.dread.roll_damage", return_value=_damage(6)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)),
         _saving(die=2),
     ):
         summon_horror(holder, fight)
@@ -892,7 +892,7 @@ def test_a_successful_reaction_roll_forces_none():
     holder, target, fight = _summoning()
 
     with (
-        patch("domain_cards.dread.roll_damage", return_value=_damage(6)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)),
         _saving(die=18),
     ):
         summon_horror(holder, fight)
@@ -904,7 +904,7 @@ def test_the_horror_is_summoned_once_a_fight():
     holder, target, fight = _summoning()
 
     with (
-        patch("domain_cards.dread.roll_damage", return_value=_damage(6)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)),
         _saving(die=18),
     ):
         assert summon_horror(holder, fight) is True
@@ -1036,7 +1036,7 @@ def test_darkfire_spends_one_hope_per_target_the_band_reaches():
     holder, field, fight = _burning()
 
     with (
-        patch("domain_cards.dread.roll_damage", return_value=_damage(11)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(11)),
         _burnt(die=2),
     ):
         assert darkfire(holder, fight) is True
@@ -1050,7 +1050,7 @@ def test_a_target_that_saves_takes_half():
     holder, field, fight = _burning()
 
     with (
-        patch("domain_cards.dread.roll_damage", return_value=_damage(11)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(11)),
         _burnt(die=18),
     ):
         darkfire(holder, fight)
@@ -1064,7 +1064,7 @@ def test_darkfire_is_cast_once_a_fight():
     holder, field, fight = _burning()
 
     with (
-        patch("domain_cards.dread.roll_damage", return_value=_damage(11)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(11)),
         _burnt(die=2),
     ):
         assert darkfire(holder, fight) is True
@@ -1345,7 +1345,7 @@ def test_damnation_rolls_a_die_per_stress_the_rule_allows():
 
     with (
         _casting(WITH_HOPE),
-        patch("domain_cards.dread.roll_damage", return_value=_damage(30)) as rolled,
+        patch("content.pc_attacks.roll_damage", return_value=_damage(30)) as rolled,
     ):
         damnation(caster, target, fight)
 
@@ -1362,7 +1362,7 @@ def test_a_kill_costs_the_rest_of_the_field_a_stress():
     with (
         _the_whole_field(),
         _casting(WITH_HOPE),
-        patch("domain_cards.dread.roll_damage", return_value=_damage(30)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(30)),
     ):
         damnation(caster, target, fight)
 
@@ -1376,7 +1376,7 @@ def test_a_target_left_standing_costs_the_field_nothing():
     with (
         _the_whole_field(),
         _casting(WITH_HOPE),
-        patch("domain_cards.dread.roll_damage", return_value=_damage(6)),
+        patch("content.pc_attacks.roll_damage", return_value=_damage(6)),
     ):
         damnation(caster, target, fight)
 

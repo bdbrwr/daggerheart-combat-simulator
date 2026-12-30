@@ -652,7 +652,7 @@ def test_bolt_beacon_is_not_cast_at_all_without_a_hope():
 
 def test_a_missed_bolt_beacon_keeps_its_hope():
     caster = _make_caster(domain_cards_loadout=["Bolt Beacon"], hope_marked=6)
-    target = _make_adversary()
+    target = _make_adversary(difficulty=99)
     state = _state([caster], [target])
 
     # Patched through `content.spellcast`, which is where a Spellcast Roll is now

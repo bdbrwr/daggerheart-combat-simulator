@@ -106,10 +106,10 @@ from content.registry import (
     no_combat_effect,
     on_damaged,
     on_effect_landed,
-    total_extra_damage,
 )
-from content.offense import DamageOffer, area_damage, meets_area_floor, offensive_area, offensive_spell
+from content.offense import meets_area_floor, offensive_area, offensive_spell
 from content.spellcast import spellcast
+from content.pc_attacks import PCAttack, pc_damage_roll
 from dice.duality import DualityOutcome
 from dice.common import AdvantageState
 from dice.d20 import roll_d20
@@ -187,30 +187,29 @@ def rain_of_blades(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not meets_area_floor(caster, area, RAIN_OF_BLADES_WORTH_IT):
         return None
 
-    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
+    attack = PCAttack(caster, target, fight, area=area)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
     caster.spend_hope(1)
 
-    caught = targets_beaten(attack_roll, area)
+    caught = attack.hits(attack_roll)
     if not caught:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=caster.proficiency, sides=RAIN_OF_BLADES_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
+    damage_roll = attack.damage(
+        attack_roll, proficiency_die=RAIN_OF_BLADES_DIE,
         modifier=RAIN_OF_BLADES_MODIFIER,
-        is_critical=attack_roll.is_critical,
     )
 
     damage = AreaDamage()
     for adversary in caught:
-        dealt = damage_roll.total
+        dealt = attack.damage_against(adversary, damage_roll).total
         if fight.is_vulnerable(adversary):
             extra = roll_damage(dice_groups=[DiceGroup(count=1, sides=VULNERABLE_DIE)])
             dealt += extra.total
-        yield from area_damage(damage, adversary, dealt, DamageType.MAGIC)
+        yield from attack.deal(adversary, dealt, DamageType.MAGIC, tally=damage)
 
     fight.note(
         f"{caster.name} looses a rain of blades, catching {len(caught)} "
@@ -271,7 +270,8 @@ def midnight_spirit(caster: Holder, target, fight: Fight) -> AttackResult | None
     if not caster.can_spend_hope(1):
         return None
 
-    attack_roll = yield spellcast(caster, target, fight)
+    attack = PCAttack(caster, target, fight)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
@@ -281,12 +281,10 @@ def midnight_spirit(caster: Holder, target, fight: Fight) -> AttackResult | None
         fight.note(f"{caster.name}'s spirit misses {target.name} and dissipates")
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=dice, sides=SPIRIT_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        is_critical=attack_roll.is_critical,
+    damage_roll = attack.damage(
+        attack_roll, dice_groups=[DiceGroup(count=dice, sides=SPIRIT_DIE)],
     )
-    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
     fight.note(
         f"{caster.name}'s spirit strikes {target.name} for {damage_roll.total}"
     )
@@ -889,15 +887,7 @@ def midnight_touched(holder: Holder, fight: Fight = None) -> bool:
 
 @damage_pool(
     MIDNIGHT_TOUCHED,
-    unmodelled=[
-        TOUCHED_LOADOUT_GAP,
-        "Damage rolled by anything other than a weapon swing. "
-        "`adjust_damage_pool` is asked from `items/weapons.py` and from the two "
-        "cards that deal weapon damage without swinging, and content rolling "
-        "Proficiency dice of its own never consults it - so a Midnight caster's "
-        "spells carry no Fear Die. The same gap Voice of Reason and Never "
-        "Upstaged declare",
-    ],
+    unmodelled=[TOUCHED_LOADOUT_GAP],
 )
 def midnight_touched_bites(
     holder: Holder, weapon, pool: DamagePool, fight: Fight = None, roll=None
@@ -1196,8 +1186,8 @@ def night_terror(holder: Holder, fight: Fight) -> bool:
 
     # One roll, dealt to each of them - the standing reading of one roll landing on
     # several targets, which `Adversary.area_attack` already takes.
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=stolen, sides=NIGHT_TERROR_DIE)]
+    damage_roll = pc_damage_roll(
+        holder, fight, dice_groups=[DiceGroup(count=stolen, sides=NIGHT_TERROR_DIE)],
     )
     for adversary in horrified:
         adversary.take_damage(

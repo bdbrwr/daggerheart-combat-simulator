@@ -57,6 +57,7 @@ from content.aoe import (
 )
 from content.conditions import FRENZIED, Condition
 from content.registry import (
+    DamageTrigger,
     character_sheet_effect,
     Fight,
     Holder,
@@ -71,6 +72,7 @@ from content.registry import (
     damage_die_maximum,
     damage_die_reroll,
     damage_floor,
+    damage_proficiency,
     dealt_damage_type,
     death_move_ward,
     extra_damage,
@@ -80,7 +82,9 @@ from content.registry import (
     out_of_combat_ability,
     roll_bonus,
     severity_response,
+    total_damage_bonus,
 )
+from content.pc_attacks import finish_damage_dice
 from content.spellcast import trait_action_roll
 from dice.common import AdvantageState
 from dice.d20 import roll_d20
@@ -155,14 +159,7 @@ def get_back_up(
     return hp_to_mark - 1
 
 
-@damage_die_reroll(
-    "Not Good Enough",
-    unmodelled=[
-        "Damage rolled by anything other than a weapon - a card or a subclass "
-        "feature that rolls its own dice doesn't consult the reroll hook, so "
-        "this reaches weapon swings only",
-    ],
-)
+@damage_die_reroll("Not Good Enough")
 def not_good_enough(attacker: Holder, sides: int, result: int, fight: Fight) -> bool:
     """Not Good Enough (Blade, level 1). Whether this die gets thrown again.
 
@@ -183,14 +180,7 @@ def not_good_enough(attacker: Holder, sides: int, result: int, fight: Fight) -> 
     return result <= NOT_GOOD_ENOUGH_CEILING
 
 
-@attack_advantage(
-    "Reckless",
-    unmodelled=[
-        "Attacks that aren't a weapon swing - a Grimoire spell or any card that "
-        "rolls its own attack passes its own advantage state and never consults "
-        "this hook, so Reckless can't be spent on one",
-    ],
-)
+@attack_advantage("Reckless")
 def reckless(attacker: Holder, target, fight: Fight) -> AdvantageState | None:
     """Reckless (Blade, level 2). Advantage on this attack for a Stress.
 
@@ -322,14 +312,7 @@ def scramble(
     return amount
 
 
-@damage_die_maximum(
-    VERSATILE_FIGHTER,
-    unmodelled=[
-        "Damage rolled by anything other than a weapon - a card or a subclass "
-        "feature that rolls its own dice doesn't consult this hook, the same gap "
-        "Not Good Enough declares",
-    ],
-)
+@damage_die_maximum(VERSATILE_FIGHTER)
 def versatile_fighter(holder: Holder, sides: int, result: int, fight: Fight) -> bool:
     """Versatile Fighter (Blade, level 3). Whether to buy this die's top face.
 
@@ -368,71 +351,33 @@ def versatile_fighter(holder: Holder, sides: int, result: int, fight: Fight) -> 
     return True
 
 
-@extra_damage(
-    DEADLY_FOCUS,
-    unmodelled=[
-        "'+1 bonus to your Proficiency' reaches the **weapon** only. A card that "
-        "rolls its own Proficiency dice - a Grimoire spell, Forceful Push - reads "
-        "`holder.proficiency` directly and never sees this, so the bonus does not "
-        "scale a spell. Modelling it properly would mean moving the number on the "
-        "sheet, which every reader of a resolved value would then be seeing "
-        "changed mid-fight",
-        "The extra die sits **outside a weapon's own discard**, since it is added "
-        "where `extra_damage` is asked rather than where the pool is shaped. So a "
-        "Greatsword's Massive takes the lowest of the weapon's dice and not of "
-        "this one - a real Proficiency bonus would be inside that discard",
-        "'until the battle ends' - a fight ending is not announced to content, so "
-        "the focus simply stops mattering. Nothing carries between fights: a PC "
-        "is spawned fresh from their sheet each time",
-    ],
-)
-def deadly_focus(holder: Holder, target, roll, fight: Fight = None) -> list:
-    """Deadly Focus (Blade, level 4). One more weapon die, for one adversary.
-
-    SRD: "Once per rest, you can apply all your focus toward a target of your
-    choice. Until you attack another creature, you defeat the target, or the
-    battle ends, gain a +1 bonus to your Proficiency."
-
-    SIMULATION RULE - policy, ruled. **Declared on the first attack of the
-    fight**, against whoever the party is already focusing - which is the most
-    wounded adversary, since that is the party's targeting rule. Being a
-    once-per-rest bonus that costs nothing, holding it back for a better moment
-    would mostly mean not using it; and the party focus-fires anyway, so the
-    creature it lands on is the one the fight is being spent on.
-
-    "Until you attack another creature" ends it, and it does not come back: the
-    per-rest use has been claimed. Defeating the target is the same clause
-    arriving by another route - the party's focus moves to whatever is left, so
-    the next attack is against another creature and the focus lapses there.
-
-    SIMULATION RULE - rules interpretation. Both the declaration and the ending
-    are read off an attack that **lands**, because that is where this hook is
-    asked. A swing that missed neither claims the focus nor breaks it - the same
-    reading Parallela and Strategic Approach already get, and the generous half
-    of it (a miss against somebody else not costing the focus) is the same shape
-    as the forgiving half.
-    """
-    if fight is None:
-        return []
-
-    if not getattr(holder, "primary_weapon", ""):
-        return []
+@damage_proficiency(DEADLY_FOCUS)
+def deadly_focus(holder: Holder, hits, fight: Fight = None, *, legacy=False) -> int:
+    """Claim on a single landed target; any other hit ends focus before damage."""
+    if fight is None or legacy:
+        return 0
 
     focused = fight.token_count(holder, FOCUSED_ON)
+    if focused and any(id(target) != focused for target in hits):
+        fight.set_token(holder, FOCUSED_ON, 0)
+        fight.note(f"{holder.name} turns on another target, and their focus breaks")
+        return 0
     if not focused:
-        # Never declared, or declared and finished - `use_once_per_rest` is what
-        # tells those apart, and it refuses the second time.
-        if not fight.use_once_per_rest(holder, DEADLY_FOCUS):
-            return []
+        if len(hits) != 1 or not fight.use_once_per_rest(holder, DEADLY_FOCUS):
+            return 0
+        target = hits[0]
         fight.set_token(holder, FOCUSED_ON, id(target))
         fight.note(f"{holder.name} fixes all their focus on {target.name}")
-    elif focused != id(target):
-        fight.set_token(holder, FOCUSED_ON, 0)
-        fight.note(f"{holder.name} turns on {target.name}, and their focus breaks")
-        return []
+        return 1
+    return int(bool(hits) or any(id(foe) == focused for foe in fight.living_adversaries))
 
-    # `discardable=False`, like every die a feature adds to somebody else's roll.
-    return [DiceGroup(count=1, sides=holder.equipped_primary_weapon.damage_die, discardable=False)]
+
+@extra_damage(DEADLY_FOCUS, legacy_proficiency=True)
+def legacy_focus_die(holder: Holder, target, roll, fight: Fight = None) -> list:
+    """Keep the separate die for Tag Team and companion damage."""
+    if getattr(holder, "primary_weapon", "") and deadly_focus(holder, [target], fight):
+        return [DiceGroup(1, holder.equipped_primary_weapon.damage_die, discardable=False)]
+    return []
 
 
 @on_hit(
@@ -584,13 +529,7 @@ def _rage_up_projection(holder, target, fight):
 @damage_bonus(
     RAGE_UP,
     projection=_rage_up_projection,
-    unmodelled=[
-        "Damage rolled by anything other than a weapon swing. `total_damage_bonus` "
-        "is asked where a PC swings - `combat/policy.py` and Bone's Boost - and "
-        "the cards that roll Proficiency dice of their own never consult it, so a "
-        "Blade raging into a domain card's damage gets nothing. The same gap "
-        "Splendor's Voice of Reason declares",
-    ],
+    trigger=DamageTrigger.BEFORE_ATTACK,
 )
 def rage_up(holder: Holder, target, fight: Fight = None) -> int:
     """Rage Up (Blade, level 6). Stress for damage, twice over.
@@ -770,11 +709,11 @@ def glancing_blow(holder: Holder, target, roll, fight: Fight = None) -> None:
     pool = prepare_weapon_damage_pool(holder, weapon, fight, dice_count=dice)
 
     holder.spend_stress(1)
-    damage = roll_damage(
+    damage = finish_damage_dice(holder, roll_damage(
         dice_groups=pool.dice_groups,
-        modifier=pool.modifier,
+        modifier=pool.modifier + total_damage_bonus(holder, target, fight, trigger=DamageTrigger.DAMAGE_ROLL),
         drop_lowest=pool.drop_lowest,
-    )
+    ), fight)
     target.take_damage(
         damage.total,
         fight,
@@ -855,15 +794,7 @@ def battle_cry(holder: Holder, fight: Fight) -> bool:
     return True
 
 
-@ally_attack_advantage(
-    BATTLE_CRY,
-    unmodelled=[
-        "Attacks that aren't a weapon swing. This hook is asked where a PC's "
-        "standard attack is rolled, so a Grimoire spell or any card that rolls its "
-        "own attack passes its own advantage state and never sees the rally - the "
-        "same gap Reckless declares on the holder-scoped hook next door",
-    ],
-)
+@ally_attack_advantage(BATTLE_CRY)
 def battle_cry_rallies(
     holder: Holder, attacker, target, fight: Fight = None
 ) -> AdvantageState | None:
@@ -981,12 +912,7 @@ def frenzy(holder: Holder, fight: Fight) -> bool:
 @damage_bonus(
     FRENZY,
     projection=True,
-    unmodelled=[
-        "Damage rolled by anything other than a weapon swing. `total_damage_bonus` "
-        "is asked where a PC swings - `combat/policy.py` and Bone's Boost - and a "
-        "card that rolls Proficiency dice of its own never consults it. The same "
-        "gap Rage Up and Voice of Reason declare",
-    ],
+    trigger=DamageTrigger.DAMAGE_ROLL,
 )
 def frenzy_damage(holder: Holder, target, fight: Fight = None) -> int:
     """The +10 a Frenzied Blade adds to their damage roll.

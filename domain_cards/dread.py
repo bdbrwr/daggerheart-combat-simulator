@@ -112,13 +112,13 @@ from content.registry import (
     on_roll,
     roll_bonus,
     severity_response,
-    total_extra_damage,
 )
-from content.offense import DamageOffer, offensive_spell
+from content.offense import offensive_spell
 from content.rolls import is_tag_team_roll
 from content.spellcast import spellcast
+from content.pc_attacks import PCAttack, pc_damage_roll
 from dice.d20 import roll_d20
-from dice.damage import DiceGroup, roll_damage
+from dice.damage import DiceGroup
 from dice.duality import DualityOutcome, roll_duality
 
 # --- Blighting Strike ------------------------------------------------------------
@@ -201,7 +201,8 @@ def blighting_strike(caster: Holder, target, fight: Fight) -> AttackResult | Non
     if fight is None:
         return None
 
-    attack_roll = yield spellcast(caster, target, fight)
+    attack = PCAttack(caster, target, fight)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
@@ -214,13 +215,10 @@ def blighting_strike(caster: Holder, target, fight: Fight) -> AttackResult | Non
         if attack_roll.outcome is DualityOutcome.FEAR
         else BLIGHTING_HOPE_DIE
     )
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=caster.proficiency, sides=sides)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        modifier=BLIGHTING_MODIFIER,
-        is_critical=attack_roll.is_critical,
+    damage_roll = attack.damage(
+        attack_roll, proficiency_die=sides, modifier=BLIGHTING_MODIFIER,
     )
-    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
 
     if not target.is_defeated:
         fight.set_token(target, BLIGHTED, 1)
@@ -534,10 +532,9 @@ def hideous_retribution(
         return
 
     holder.spend_stress(1)
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=holder.proficiency, sides=HIDEOUS_RETRIBUTION_DIE)]
-        + total_extra_damage(holder, attacker, reaction, fight),
-        is_critical=reaction.is_critical,
+    damage_roll = pc_damage_roll(
+        holder, fight, proficiency_die=HIDEOUS_RETRIBUTION_DIE,
+        critical=reaction.is_critical,
     )
     attacker.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC)
     fight.note(
@@ -609,7 +606,8 @@ def siphon_essence(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not fight.can_use_once_per_rest(caster, SIPHON_ESSENCE, long=True):
         return None
 
-    attack_roll = yield spellcast(caster, target, fight)
+    attack = PCAttack(caster, target, fight)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
@@ -619,16 +617,11 @@ def siphon_essence(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
     fight.use_once_per_rest(caster, SIPHON_ESSENCE, long=True)
 
-    proficiency = caster.proficiency + (
-        1 if attack_roll.outcome is DualityOutcome.FEAR else 0
+    damage_roll = attack.damage(
+        attack_roll, proficiency_die=SIPHON_DIE, modifier=SIPHON_MODIFIER,
+        extra_proficiency=int(attack_roll.outcome is DualityOutcome.FEAR),
     )
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=proficiency, sides=SIPHON_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        modifier=SIPHON_MODIFIER,
-        is_critical=attack_roll.is_critical,
-    )
-    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
     caster.clear_hp(marked)
     fight.note(
         f"{caster.name} siphons {target.name} for {damage_roll.total}, "
@@ -1050,8 +1043,8 @@ def summon_horror(holder: Holder, fight: Fight) -> bool:
     fight.set_token(holder, HORROR_SUMMONED, 1)
 
     target = focus_fire_target(living)
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=dice, sides=SUMMON_HORROR_DIE)],
+    damage_roll = pc_damage_roll(
+        holder, fight, dice_groups=[DiceGroup(count=dice, sides=SUMMON_HORROR_DIE)],
         modifier=SUMMON_HORROR_MODIFIER,
     )
     marked = target.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC)
@@ -1291,8 +1284,8 @@ def darkfire(holder: Holder, fight: Fight) -> bool:
     fight.set_token(holder, DARKFIRE_CAST, 1)
 
     caught = area[:hope]
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=dice, sides=DARKFIRE_DIE)],
+    damage_roll = pc_damage_roll(
+        holder, fight, dice_groups=[DiceGroup(count=dice, sides=DARKFIRE_DIE)],
         modifier=DARKFIRE_MODIFIER,
     )
     for adversary in caught:
@@ -1735,7 +1728,8 @@ def damnation(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not is_tag_team_roll(caster) and not caster.will_spend_stress(1):
         return None
 
-    attack_roll = yield spellcast(caster, target, fight)
+    attack = PCAttack(caster, target, fight)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
     if not attack_roll.is_success:
@@ -1746,12 +1740,10 @@ def damnation(caster: Holder, target, fight: Fight) -> AttackResult | None:
         caster.spend_stress(1)
         dice += 1
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=dice, sides=DAMNATION_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        is_critical=attack_roll.is_critical,
+    damage_roll = attack.damage(
+        attack_roll, dice_groups=[DiceGroup(count=dice, sides=DAMNATION_DIE)],
     )
-    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
     fight.note(
         f"{caster.name} damns {target.name} with {dice} d20s for {damage_roll.total}"
     )

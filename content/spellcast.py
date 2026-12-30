@@ -24,7 +24,7 @@ def spellcast(
     area: bool = False,
 ):
     """Make an explicit Spellcast Roll, or decline if the caster has no trait."""
-    return _action_roll(
+    return prepared_action_roll(
         caster,
         target,
         fight,
@@ -43,12 +43,20 @@ def trait_action_roll(
     difficulty: int | None = None,
 ):
     """Roll a named trait without Spellcast effects, even if the traits match."""
-    return _action_roll(actor, target, fight, trait, difficulty, is_spellcast=False)
+    return prepared_action_roll(actor, target, fight, trait, difficulty, is_spellcast=False)
 
 
-def _action_roll(actor, target, fight, trait, difficulty, *, is_spellcast):
+def prepared_action_roll(
+    actor, target, fight, trait, difficulty, *, is_spellcast, compare=None,
+    secondary=False,
+):
+    """Prepare once; a comparison can resolve the dice against multiple targets."""
     if not trait or trait not in actor.traits:
         return None
+
+    if secondary:
+        rolled = compare(roll_duality, modifier=actor.traits[trait], trait=trait)
+        return replace(rolled, is_spellcast=is_spellcast)
 
     # Being asked commits the cost of these hooks. Prepare once so that a
     # reroll rethrows dice without repaying for the action.
@@ -61,15 +69,13 @@ def _action_roll(actor, target, fight, trait, difficulty, *, is_spellcast):
     hope_die = hope_die_choice_for(actor, fight)
     advantage_state = granted_action_roll_advantage(actor, target, fight)
 
+    inputs = dict(
+        modifier=modifier, difficulty=against, advantage_state=advantage_state,
+        hope_die=hope_die, help_dice=helped.dice, trait=trait,
+    )
+
     def roll():
-        result = roll_duality(
-            modifier=modifier,
-            difficulty=against,
-            advantage_state=advantage_state,
-            hope_die=hope_die,
-            help_dice=helped.dice,
-            trait=trait,
-        )
+        result = roll_duality(**inputs) if compare is None else compare(roll_duality, **inputs)
         return replace(result, is_spellcast=True) if is_spellcast else result
 
     return remake_action_roll(actor, roll(), roll, fight)

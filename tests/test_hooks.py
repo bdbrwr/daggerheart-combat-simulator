@@ -345,7 +345,9 @@ def test_domain_card_attack_and_rider_use_equipment_overrides(tmp_path):
         result = take_pc_turn(pc, _state([pc], [target]))
 
     assert result.attack_roll.trait == "strength"
-    assert sorted(group.sides for group in result.damage_roll.dice_groups) == [6, 10, 10]
+    assert sorted((group.sides, group.count) for group in result.damage_roll.dice_groups) == [
+        (6, 1), (10, pc.proficiency + 1),
+    ]
 
 
 @pytest.fixture

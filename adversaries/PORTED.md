@@ -818,7 +818,14 @@ a GM reaches for it.
   than a different rule.
 - **Armor-Shredding Shards keys off the attacker's weapon range.** Every attacker
   is assumed to have attacked from the greatest range their weapon allows, so a
-  Melee-only weapon triggers it and a Far one doesn't.
+  Melee-only weapon triggers it and a Far one doesn't. Spell reach and an
+  equipped-but-unused weapon do not establish that range. The same boundary
+  applies to Magical Reflection, Burning, Swashbuckler, In Your Face, Fall Back
+  and Overwhelm; Archer's Bane and Splutch! explicitly require a weapon.
+- **Wind Lord, Hive Mind and No Vital Organs** answer ordinary spell attacks
+  too. An area's shared dice use each holder's own Disadvantage, effective
+  Difficulty or critical damage refusal without changing the other targets'
+  resolution. See [ordinary PC attack and damage hooks](../SIMULATION-RULES.md#ordinary-pc-attack-and-damage-hooks).
 - **The Spitter Die is a real per-fight die**, rolled at each of the Snake's
   spotlights — including the extra one the feature grants — with a 2-in-6 chance
   of a Far Reaction Roll for 1d4.

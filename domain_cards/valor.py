@@ -70,9 +70,7 @@ from dataclasses import replace
 from combat.results import AreaDamage, AttackResult
 from content.aoe import (
     Range,
-    area_difficulty,
     chance_within,
-    targets_beaten,
     targets_in_area,
 )
 from content.conditions import (
@@ -110,12 +108,12 @@ from content.registry import (
     out_of_combat_ability,
     reroll,
     severity_response,
-    total_extra_damage,
 )
 from content.spellcast import trait_action_roll
+from content.pc_attacks import PCAttack
 from dice.common import AdvantageState
 from dice.d20 import roll_d20
-from dice.damage import DiceGroup, roll_damage
+from dice.damage import DiceGroup
 from dice.duality import DualityOutcome
 
 FORCEFUL_PUSH = "Forceful Push"
@@ -1104,24 +1102,21 @@ def ground_pound(holder: Holder, target, fight: Fight) -> AttackResult | None:
     if len(area) < GROUND_POUND_WORTH_IT:
         return None
 
-    attack_roll = trait_action_roll(
-        holder, target, fight, trait="strength", difficulty=area_difficulty(area)
-    )
+    attack = PCAttack(holder, target, fight, area=area, trait="strength")
+    attack_roll = attack.roll()
     if attack_roll is None:
         return None
 
     holder.spend_hope(GROUND_POUND_HOPE)
 
-    caught = targets_beaten(attack_roll, area)
+    caught = attack.hits(attack_roll)
     if not caught:
         fight.note(f"{holder.name}'s shockwave catches nobody ({attack_roll})")
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=GROUND_POUND_DICE, sides=GROUND_POUND_DIE)]
-        + total_extra_damage(holder, target, attack_roll, fight),
+    damage_roll = attack.damage(
+        attack_roll, dice_groups=[DiceGroup(count=GROUND_POUND_DICE, sides=GROUND_POUND_DIE)],
         modifier=GROUND_POUND_MODIFIER,
-        is_critical=attack_roll.is_critical,
     )
 
     damage = AreaDamage()
@@ -1129,8 +1124,8 @@ def ground_pound(holder: Holder, target, fight: Fight) -> AttackResult | None:
         # A flat d20 against the printed Difficulty; see `dice/d20.py` for why the
         # number is passed as `evasion`.
         saved = roll_d20(evasion=GROUND_POUND_DIFFICULTY).is_success
-        dealt = damage_roll.total // 2 if saved else damage_roll.total
-        damage.deal(adversary, dealt, fight, damage_type=DamageType.PHYSICAL)
+        dealt = attack.damage_against(adversary, damage_roll).total
+        attack.deal_now(adversary, dealt // 2 if saved else dealt, DamageType.PHYSICAL, tally=damage)
 
     fight.note(
         f"{holder.name} pounds the ground, catching {len(caught)} for "
