@@ -92,3 +92,17 @@ def roll_d20(
         advantage_state=advantage_state,
         evasion=evasion,
     )
+
+
+def d20_success_chance(
+    modifier: int, evasion: int, advantage_state: AdvantageState = AdvantageState.NONE,
+) -> float:
+    """Probability of hitting under the same d20 comparison as resolution."""
+    # A natural 20 always hits, even if the opposing Evasion is out of reach.
+    needed = min(20, max(1, evasion - modifier))
+    chance = (21 - needed) / 20
+    if advantage_state is AdvantageState.ADVANTAGE:
+        return 1 - (1 - chance) ** 2
+    if advantage_state is AdvantageState.DISADVANTAGE:
+        return chance ** 2
+    return chance

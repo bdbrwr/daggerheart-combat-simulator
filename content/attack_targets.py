@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from content.aoe import targets_reached
+from content.aoe import Range, reach_outcomes, targets_reached
 
 if TYPE_CHECKING:
     from adversaries.adversary import Adversary
@@ -66,16 +66,31 @@ def exposed_pcs(fight, *, include_cloaked=False) -> list:
     return pcs if include_cloaked else visible or pcs
 
 
+def _area_pcs(fight, include_cloaked, wounded_first):
+    pcs = exposed_pcs(fight, include_cloaked=include_cloaked)
+    if wounded_first:
+        pcs.sort(key=lambda pc: pc.hp_marked, reverse=True)
+    return pcs
+
+
+def object_area_pc_outcomes(band: Range, fight, limit: int | None):
+    """Possible PC targets of a sweep that reserves its first place for a dome."""
+    pcs = _area_pcs(fight, include_cloaked=False, wounded_first=True)
+    for probability, reached in reach_outcomes(band, len(pcs) + 1):
+        reached = max(1, reached)
+        if limit is not None:
+            reached = min(reached, limit)
+        yield probability, pcs[:reached - 1]
+
+
 def adversary_area_targets(
     band, fight, primary=None, *, include_cloaked=True, limit=None, wounded_first=True,
 ) -> list:
     """Snapshot a sweep's targets, reserving one place for the chosen object."""
-    pcs = exposed_pcs(fight, include_cloaked=include_cloaked)
+    pcs = _area_pcs(fight, include_cloaked, wounded_first)
 
     objects = [primary] if isinstance(primary, AttackObject) and primary.intact else []
     reach = targets_reached(band, len(pcs) + len(objects))
     if limit is not None:
         reach = min(reach, limit)
-    if wounded_first:
-        pcs.sort(key=lambda pc: pc.hp_marked, reverse=True)
     return objects + pcs[: reach - len(objects)]

@@ -30,6 +30,11 @@ class DiceGroup:
     discardable: bool = True
 
 
+def mean_damage(dice_groups, modifier: int = 0) -> float:
+    """Mean of the ordinary additive roll, with no critical bonus."""
+    return modifier + sum(group.count * (group.sides + 1) / 2 for group in dice_groups)
+
+
 @dataclass(frozen=True)
 class DamageRollResult:
     """Immutable result of a damage roll across one or more DiceGroups.

@@ -43,14 +43,15 @@ named here, and none ever should be. Cards that really are turn actions will joi
 the priority order above through a dispatch call of their own.
 """
 
+import random
+from dataclasses import replace
+from itertools import groupby
+
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
 from combat.results import AttackResult
 from combat.state import FightState
 from combat.tag_team import INITIATION_COST, TAG_TEAM, try_tag_team
-import random
-from dataclasses import replace
-
 from content import (
     action_options,
     adversary_attack_is_hobbled,
@@ -83,7 +84,7 @@ from content.attack_targets import (
 from content.conditions import BEFORE_AN_ACTION_ROLL, VULNERABLE
 from content.help import help_with_roll
 from content.names import canonical
-from content.registry import attack_target_kind
+from content.registry import attack_target_kind, preview_object_attack
 from content.rolls import (
     EXPERIENCE_HOPE_FLOOR,
     clear_experience_utilised,
@@ -158,7 +159,7 @@ def choose_pc_target(
 def choose_adversary_target(
     adversary: Adversary, state: FightState
 ) -> PlayerCharacter | AttackObject | None:
-    """Choose one legal attack target; intact objects displace attack memory."""
+    """Choose a legal forced target, an intact object, or an exposed PC."""
     standing = exposed_pcs(state)
     objects = state.intact_attack_objects
     return _choose_adversary_target(adversary, state, standing, objects)
@@ -204,7 +205,7 @@ def _choose_adversary_target(adversary, state, standing, objects=()):
         return compelled
 
     if objects:
-        return random.choice([*standing, *objects])
+        return random.choice(objects)
 
     remembered = state.last_attacker_of.get(id(adversary))
     if visible(remembered):
@@ -656,9 +657,9 @@ def take_adversary_turn(adversary: Adversary, state: FightState) -> AttackResult
     SRD's condition - unless something the PC carries turns the condition off,
     which is asked generically rather than by name.
 
-    An activation resolves into exactly one of the adversary's Action features
-    or its standard attack, picked at random among those willing - which is the
-    standing policy for anything with no rule of its own. What makes a feature
+    An activation resolves into one Action feature or the standard attack.
+    Against an object, prefer the best damage preview; against a PC, choose at
+    random among willing options as usual. What makes a feature
     willing is its own business: several consult the Stress-desperation rule
     (`Adversary.will_spend_stress`) and decline while the adversary is healthy.
 
@@ -759,6 +760,9 @@ def _resolve_adversary_action(
 
         return attacker.attack(at, adversary_attack_advantage(attacker, at, fight), fight)
 
+    if isinstance(attack_target, AttackObject):
+        return _resolve_object_attack(adversary, attack_target, state, standard_attack), attack_target
+
     # An SRD "Action" feature is what the adversary does *instead of* its
     # standard attack, so the two are offered together and exactly one resolves -
     # the same shape as a PC choosing between a domain card and their weapon, and
@@ -770,8 +774,6 @@ def _resolve_adversary_action(
     result = None
     for option in options:
         kind = "object_allowed" if option is standard_attack else attack_target_kind(option)
-        if kind == "creature" and isinstance(attack_target, AttackObject):
-            continue
         if kind == "mixed" and objects_present:
             result = option(adversary, None, state, aim_attack=aim_attack, aim_effect=aim_effect)
             target = (
@@ -785,6 +787,27 @@ def _resolve_adversary_action(
             result = option(adversary, target, state)
         if result is not None:
             return result, target
+
+
+def _resolve_object_attack(adversary, target, state, standard_attack) -> AttackResult:
+    standard = adversary.preview_attack(
+        target, state, checks_advantage=True, area=standard_attack_area(adversary, state),
+    )
+    ranked = [(standard.priority, standard_attack)]
+    for option in action_options(adversary, shuffled=False):
+        preview = preview_object_attack(option, adversary, target, state)
+        if preview is not None:
+            ranked.append((preview.priority, option))
+    ranked.sort(key=lambda candidate: candidate[0])
+    for _, group in groupby(ranked, key=lambda candidate: candidate[0]):
+        tied = [option for _, option in group]
+        while tied:
+            option = random.choice(tied) if len(tied) > 1 else tied[0]
+            result = option(adversary, target, state)
+            if result is not None:
+                return result
+            tied.remove(option)  # A resolution-time check can still decline.
+    raise AssertionError("The standard attack cannot decline")
 
 
 def _finish_adversary_action(

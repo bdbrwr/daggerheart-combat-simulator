@@ -33,7 +33,8 @@ from typing import Protocol
 from combat.results import AreaMiss, AttackResult
 from content.names import ADVERSARY, qualified
 from content.aoe import Range, band_named, targets_hit
-from content.attack_targets import AttackObject
+from content.attack_preview import AttackPreview
+from content.attack_targets import AttackObject, object_area_pc_outcomes
 from content.damage_types import damage_type_named, reduced
 from content.registry import (
     ArmorSlotPolicy,
@@ -43,11 +44,14 @@ from content.registry import (
     apply_attack_missed,
     apply_on_damaged,
     apply_stress_marked,
+    can_preview_area_comparisons,
     deals_direct_damage,
     force_adversary_reroll,
     harden_damage,
     incoming_damage_multiplier,
     marked_as_stress_instead,
+    preview_adversary_damage_bonuses,
+    preview_standard_attack_damage,
     refuses_stress,
     resistance_to,
     soften_damage,
@@ -60,8 +64,8 @@ from content.registry import (
     total_evasion_bonus,
 )
 from dice.common import AdvantageState
-from dice.d20 import roll_d20
-from dice.damage import DiceGroup, roll_damage
+from dice.d20 import d20_success_chance, roll_d20
+from dice.damage import DiceGroup, mean_damage, roll_damage
 
 
 class Target(Protocol):
@@ -303,6 +307,65 @@ class Adversary:
         self.damage_type = into.damage_type
         self.range = into.range
         self.features = list(into.features)
+
+    def preview_attack(
+        self, target: AttackObject, fight, *, damage_dice=None, damage_modifier=None,
+        fear: int = 0, stress: int = 0, stress_after_hit: bool = False,
+        checks_advantage: bool = False, area: Range | None = None, area_limit: int | None = None,
+    ) -> AttackPreview:
+        """Preview an ordinary damage roll without running any resolution hooks."""
+        base = mean_damage(
+            self.damage_dice if damage_dice is None else damage_dice,
+            self.damage_modifier if damage_modifier is None else damage_modifier,
+        )
+        stress_available = self.stress_unmarked - (0 if stress_after_hit else stress)
+
+        def damage_at(damage_target, advantage):
+            expected = base if damage_dice is not None else preview_standard_attack_damage(
+                self, damage_target, fight, base, advantage,
+            )
+            bonus, spent = preview_adversary_damage_bonuses(
+                self, damage_target, fight, stress_available, checks_advantage,
+            )
+            return expected + bonus, spent
+
+        expected, bonus_stress = damage_at(target, AdvantageState.NONE)
+        if area is not None:
+            # The roll is shared. Resolution uses the first PC actually hit as
+            # the damage-hook context, or the dome if no PC was hit. Preview
+            # just the adjustment to the dome's roll, never damage dealt to PCs.
+            expected += sum(
+                chance * (damage_at(at, advantage)[0] - expected)
+                for chance, at, advantage in self._preview_area_comparisons(
+                    target, fight, area, area_limit, checks_advantage,
+                )
+            )
+        return AttackPreview(expected, fear, min(stress + bonus_stress, self.stress_unmarked))
+
+    def _preview_area_comparisons(self, dome, fight, band, limit, checks_advantage):
+        from combat.policy import adversary_attack_advantage
+
+        for reach_chance, pcs in object_area_pc_outcomes(band, fight, limit):
+            if not pcs or not can_preview_area_comparisons(
+                self, pcs, fight, checks_advantage=checks_advantage,
+            ):
+                # If content can alter the comparison, leave that content to
+                # resolution and use the read-only dome context for this branch.
+                continue
+            advantage = (
+                adversary_attack_advantage(self, pcs[0], fight)
+                if checks_advantage else AdvantageState.NONE
+            )
+            earlier_hit = 0.0
+            for pc in pcs:
+                # Every PC compares the same roll, so the first PC we beat gets
+                # only the faces that did not already beat an earlier Evasion.
+                hit = d20_success_chance(self.attack_modifier, pc.evasion, advantage)
+                if hit > earlier_hit:
+                    yield reach_chance * (hit - earlier_hit), pc, advantage
+                    earlier_hit = hit
+            if earlier_hit < 1:
+                yield reach_chance * (1 - earlier_hit), dome, advantage
 
     def _damage_for(self, dice, modifier, attack_roll, target, fight):
         """Roll this attack's damage, letting content add to it first.

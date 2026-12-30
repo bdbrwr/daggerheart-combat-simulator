@@ -33,7 +33,9 @@ from content.attack_targets import AttackObject
 from content.damage_types import UNREDUCED, strongest, types_in
 from content.names import base_name, canonical, parameter
 from content.rolls import is_tag_team_roll
+from content.attack_preview import AttackPreview
 from dice.common import AdvantageState, combined
+from dice.damage import mean_damage
 from dice.duality import HopeDie
 
 # Packages holding content definitions. Adding a content type is adding a line
@@ -425,7 +427,7 @@ def severity_response(name: str, unmodelled: Iterable[str] = ()):
     return _register_hook(_severity_responses, name, unmodelled)
 
 
-def ally_damage_bonus(name: str, unmodelled: Iterable[str] = ()):
+def ally_damage_bonus(name: str, unmodelled: Iterable[str] = (), *, preview=None):
     """Register GM-side content that adds to **another adversary's** damage roll.
 
     Signature: `(holder, attacker, target, fight) -> int`, where `holder` carries
@@ -450,7 +452,7 @@ def ally_damage_bonus(name: str, unmodelled: Iterable[str] = ()):
     `total_damage_bonus` it mirrors.
     """
 
-    return _register_hook(_ally_damage_bonuses, name, unmodelled)
+    return _with_preview(_register_hook(_ally_damage_bonuses, name, unmodelled), preview)
 
 
 def ally_on_spotlight(name: str, unmodelled: Iterable[str] = ()):
@@ -1095,6 +1097,7 @@ AttackTargetKind = Literal["creature", "object_allowed", "mixed"]
 def action(
     name: str, unmodelled: Iterable[str] = (), *,
     attack_target: AttackTargetKind | None = None,
+    preview=None,
 ):
     """Register content that makes an action roll of its own.
 
@@ -1107,13 +1110,20 @@ def action(
     also legal, or the action can resolve into either an attack or an effect.
     With attackable objects in play, a mixed action receives `aim_attack` and
     `aim_effect` callbacks so it can resolve only the type of target it needs.
+    An object attack supplies a read-only `preview(holder, target, fight)` that
+    returns an AttackPreview or declines with None. Check deterministic
+    eligibility here; leave resolution-time rolls to the action.
     """
 
     register = _register_hook(_actions, name, unmodelled)
 
     def decorate(handler):
+        if (attack_target == "object_allowed") != (preview is not None):
+            raise ValueError(f"{name}: only dedicated object attacks require an attack preview")
         if attack_target is not None:
             handler.attack_target_kind = attack_target
+        if preview is not None:
+            handler.object_attack_preview = preview
         return register(handler)
 
     return decorate
@@ -1121,6 +1131,15 @@ def action(
 
 def attack_target_kind(option: Callable) -> AttackTargetKind | None:
     return getattr(option, "attack_target_kind", None)
+
+
+def preview_object_attack(
+    option: Callable, holder, target: AttackObject, fight: Fight,
+) -> AttackPreview | None:
+    """Offer only dedicated object attacks, without executing the action."""
+    if target.intact and attack_target_kind(option) == "object_allowed":
+        return option.object_attack_preview(holder, target, fight)
+    return None
 
 
 def on_fight_start(name: str, unmodelled: Iterable[str] = ()):
@@ -1182,14 +1201,28 @@ def _with_projection(register, projection):
     return decorate
 
 
-def damage_bonus(name: str, unmodelled: Iterable[str] = (), *, projection=None):
+def _with_preview(register, preview):
+    def decorate(handler):
+        if preview is not None:
+            handler.preview = preview
+        return register(handler)
+
+    return decorate
+
+
+def damage_bonus(name: str, unmodelled: Iterable[str] = (), *, projection=None, preview=None):
     """Register content that adds to the damage of an attack already happening.
 
     Signature: `(holder, target, fight) -> int`. Applied before thresholds, so
     it can change how many HP a hit marks rather than only the number printed.
+    A GM-side preview receives `(holder, target, fight, stress_available,
+    checks_advantage)` and returns `(expected_bonus, stress_cost)` without
+    rolling or spending. `checks_advantage` means the action consults the
+    Advantage hook before resolving, which can prepare a bonus on a hit.
     """
 
-    return _with_projection(_register_hook(_damage_bonuses, name, unmodelled), projection)
+    register = _with_projection(_register_hook(_damage_bonuses, name, unmodelled), projection)
+    return _with_preview(register, preview)
 
 
 def extra_damage(name: str, unmodelled: Iterable[str] = ()):
@@ -1460,6 +1493,8 @@ def attack_area(name: str, unmodelled: Iterable[str] = ()):
     their standard attack against all targets within range" is the case, and it's
     a passive rather than an action: it changes what the ordinary attack *is*, so
     it can't be one option among several or it would only apply half the time.
+    The hook only describes the area; attack previews must be able to ask it
+    without spending resources, changing state, or rolling for reach.
     """
 
     return _register_hook(_attack_areas, name, unmodelled)
@@ -2032,7 +2067,7 @@ def on_spotlight(name: str, unmodelled: Iterable[str] = ()):
     return _register_hook(_on_spotlight, name, unmodelled)
 
 
-def standard_damage(name: str, unmodelled: Iterable[str] = ()):
+def standard_damage(name: str, unmodelled: Iterable[str] = (), *, preview=None):
     """Register content that replaces the dice its holder's *standard* attack rolls.
 
     Signature: `(holder, target, roll, fight) -> tuple[list[DiceGroup], int] | None`
@@ -2055,9 +2090,12 @@ def standard_damage(name: str, unmodelled: Iterable[str] = ()):
     already landed. That matters for content whose trigger is a *successful*
     standard attack - Pack Tactics hands the GM a Fear, and asking before the
     roll would pay out on a miss.
+    The read-only `preview(holder, target, fight, advantage)` instead returns
+    `(chance, dice_groups, modifier)` or None, without sampling a roll. The
+    target can be the first PC hit by a shared area attack aimed at an object.
     """
 
-    return _register_hook(_standard_damage, name, unmodelled)
+    return _with_preview(_register_hook(_standard_damage, name, unmodelled), preview)
 
 
 def standard_damage_type(name: str, unmodelled: Iterable[str] = ()):
@@ -2715,6 +2753,12 @@ def _available_hook(table: dict[str, Callable], name: str, holder, fight):
         if fight.cannot_react(holder):
             return None
     return found
+
+
+def _available_hooks(table, holder, fight):
+    for name in holder.named_features:
+        if (hook := _available_hook(table, name, holder, fight)) is not None:
+            yield hook
 
 
 def feature_parameter(holder, name: str) -> str | None:
@@ -3379,7 +3423,9 @@ def apply_ally_on_roll(roller: Holder, roll, fight: Fight = None) -> None:
         respond(holder, roller, roll, fight)
 
 
-def _party_offers(fight: Fight, table: dict[str, Callable]) -> list[tuple[Holder, Callable]]:
+def _party_offers(
+    fight: Fight, table: dict[str, Callable], *, shuffled: bool = True,
+) -> list[tuple[Holder, Callable]]:
     """Every (PC, content) pair in `table` the standing party can offer, shuffled.
 
     Both reroll hooks are party-wide rather than holder-wide, so neither the
@@ -3403,12 +3449,14 @@ def _party_offers(fight: Fight, table: dict[str, Callable]) -> list[tuple[Holder
         for name in holder.named_features
         if (found := _registered(table, name)) is not None
     ]
-    if len(offers) > 1:
+    if shuffled and len(offers) > 1:
         random.shuffle(offers)
     return offers
 
 
-def _gm_offers(fight: Fight, table: dict[str, Callable]) -> list[tuple[object, Callable]]:
+def _gm_offers(
+    fight: Fight, table: dict[str, Callable], *, shuffled: bool = True,
+) -> list[tuple[object, Callable]]:
     """Every (adversary, content) pair in `table` the GM's side can offer, shuffled.
 
     The mirror of `_party_offers`, for content that reaches across the table in
@@ -3446,7 +3494,7 @@ def _gm_offers(fight: Fight, table: dict[str, Callable]) -> list[tuple[object, C
         for name in adversary.named_features
         if (found := _available_hook(table, name, adversary, fight)) is not None
     ]
-    if len(offers) > 1:
+    if shuffled and len(offers) > 1:
         random.shuffle(offers)
     return offers
 
@@ -3800,15 +3848,52 @@ def force_adversary_reroll(
     return roll
 
 
+def can_preview_area_comparisons(adversary, pcs, fight: Fight, *, checks_advantage: bool) -> bool:
+    """Whether PC comparisons have only ordinary, read-only roll inputs."""
+    _discover()
+    def has_hook(table, holder):
+        return any(_registered(table, name) is not None for name in holder.named_features)
+
+    if (
+        has_hook(_attack_roll_bonuses, adversary)
+        or any(has_hook(_evasion_bonuses, pc) for pc in pcs)
+        or _party_offers(fight, _force_rerolls, shuffled=False)
+    ):
+        return False
+    return not checks_advantage or not (
+        has_hook(_attack_advantages, adversary)
+        or any(has_hook(_immunities, pc) for pc in pcs)
+        or _gm_offers(fight, _attack_advantages_against, shuffled=False)
+        or _party_offers(fight, _adversary_attack_disadvantages, shuffled=False)
+    )
+
+
 def total_damage_bonus(holder: Holder, target, fight: Fight) -> int:
     """Everything in the loadout that adds to this attack's damage, summed."""
     _discover()
     total = 0
-    for name in holder.named_features:
-        contribute = _available_hook(_damage_bonuses, name, holder, fight)
-        if contribute is not None:
-            total += contribute(holder, target, fight)
+    for contribute in _available_hooks(_damage_bonuses, holder, fight):
+        total += contribute(holder, target, fight)
     return total
+
+
+def preview_adversary_damage_bonuses(
+    holder, target, fight: Fight, stress_available: int, checks_advantage: bool,
+):
+    """Project opt-in damage bonuses in resolution order, reserving their costs."""
+    _discover()
+    total = spent = 0
+    for hook in _available_hooks(_damage_bonuses, holder, fight):
+        if (preview := getattr(hook, "preview", None)) is not None:
+            damage, stress = preview(
+                holder, target, fight, stress_available - spent, checks_advantage,
+            )
+            total += damage
+            spent += stress
+    for ally, hook in _gm_offers(fight, _ally_damage_bonuses, shuffled=False):
+        if (preview := getattr(hook, "preview", None)) is not None:
+            total += preview(ally, holder, target, fight)
+    return total, spent
 
 
 def total_extra_damage(holder: Holder, target, roll, fight=None) -> list:
@@ -4534,13 +4619,28 @@ def standard_attack_damage(holder, target, roll=None, fight=None):
     `roll` is the attack roll that landed, for content keyed on how it came out.
     """
     _discover()
-    for name in holder.named_features:
-        swap = _available_hook(_standard_damage, name, holder, fight)
-        if swap is not None:
-            replacement = swap(holder, target, roll, fight)
-            if replacement is not None:
-                return replacement
+    for swap in _available_hooks(_standard_damage, holder, fight):
+        replacement = swap(holder, target, roll, fight)
+        if replacement is not None:
+            return replacement
     return None
+
+
+def preview_standard_attack_damage(holder, target, fight: Fight, base: float, advantage):
+    """Expected ordinary damage under the first applicable replacement."""
+    _discover()
+    expected = 0.0
+    remaining = 1.0
+    for hook in _available_hooks(_standard_damage, holder, fight):
+        if (preview := getattr(hook, "preview", None)) is None:
+            continue
+        if (offer := preview(holder, target, fight, advantage)) is not None:
+            chance, dice, modifier = offer
+            expected += remaining * chance * mean_damage(dice, modifier)
+            remaining *= 1 - chance
+            if not remaining:
+                break
+    return expected + remaining * base
 
 
 def standard_attack_damage_type(holder):
