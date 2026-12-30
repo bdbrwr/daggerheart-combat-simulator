@@ -6,7 +6,7 @@ from functools import lru_cache, wraps
 from typing import Callable
 
 from dice.common import AdvantageState
-from dice.damage import DiceGroup
+from dice.damage import DiceGroup, mean_damage
 
 from .aoe import targets_in_area
 from .registry import projected_roll_bonus
@@ -113,7 +113,7 @@ def _damage(dice, modifier, drop_lowest):
     discardable = [
         group.sides for group in dice if group.discardable for _ in range(group.count)
     ]
-    mean = sum((sides + 1) / 2 for sides in faces) + modifier
+    mean = mean_damage(dice, modifier)
     maximum = sum(faces)
     if drop_lowest:
         # E[sum of the k lowest dice] = sum over faces of the number of
