@@ -13,6 +13,10 @@ Every issue needs both a **type** label and a **status** label. Apply both when 
 
 Choose the status from the [triage labels](triage-labels.md); use `needs-triage` when maintainer evaluation is pending. Keep the type label when the status changes, and add any missing type or status label when triaging an existing issue. Wayfinder and other supplemental labels do not replace either required label. After creating an issue, verify both with `gh issue view <number> --json labels`.
 
+## When saving an approved spec
+
+Update the issue body and its status in the same pass. If the maintainer has approved the spec and an agent can start without further decisions or blockers, replace the previous triage status with `ready-for-agent`. If implementation requires a human, use `ready-for-human` instead. Keep the type label and verify the resulting labels with `gh issue view <number> --json labels` before reporting completion.
+
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body "..." --label enhancement --label needs-triage`. Substitute the labels that fit the issue. Use a heredoc for multi-line bodies.
