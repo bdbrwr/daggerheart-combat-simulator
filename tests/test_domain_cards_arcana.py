@@ -919,7 +919,7 @@ def test_a_saved_reaction_roll_takes_half_and_leaves_them_standing():
     )
     with (
         _the_ground_heaves(),
-        patch("domain_cards.arcana.roll_damage", return_value=fixed),
+        patch("content.pc_attacks.roll_damage", return_value=fixed),
         patch("domain_cards.arcana.roll_d20") as rolled,
     ):
         rolled.return_value.is_success = True

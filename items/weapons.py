@@ -48,17 +48,17 @@ from content import (
 from content.damage_types import damage_type_named
 from content.help import help_with_roll
 from content.offense import DamageOffer, play_attack
+from content.pc_attacks import finish_damage_dice
 from content.registry import (
     ally_granted_attack_advantage,
     apply_attack_failed,
     apply_before_attacked,
     apply_on_attacked,
     apply_attack_missed,
+    damage_proficiency_bonus,
     granted_action_roll_advantage,
     granted_attack_advantage,
-    maximise_damage_dice,
     party_attack_is_hobbled,
-    reroll_damage_dice,
 )
 from dice.common import AdvantageState, combined
 from dice.damage import DiceGroup, roll_damage
@@ -103,6 +103,8 @@ def prepare_weapon_damage_pool(
     *,
     dice_count: int,
     attack_roll: DualityRollResult | None = None,
+    hits=(),
+    tag_team=False,
 ) -> DamagePool:
     """Build the weapon pool before rolling or adding separate damage dice.
 
@@ -112,7 +114,10 @@ def prepare_weapon_damage_pool(
     or Powerful determines the discard.
     """
     pool = DamagePool(
-        dice_groups=[DiceGroup(count=dice_count, sides=weapon.damage_die)],
+        dice_groups=[DiceGroup(
+            count=dice_count + damage_proficiency_bonus(attacker, fight, hits=hits, legacy=tag_team),
+            sides=weapon.damage_die,
+        )],
         drop_lowest=0,
         modifier=weapon.damage_modifier,
     )
@@ -340,7 +345,8 @@ def _weapon_attack(
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
     pool = prepare_weapon_damage_pool(
-        attacker, weapon, fight, dice_count=attacker.proficiency, attack_roll=attack_roll
+        attacker, weapon, fight, dice_count=attacker.proficiency, attack_roll=attack_roll,
+        hits=(target,), tag_team=tag_team,
     )
 
     # Then content the *character* carries that adds dice conditional on how the
@@ -348,7 +354,9 @@ def _weapon_attack(
     # the target's thresholds - and they sit outside the weapon's discard, since
     # a Greatstaff's Powerful has no business throwing away a Wizard's die.
     dice_groups = list(pool.dice_groups)
-    dice_groups += total_extra_damage(attacker, target, attack_roll, fight)
+    dice_groups += total_extra_damage(
+        attacker, target, attack_roll, fight, proficiency_in_pool=not tag_team,
+    )
 
     # And dice another PC's content hangs on the *target* rather than on whoever
     # is swinging - Midnight's Chokehold pays out for anyone who attacks the
@@ -387,13 +395,7 @@ def _weapon_attack(
     # indistinguishable from having rolled that way, exactly as a remade attack
     # roll is. The discard, if the weapon has one, takes the lowest of whatever
     # this leaves - `dropped` is derived from the results rather than stored.
-    damage_roll = reroll_damage_dice(attacker, damage_roll, fight)
-
-    # And content that buys the top face of one die outright - the Blade card
-    # Versatile Fighter, which marks a Stress for it. After the reroll rather
-    # than before, so a die Not Good Enough has already rescued is judged on what
-    # it now shows and the Stress goes to whatever is still worst.
-    damage_roll = maximise_damage_dice(attacker, damage_roll, fight)
+    damage_roll = finish_damage_dice(attacker, damage_roll, fight)
 
     # Typed off the weapon, which is where the SRD prints it - a Broadsword deals
     # physical damage and a Greatstaff magic - so a target's resistance is

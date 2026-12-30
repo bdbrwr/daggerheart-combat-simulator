@@ -54,9 +54,7 @@ from dataclasses import replace
 from combat.results import AreaDamage, AttackResult
 from content.aoe import (
     Range,
-    area_difficulty,
     chance_within,
-    targets_beaten,
     targets_in_area,
 )
 from content.conditions import VULNERABLE, Condition, stunned_by, when_the_gm_pays
@@ -64,13 +62,12 @@ from content.damage_types import DamageType
 from content.help import help_with_roll
 from content.registry import (
     character_sheet_effect,
-    DamagePool,
     Fight,
     Holder,
     action,
     ally_damage_reduction,
     ally_severity_response,
-    damage_pool,
+    damage_proficiency,
     damage_scaling,
     damage_typing,
     death_move_ward,
@@ -82,9 +79,9 @@ from content.registry import (
     out_of_combat_ability,
     reroll,
     severity_response,
-    total_extra_damage,
 )
-from content.offense import DamageOffer, area_damage, offensive_area, offensive_spell
+from content.offense import offensive_area, offensive_spell
+from content.pc_attacks import PCAttack
 from content.spellcast import spellcast
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
@@ -556,7 +553,8 @@ def bolt_beacon(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not caster.can_spend_hope(1):
         return None
 
-    attack_roll = yield spellcast(caster, target, fight)
+    attack = PCAttack(caster, target, fight)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
@@ -564,13 +562,10 @@ def bolt_beacon(caster: Holder, target, fight: Fight) -> AttackResult | None:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
     caster.spend_hope(1)
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=caster.proficiency, sides=BOLT_BEACON_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        modifier=BOLT_BEACON_MODIFIER,
-        is_critical=attack_roll.is_critical,
+    damage_roll = attack.damage(
+        attack_roll, proficiency_die=BOLT_BEACON_DIE, modifier=BOLT_BEACON_MODIFIER,
     )
-    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
 
     if not target.is_defeated:
         fight.apply_condition(
@@ -699,22 +694,16 @@ def _second_wind_restores(pc: Holder, fight: Fight) -> None:
 # --- Voice of Reason ---------------------------------------------------------
 
 
-@damage_pool(
+@damage_proficiency(
     VOICE_OF_REASON,
     unmodelled=[
         "'Advantage on action rolls to de-escalate violent situations or "
         "convince someone to follow your lead' - the simulator makes attack "
         "rolls, Spellcast Rolls and Reaction Rolls and never rolls to talk "
         "anybody down, so there is no roll for the advantage to land on",
-        "Damage rolled by anything other than a weapon. Several cards roll "
-        "Proficiency dice of their own - Bolt Beacon's d8+2, Corrosive "
-        "Projectile's d6+4 - and none of them consults the damage-pool hook, so "
-        "the bonus reaches weapon swings only",
     ],
 )
-def voice_of_reason(
-    holder: Holder, weapon, pool: DamagePool, fight: Fight = None, roll=None
-) -> DamagePool:
+def voice_of_reason(holder: Holder, hits, fight: Fight = None, *, legacy=False) -> int:
     """Voice of Reason (Splendor, level 3), second clause.
 
     SRD: "You're emboldened in moments of duress. When all of your Stress slots
@@ -736,16 +725,7 @@ def voice_of_reason(
     against them has Advantage at the same moment this turns on. The two are
     worth reading together when the numbers come in.
     """
-    if holder.stress_marked < holder.stress_max:
-        return pool
-    if not pool.dice_groups:
-        return pool
-
-    groups = list(pool.dice_groups)
-    groups[0] = replace(groups[0], count=groups[0].count + 1)
-    if fight is not None:
-        fight.note(f"{holder.name} is emboldened; +1 Proficiency on the damage")
-    return pool._replace(dice_groups=groups)
+    return int(holder.stress_marked >= holder.stress_max)
 
 
 # --- Life Ward ---------------------------------------------------------------
@@ -1583,11 +1563,12 @@ def stunning_sunlight(caster: Holder, target, fight: Fight) -> AttackResult | No
     if not area:
         return None
 
-    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
+    attack = PCAttack(caster, target, fight, area=area)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
-    beaten = targets_beaten(attack_roll, area)
+    beaten = attack.hits(attack_roll)
     if not beaten:
         fight.note(f"{caster.name}'s sunlight finds nobody ({attack_roll})")
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
@@ -1598,28 +1579,43 @@ def stunning_sunlight(caster: Holder, target, fight: Fight) -> AttackResult | No
     caster.spend_hope(burned)
     caught = beaten[:burned]
 
-    saved = roll_damage(
-        dice_groups=[DiceGroup(count=SUNLIGHT_SAVED_DICE, sides=SUNLIGHT_SAVED_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        modifier=SUNLIGHT_SAVED_MODIFIER,
-        is_critical=attack_roll.is_critical,
-    )
-    struck = roll_damage(
-        dice_groups=[DiceGroup(count=SUNLIGHT_STRUCK_DICE, sides=SUNLIGHT_STRUCK_DIE)],
-        modifier=SUNLIGHT_STRUCK_MODIFIER,
-        is_critical=attack_roll.is_critical,
-    )
+    if attack.tag_team:
+        saved = attack.damage(
+            attack_roll, dice_groups=[DiceGroup(SUNLIGHT_SAVED_DICE, SUNLIGHT_SAVED_DIE)],
+            modifier=SUNLIGHT_SAVED_MODIFIER,
+        )
+        struck = roll_damage(
+            [DiceGroup(SUNLIGHT_STRUCK_DICE, SUNLIGHT_STRUCK_DIE)],
+            SUNLIGHT_STRUCK_MODIFIER, is_critical=attack_roll.is_critical,
+        )
+        saves = (roll_d20(evasion=SUNLIGHT_DIFFICULTY).is_success for _ in caught)
+    else:
+        saves = [roll_d20(evasion=SUNLIGHT_DIFFICULTY).is_success for _ in caught]
+        all_saved = all(saves)
+        printed = DiceGroup(
+            SUNLIGHT_SAVED_DICE if all_saved else SUNLIGHT_STRUCK_DICE, SUNLIGHT_STRUCK_DIE,
+        )
+        struck = attack.damage(
+            attack_roll, hits=caught, dice_groups=[printed],
+            modifier=SUNLIGHT_SAVED_MODIFIER if all_saved else SUNLIGHT_STRUCK_MODIFIER,
+        )
+        # A save uses the first three of the shared sunlight dice. Both printed
+        # pools use the same modifiers without purchasing damage riders twice.
+        saved = struck if all_saved else replace(
+            struck,
+            dice_groups=[replace(printed, count=SUNLIGHT_SAVED_DICE), *struck.dice_groups[1:]],
+            die_results=[struck.die_results[0][:SUNLIGHT_SAVED_DICE], *struck.die_results[1:]],
+            modifier=struck.modifier - SUNLIGHT_STRUCK_MODIFIER + SUNLIGHT_SAVED_MODIFIER,
+        )
 
     damage = AreaDamage()
     stunned = 0
-    for adversary in caught:
-        # A flat d20 against the printed Difficulty; see `dice/d20.py` for why the
-        # number is passed as `evasion`.
-        if roll_d20(evasion=SUNLIGHT_DIFFICULTY).is_success:
-            yield from area_damage(damage, adversary, saved.total, DamageType.MAGIC)
+    for adversary, save in zip(caught, saves):
+        if save:
+            yield from attack.deal_rolled(adversary, saved, DamageType.MAGIC, tally=damage)
             continue
 
-        yield from area_damage(damage, adversary, struck.total, DamageType.MAGIC)
+        yield from attack.deal_rolled(adversary, struck, DamageType.MAGIC, tally=damage)
         if not adversary.is_defeated:
             fight.apply_condition(adversary, stunned_by(caster))
             stunned += 1

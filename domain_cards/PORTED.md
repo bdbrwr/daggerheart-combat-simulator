@@ -340,7 +340,7 @@ assumes reach rather than checking positions.
 | **I Am Your Shield** | **Modelled**: intercept an attack and spend multiple Armor Slots on that hit. Very Close range is assumed, not tracked. |
 | **Armorer** | **Character Sheet**: +1 Armor Score. **Out of combat**: restore allies' Armor Slots during downtime. |
 | **Rise Up** | **Character Sheet**: Severe threshold bonus. **Modelled**: the card's recovery effect. |
-| **Versatile Fighter** | **Character Sheet**: choose the weapon's trait with an equipment override. **Modelled**: pay a Stress to maximize a weapon damage die. Maximizing a non-weapon damage die is not implemented. |
+| **Versatile Fighter** | **Character Sheet**: choose the weapon's trait with an equipment override. **Modelled**: pay a Stress to maximize a damage die, including non-weapon rolls. |
 | **Blade-Touched**, **Bone-Touched**, **Splendor-Touched**, **Valor-Touched** | **Character Sheet** for the fixed Severe threshold, Agility, Severe threshold, and Armor Score bonuses respectively. Their triggered effects have Modelled components. |
 | **Bold Presence** | **Modelled**: refuse a condition. **Insignificant**: spend Hope to add Strength to a Presence Roll, as ruled in batch 1. |
 | **Death Grip**, **Shadowbind**, **Vicious Entangle**, **Voice of Dread** | **Modelled**: applying Restrained can make the GM spend Fear to clear it. **No effect**: Restrained's own movement restriction, under the existing ruling. |
@@ -993,7 +993,7 @@ p. 121.
 | Card | Disposition |
 |---|---|
 | **Scramble** (Bl 3) | Modelled. Once per rest, the first incoming hit of the fight is avoided **entirely** - the whole damage is returned, so no Armor Slot is spent either |
-| **Versatile Fighter** (Bl 3) | Choose the weapon trait on the character sheet with `equipment.primary_weapon.overrides.trait`, at no Stress cost. Separately, a Stress buys the top face of one damage die on weapon damage rolls, always the die furthest from its own maximum. Non-weapon damage remains a gap. |
+| **Versatile Fighter** (Bl 3) | Choose the weapon trait on the character sheet with `equipment.primary_weapon.overrides.trait`, at no Stress cost. Separately, a Stress maximizes the damage die furthest from its maximum after rerolls, including on an ordinary non-weapon Damage Roll. |
 | **Brace** (Bo 3) | Modelled. A Stress marks a second Armor Slot, but only where that slot would actually save an HP |
 | **Tactician** (Bo 3) | Modelled. Lends the holder's best Experience to an ally they are helping. The holder rolls their own d20 Hope Die on a Tag Team Roll without spending another die swap, except when Signature Move can remove Vulnerable. |
 | **Counterspell** (Ar 3) | Modelled. Interrupts one incoming **magic-damage** hit party-wide on a Spellcast Reaction Roll, then vaults itself - and buys itself back for its printed Recall Cost in Stress |
@@ -1055,7 +1055,7 @@ which batch 9 will read.
 | **Critical Inspiration** (Val 3) | Modelled. Once per rest, a critical attack clears a Stress on each ally in Very Close - or hands them a Hope if they have none marked |
 | **Lean on Me** (Val 3) | Modelled. Once per long rest, an ally's failed roll clears 2 Stress on both of them, and only when both have 2 to clear |
 | **Second Wind** (Spl 3) | Modelled. Once per rest, a landed attack clears 3 Stress or an HP; on a success with Hope, the same for one ally in Close |
-| **Voice of Reason** (Spl 3) | Modelled. +1 Proficiency on weapon damage while every Stress slot is marked. The social clause is a declared gap |
+| **Voice of Reason** (Spl 3) | Modelled. +1 Proficiency to Proficiency-scaled Damage Rolls while every Stress slot is marked. The social clause is a declared gap |
 | **Corrosive Projectile** (Sage 3) | Modelled. Proficiency d6+4 magic, plus 2 Stress to take a permanent point off the target's Difficulty |
 | **Towering Stalk** (Sage 3) | Modelled. Once per rest, a Stress buys a Close-band area attack for Proficiency d8 physical |
 
@@ -1146,7 +1146,7 @@ which is a re-read of pages every earlier batch has already used.
 | Card | Disposition |
 |---|---|
 | **Preservation Blast** (Ar 4) | Modelled. One Spellcast Roll against the Melee band, Spellcast-trait d8s + 3 magic to everything it beats. Never declines - the Wild Flame side of that split, since it costs nothing but the roll |
-| **Deadly Focus** (Bl 4) | Modelled. Once per rest, one more weapon die against a single adversary until the holder attacks somebody else |
+| **Deadly Focus** (Bl 4) | Modelled. Once per rest, focus on the first attack that hits exactly one target. +1 Proficiency until focus ends; a sweep that also hits another target breaks it before damage. |
 | **Boost** (Bo 4) | Modelled. A Stress vaults off an ally for a weapon swing with Advantage and a d10 riding on it |
 | **Redirect** (Bo 4) | Modelled. A failed attack from beyond Melee range is turned into another adversary, on Proficiency d6s finding a 6 and a Stress |
 | **Book of Grynn** (Cx 4) | Modelled, partial. *Arcane Deflection* negates a hit outright once per **long** rest; *Wall of Flame* burns the Far band for 4d10+3. *Time Lock* is dismissed |
@@ -1182,14 +1182,10 @@ Two pieces of shared machinery, and one small change to the turn policy:
   Every sheet in `characters/` names one, so nothing changes for a PC; what it
   makes possible is a party member who is not one.
 
-**Deadly Focus is the one card whose hook is a compromise.** "+1 bonus to your
-Proficiency" wants both the weapon (for the die's size) and the target (for
-"until you attack another creature"), and no hook carries both - `damage_pool`
-has the weapon, `extra_damage` has the target. It is registered on
-`extra_damage`, reading the die off the holder's equipped weapon, and the two
-things that costs are declared as gaps where it registers: the extra die sits
-outside a Massive discard, and a card that rolls its own Proficiency dice does
-not see the bonus at all.
+**Deadly Focus adjusts the Proficiency used to build the damage pool.** The
+bonus is inside a weapon's discard and reaches spells using Proficiency. It
+doesn't change the sheet or resize fixed, trait-based or token-based pools.
+Tag Team and companion damage keep the old separate die.
 
 **Arcane Deflection is the first content limited once per *long* rest by the
 user's own instruction** rather than by the page being read that way. Nothing
@@ -1509,7 +1505,7 @@ The first of level 6, three domains at once. **Verified against the printed page
 |---|---|
 | **Telekinesis** (Ar 6) | Modelled, partial. Two Spellcast Rolls in one action - lift one adversary, throw them at another for Proficiency d12s + 4 physical |
 | **Battle-Hardened** (Bl 6) | Modelled. Once per long rest, a Hope turns a death move into clearing a Hit Point |
-| **Rage Up** (Bl 6) | Modelled, partial. Up to 2 Stress before a swing, each worth twice the holder's Strength on the damage |
+| **Rage Up** (Bl 6) | Modelled. Up to 2 Stress before an eligible weapon or spell Attack Roll, each worth twice the holder's Strength on a hit. The cost is paid on a miss too. |
 | **Rapid Riposte** (Bn 6) | Modelled, partial. A Melee attack that missed you costs a Stress and takes the weapon's damage straight back |
 | **Rift Walker** (Ar 6) | No combat effect - a marking on the ground and a rift back to it, which is passage rather than a fight |
 | **Recovery** (Bn 6) | Out of combat - a long rest downtime move taken during a short rest, and a Hope lends it to an ally |
@@ -1520,14 +1516,9 @@ registered on hooks that already existed - `action`, `death_move_ward`,
 `damage_bonus` and `attack_missed` - and nothing in `combat/`, `dice/` or
 `content/registry.py` changed.
 
-**Telekinesis is the first card that prints two rolls inside one action.** The
-lift goes through `spellcast()` and is the roll the spotlight resolves on; the
-throw is rolled plainly on the caster's Spellcast trait. That split is forced
-rather than chosen: `total_roll_bonus`, `help_with_roll` and `hope_die_for` all
-keep the contract that being asked is the commitment, so asking them a second time
-in one action would spend an ally's Hope twice and claim a per-rest use twice. The
-throw therefore also earns no Hope or Fear and is not offered to reroll content,
-and both halves are declared as gaps.
+**Telekinesis makes two rolls inside one action.** The lift uses `spellcast()`
+and resolves the Spotlight. The throw is the Attack Roll and can use attack
+hooks, but does not reopen Help, general rerolls or Hope/Fear generation.
 
 **Rapid Riposte is Redirect's twin.** The two answer the same trigger - an attack
 on you that failed - split by the band it came from, which both read off

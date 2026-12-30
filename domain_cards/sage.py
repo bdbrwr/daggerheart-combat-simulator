@@ -60,9 +60,7 @@ from dataclasses import replace
 from combat.results import AreaDamage, AttackResult
 from content.aoe import (
     Range,
-    area_difficulty,
     chance_within,
-    targets_beaten,
     targets_in_area,
 )
 from content.attack_targets import AttackObject
@@ -77,6 +75,7 @@ from content.conditions import (
 from content.damage_types import DamageType, types_in
 from content.grimoire import Grimoire
 from content.registry import (
+    DamageTrigger,
     Status,
     cover_effect,
     insignificant_combat_effect,
@@ -101,10 +100,10 @@ from content.registry import (
     roll_bonus,
     severity_response,
     spellcast_bonus,
-    total_extra_damage,
 )
 from content.spellcast import spellcast
-from content.offense import DamageOffer, area_damage, meets_area_floor, offensive_area, offensive_spell
+from content.pc_attacks import PCAttack, pc_damage_roll
+from content.offense import meets_area_floor, offensive_area, offensive_spell
 from content.rolls import is_tag_team_roll
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
@@ -193,14 +192,7 @@ def force_of_nature(holder: Holder, fight: Fight) -> bool:
 @damage_bonus(
     FORCE_OF_NATURE,
     projection=True,
-    unmodelled=[
-        "'when you succeed on an attack **or Spellcast Roll**' - `damage_bonus` is "
-        "asked where a PC swings and by the cards that swing through it, and "
-        "content rolling Proficiency dice of its own never consults it. So a Sage "
-        "casting in this form carries no +10, which is the same gap Rage Up, "
-        "Frenzy and Voice of Reason declare - and it costs more here, since Sage "
-        "is a casting domain",
-    ],
+    trigger=DamageTrigger.SUCCESS,
 )
 def force_of_nature_strikes(holder: Holder, target, fight: Fight = None) -> int:
     """The +10 a transformed Sage adds to their damage roll.
@@ -339,25 +331,23 @@ def tempest(caster: Holder, target, fight: Fight) -> AttackResult | None:
     weather = TAG_TEAM_TEMPEST if is_tag_team_roll(caster) else random.choice(list(TEMPESTS))
     count, sides, modifier = TEMPESTS[weather]
 
-    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
+    attack = PCAttack(caster, target, fight, area=area)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
-    beaten = targets_beaten(attack_roll, area)
+    beaten = attack.hits(attack_roll)
     if not beaten:
         fight.note(f"{caster.name}'s {weather.lower()} breaks over nobody ({attack_roll})")
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=count, sides=sides)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        modifier=modifier,
-        is_critical=attack_roll.is_critical,
+    damage_roll = attack.damage(
+        attack_roll, dice_groups=[DiceGroup(count=count, sides=sides)], modifier=modifier,
     )
 
     damage = AreaDamage()
     for adversary in beaten:
-        yield from area_damage(damage, adversary, damage_roll.total, DamageType.MAGIC)
+        yield from attack.deal_rolled(adversary, damage_roll, DamageType.MAGIC, tally=damage)
         if weather == BLIZZARD and not adversary.is_defeated:
             fight.apply_condition(
                 adversary,
@@ -597,20 +587,20 @@ def vicious_entangle(caster: Holder, target, fight: Fight) -> AttackResult | Non
     Never declines. Unlike Slumber, this deals damage whatever the GM's pool
     looks like, so there's no state in which casting it is a wasted spotlight.
     """
-    attack_roll = yield spellcast(caster, target, fight)
+    attack = PCAttack(caster, target, fight)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
     if not attack_roll.is_success:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=1, sides=8)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        modifier=1,
-        is_critical=attack_roll.is_critical,
+    damage_roll = attack.damage(
+        attack_roll, dice_groups=[DiceGroup(count=1, sides=8)], modifier=1,
     )
-    marked = yield DamageOffer(target, damage_roll.total, DamageType.PHYSICAL, use_fight=False)
+    marked = yield from attack.deal(
+        target, damage_roll.total, DamageType.PHYSICAL, use_fight=False,
+    )
     fight.spend_fear(1)
     fight.note(
         f"{caster.name} entangles {target.name} for {damage_roll.total} "
@@ -767,25 +757,26 @@ def fire_flies(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not meets_area_floor(caster, area, FIRE_FLIES_WORTH_IT):
         return None
 
-    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
+    attack = PCAttack(caster, target, fight, area=area)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
-    caught = targets_beaten(attack_roll, area)
+    caught = attack.hits(attack_roll)
     if not caught:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
     caster.spend_hope(1)
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=FIRE_FLIES_DICE, sides=FIRE_FLIES_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
+    damage_roll = attack.damage(
+        attack_roll, dice_groups=[DiceGroup(count=FIRE_FLIES_DICE, sides=FIRE_FLIES_DIE)],
         modifier=FIRE_FLIES_MODIFIER,
-        is_critical=attack_roll.is_critical,
     )
 
     damage = AreaDamage()
     for adversary in caught:
-        yield from area_damage(damage, adversary, damage_roll.total, DamageType.MAGIC, use_fight=False)
+        yield from attack.deal_rolled(
+            adversary, damage_roll, DamageType.MAGIC, tally=damage, use_fight=False,
+        )
     fight.note(
         f"{caster.name} looses fire flies, catching {len(caught)} "
         f"for {damage_roll.total} each"
@@ -917,20 +908,18 @@ def corrosive_projectile(caster: Holder, target, fight: Fight) -> AttackResult |
     affordable, so there is no state in which casting it is a wasted spotlight -
     the corrosion is an extra the caster pays for afterwards if they can.
     """
-    attack_roll = yield spellcast(caster, target, fight)
+    attack = PCAttack(caster, target, fight)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
     if not attack_roll.is_success:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=caster.proficiency, sides=CORROSIVE_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        modifier=CORROSIVE_MODIFIER,
-        is_critical=attack_roll.is_critical,
+    damage_roll = attack.damage(
+        attack_roll, proficiency_die=CORROSIVE_DIE, modifier=CORROSIVE_MODIFIER,
     )
-    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
     fight.note(
         f"{caster.name} hits {target.name} with a corrosive projectile "
         f"for {damage_roll.total}"
@@ -1024,25 +1013,22 @@ def towering_stalk(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not meets_area_floor(caster, area, TOWERING_STALK_WORTH_IT):
         return None
 
-    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
+    attack = PCAttack(caster, target, fight, area=area)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
     fight.use_once_per_rest(caster, TOWERING_STALK)
     caster.spend_stress(1)
 
-    caught = targets_beaten(attack_roll, area)
+    caught = attack.hits(attack_roll)
     if not caught:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=caster.proficiency, sides=TOWERING_STALK_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        is_critical=attack_roll.is_critical,
-    )
+    damage_roll = attack.damage(attack_roll, proficiency_die=TOWERING_STALK_DIE)
     damage = AreaDamage()
     for adversary in caught:
-        yield from area_damage(damage, adversary, damage_roll.total, DamageType.PHYSICAL)
+        yield from attack.deal_rolled(adversary, damage_roll, DamageType.PHYSICAL, tally=damage)
     fight.note(
         f"{caster.name}'s stalk erupts, lifting {len(caught)} and dropping them "
         f"for {damage_roll.total} each"
@@ -1150,11 +1136,10 @@ def death_grip(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage_roll = None
     damage = AreaDamage()
     if chosen == VINES:
-        damage_roll = roll_damage(
-            dice_groups=[DiceGroup(count=DEATH_GRIP_DICE, sides=DEATH_GRIP_DIE)]
-            + total_extra_damage(caster, target, attack_roll, fight),
+        damage_roll = pc_damage_roll(
+            caster, fight, dice_groups=[DiceGroup(count=DEATH_GRIP_DICE, sides=DEATH_GRIP_DIE)],
             modifier=DEATH_GRIP_MODIFIER,
-            is_critical=attack_roll.is_critical,
+            spellcast_roll=attack_roll, target=target,
         )
         for adversary in between:
             save = roll_d20(evasion=DEATH_GRIP_DIFFICULTY)

@@ -319,6 +319,7 @@ _fight_starts: dict[str, Callable] = {}
 _free_abilities: dict[str, Callable] = {}
 _ally_free_abilities: dict[str, Callable] = {}
 _damage_bonuses: dict[str, Callable] = {}
+_damage_proficiency: dict[str, Callable] = {}
 _extra_damage: dict[str, Callable] = {}
 _on_hits: dict[str, Callable] = {}
 _severity_responses: dict[str, Callable] = {}
@@ -1210,7 +1211,16 @@ def _with_preview(register, preview):
     return decorate
 
 
-def damage_bonus(name: str, unmodelled: Iterable[str] = (), *, projection=None, preview=None):
+class DamageTrigger(Enum):
+    BEFORE_ATTACK = "before attack"
+    SUCCESS = "successful attack or Spellcast Roll"
+    DAMAGE_ROLL = "damage roll"
+
+
+def damage_bonus(
+    name: str, unmodelled: Iterable[str] = (), *, projection=None, preview=None,
+    trigger: DamageTrigger | None = None,
+):
     """Register content that adds to the damage of an attack already happening.
 
     Signature: `(holder, target, fight) -> int`. Applied before thresholds, so
@@ -1219,13 +1229,33 @@ def damage_bonus(name: str, unmodelled: Iterable[str] = (), *, projection=None, 
     checks_advantage)` and returns `(expected_bonus, stress_cost)` without
     rolling or spending. `checks_advantage` means the action consults the
     Advantage hook before resolving, which can prepare a bonus on a hit.
+    Explicitly staged PC actions select a trigger; existing weapon and adversary
+    dispatch still asks its own damage bonuses together.
     """
 
     register = _with_projection(_register_hook(_damage_bonuses, name, unmodelled), projection)
-    return _with_preview(register, preview)
+
+    def decorate(handler):
+        handler.damage_trigger = trigger
+        return _with_preview(register, preview)(handler)
+
+    return decorate
 
 
-def extra_damage(name: str, unmodelled: Iterable[str] = ()):
+def damage_proficiency(name: str, unmodelled: Iterable[str] = ()):
+    """Adjust Proficiency for damage; optionally observe the whole set of hits."""
+    return _register_hook(_damage_proficiency, name, unmodelled)
+
+
+def damage_proficiency_bonus(holder, fight, *, hits=(), legacy=False):
+    _discover()
+    return sum(
+        hook(holder, hits, fight, legacy=legacy)
+        for hook in _available_hooks(_damage_proficiency, holder, fight)
+    )
+
+
+def extra_damage(name: str, unmodelled: Iterable[str] = (), *, legacy_proficiency=False):
     """Register content that adds dice to a damage roll that is about to happen.
 
     Signature: `(holder, target, roll, fight) -> list[DiceGroup]` - the extra
@@ -1247,7 +1277,13 @@ def extra_damage(name: str, unmodelled: Iterable[str] = ()):
     `fight` may be None, as with `severity_response`.
     """
 
-    return _register_hook(_extra_damage, name, unmodelled)
+    register = _register_hook(_extra_damage, name, unmodelled)
+
+    def decorate(handler):
+        handler.legacy_proficiency = legacy_proficiency
+        return register(handler)
+
+    return decorate
 
 
 def ally_extra_damage(name: str, unmodelled: Iterable[str] = ()):
@@ -3691,12 +3727,8 @@ def resistance_to(
 def party_attack_is_hobbled(attacker, target, weapon, fight: Fight = None) -> bool:
     """Whether anything on the GM's side makes this particular attack Disadvantaged.
 
-    False unless something says otherwise. Asked once, immediately before a PC's
-    weapon roll, and everything registered gets asked - there is no short-circuit,
-    because Disadvantage doesn't stack and a second answer costs nothing.
-
-    One call site, in `items/weapons.py`. Content that rolls an attack of its own
-    doesn't consult it, which is declared as a gap where such content registers.
+    Asked before the PC rolls, once per target. A missing weapon means there is
+    no weapon-range proxy, not that the attack happened at any particular range.
     """
     _discover()
     for adversary, hobbles in _gm_offers(fight, _party_attack_disadvantages):
@@ -3868,12 +3900,15 @@ def can_preview_area_comparisons(adversary, pcs, fight: Fight, *, checks_advanta
     )
 
 
-def total_damage_bonus(holder: Holder, target, fight: Fight) -> int:
+def total_damage_bonus(
+    holder: Holder, target, fight: Fight, *, trigger: DamageTrigger | None = None,
+) -> int:
     """Everything in the loadout that adds to this attack's damage, summed."""
     _discover()
     total = 0
     for contribute in _available_hooks(_damage_bonuses, holder, fight):
-        total += contribute(holder, target, fight)
+        if trigger is None or getattr(contribute, "damage_trigger", None) == trigger:
+            total += contribute(holder, target, fight)
     return total
 
 
@@ -3896,7 +3931,7 @@ def preview_adversary_damage_bonuses(
     return total, spent
 
 
-def total_extra_damage(holder: Holder, target, roll, fight=None) -> list:
+def total_extra_damage(holder: Holder, target, roll, fight=None, *, proficiency_in_pool=False) -> list:
     """Every extra damage die this holder's content adds to the roll just made.
 
     Consulted between the attack roll and the damage roll, with the attack roll
@@ -3911,7 +3946,9 @@ def total_extra_damage(holder: Holder, target, roll, fight=None) -> list:
     groups: list = []
     for name in holder.named_features:
         contribute = _registered(_extra_damage, name)
-        if contribute is not None:
+        if contribute is not None and not (
+            proficiency_in_pool and getattr(contribute, "legacy_proficiency", False)
+        ):
             groups.extend(contribute(holder, target, roll, fight))
     return groups
 

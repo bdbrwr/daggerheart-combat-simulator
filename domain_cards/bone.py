@@ -67,6 +67,7 @@ from content.damage_types import damage_type_named
 from content.conditions import UNNERVED, VULNERABLE
 from content.names import canonical
 from content.registry import (
+    DamageTrigger,
     character_sheet_effect,
     Fight,
     Holder,
@@ -93,6 +94,8 @@ from content.registry import (
     tag_team_hope_die,
 )
 from content.rolls import EXPERIENCE_HOPE_FLOOR
+from content.pc_attacks import finish_damage_dice
+from content.registry import total_damage_bonus
 from content.spellcast import trait_action_roll
 from dice.common import AdvantageState
 from dice.damage import DiceGroup, roll_damage
@@ -698,11 +701,11 @@ def rapid_riposte(
     )
 
     holder.spend_stress(1)
-    damage = roll_damage(
+    damage = finish_damage_dice(holder, roll_damage(
         dice_groups=pool.dice_groups,
-        modifier=pool.modifier,
+        modifier=pool.modifier + total_damage_bonus(holder, attacker, fight, trigger=DamageTrigger.DAMAGE_ROLL),
         drop_lowest=pool.drop_lowest,
-    )
+    ), fight)
     attacker.take_damage(
         damage.total,
         fight,
@@ -1062,7 +1065,8 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
     fight.use_once_per_rest(holder, SPLINTERING_STRIKE, long=True)
 
     pool = prepare_weapon_damage_pool(
-        holder, weapon, fight, dice_count=holder.proficiency, attack_roll=attack_roll
+        holder, weapon, fight, dice_count=holder.proficiency, attack_roll=attack_roll,
+        hits=beaten,
     )
     damage_roll = roll_damage(
         dice_groups=pool.dice_groups,
@@ -1282,6 +1286,7 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
         fight,
         dice_count=holder.proficiency + DEATHRUN_PROFICIENCY,
         attack_roll=attack_roll,
+        hits=beaten,
     )
     damage_roll = roll_damage(
         dice_groups=pool.dice_groups,

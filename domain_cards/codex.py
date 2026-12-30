@@ -71,7 +71,6 @@ import random
 from combat.results import AreaDamage, AttackResult
 from content.aoe import (
     Range,
-    area_difficulty,
     chance_within,
     targets_beaten,
     targets_in_area,
@@ -108,7 +107,9 @@ from content.registry import (
     total_extra_damage,
 )
 from content.spellcast import spellcast
-from content.offense import DamageOffer, area_damage, meets_area_floor, offensive_area, offensive_spell
+from content.pc_attacks import PCAttack, pc_damage_roll
+from content.offense import area_damage, meets_area_floor, offensive_area, offensive_spell
+from content.rolls import is_tag_team_roll
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
 from dice.duality import DualityOutcome, roll_duality
@@ -147,20 +148,18 @@ def power_push(caster: Holder, target, fight: Fight) -> AttackResult | None:
     success they're knocked back to Far and take d10+2 magic damage using
     Proficiency.
     """
-    attack_roll = yield spellcast(caster, target, fight)
+    attack = PCAttack(caster, target, fight)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
     if not attack_roll.is_success:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=caster.proficiency, sides=POWER_PUSH_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        modifier=POWER_PUSH_MODIFIER,
-        is_critical=attack_roll.is_critical,
+    damage_roll = attack.damage(
+        attack_roll, proficiency_die=POWER_PUSH_DIE, modifier=POWER_PUSH_MODIFIER,
     )
-    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
     fight.note(f"{caster.name} casts Power Push at {target.name}")
     return AttackResult(
         attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
@@ -189,22 +188,19 @@ def ice_spike(caster: Holder, target, fight: Fight) -> AttackResult | None:
     least honest about not knowing, where always taking the bigger die would
     quietly assume the caster is always in melee.
     """
-    attack_roll = yield spellcast(caster, target, fight)
+    attack = PCAttack(caster, target, fight)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
     if not attack_roll.is_success:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=caster.proficiency, sides=ICE_SPIKE_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        is_critical=attack_roll.is_critical,
-    )
+    damage_roll = attack.damage(attack_roll, proficiency_die=ICE_SPIKE_DIE)
     # Physical, unusually for a Codex spell - the card says so, and it is the one
     # place a magic-resistant adversary would notice the difference between the
     # Book of Ava's two attack spells.
-    marked = yield DamageOffer(target, damage_roll.total, DamageType.PHYSICAL)
+    marked = yield from attack.deal(target, damage_roll.total, DamageType.PHYSICAL)
     fight.note(f"{caster.name} strikes {target.name} with an Ice Spike")
     return AttackResult(
         attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
@@ -300,8 +296,8 @@ def arcane_barrage(caster: Holder, fight: Fight) -> bool:
         return False
 
     caster.spend_hope(spend)
-    damage = roll_damage(dice_groups=[DiceGroup(count=spend, sides=6)])
     target = focus_fire_target(targets)
+    damage = pc_damage_roll(caster, fight, dice_groups=[DiceGroup(count=spend, sides=6)])
     target.take_damage(damage.total, fight, damage_type=DamageType.MAGIC)
     fight.note(
         f"{caster.name} spends {spend} Hope on an Arcane Barrage, "
@@ -366,25 +362,22 @@ def wild_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not area:
         return None
 
-    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
+    attack = PCAttack(caster, target, fight, area=area)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
-    caught = targets_beaten(attack_roll, area)
+    caught = attack.hits(attack_roll)
     if not caught:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=WILD_FLAME_DICE, sides=WILD_FLAME_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        is_critical=attack_roll.is_critical,
+    damage_roll = attack.damage(
+        attack_roll, dice_groups=[DiceGroup(count=WILD_FLAME_DICE, sides=WILD_FLAME_DIE)],
     )
 
     damage = AreaDamage()
     for adversary in caught:
-        unmarked = adversary.hp_unmarked
-        marked = yield DamageOffer(adversary, damage_roll.total, DamageType.MAGIC)
-        damage.record(marked, unmarked)
+        yield from attack.deal_rolled(adversary, damage_roll, DamageType.MAGIC, tally=damage)
         # Not a voluntary cost, so it is marked rather than spent - and an
         # adversary with a full Stress track marks a Hit Point instead, since the
         # SRD's overflow rule applies on both sides of the table.
@@ -630,8 +623,8 @@ def rune_circle(caster: Holder, fight: Fight) -> bool:
         return False
 
     caster.spend_stress(1)
-    damage = roll_damage(
-        dice_groups=[DiceGroup(count=RUNE_CIRCLE_DICE, sides=RUNE_CIRCLE_DIE)],
+    damage = pc_damage_roll(
+        caster, fight, dice_groups=[DiceGroup(count=RUNE_CIRCLE_DICE, sides=RUNE_CIRCLE_DIE)],
         modifier=RUNE_CIRCLE_MODIFIER,
     )
     for adversary in caught:
@@ -768,18 +761,17 @@ def fireball(caster: Holder, target, fight: Fight) -> AttackResult | None:
     like, and the caster is never themselves in the blast (the area is measured
     around the target).
     """
-    attack_roll = yield spellcast(caster, target, fight)
+    attack = PCAttack(caster, target, fight)
+    attack_roll = yield attack.roll()
     if attack_roll is None:
         return None
 
     if not attack_roll.is_success:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=caster.proficiency, sides=FIREBALL_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
-        modifier=FIREBALL_MODIFIER,
-        is_critical=attack_roll.is_critical,
+    damage_roll = attack.damage(
+        attack_roll, proficiency_die=FIREBALL_DIE, modifier=FIREBALL_MODIFIER,
+        shared=True,
     )
 
     caught = [target] + _splashed(caster, target, fight)
@@ -787,9 +779,11 @@ def fireball(caster: Holder, target, fight: Fight) -> AttackResult | None:
     adversaries = {id(foe) for foe in fight.living_adversaries}
     hit_target = False
     for creature in caught:
+        rolled = attack.damage_against(creature, damage_roll) if creature is target else damage_roll
         taken = yield from _fireball_lands_on(
-            creature, damage_roll.total, fight, damage,
+            creature, rolled.total, fight, damage,
             friendly=id(creature) not in adversaries,
+            attack=attack if creature is target else None,
         )
         if creature is target:
             hit_target = taken > 0
@@ -828,7 +822,7 @@ def _splashed(caster: Holder, target, fight: Fight) -> list:
 
 
 def _fireball_lands_on(
-    creature, amount: int, fight: Fight, damage: AreaDamage, *, friendly: bool
+    creature, amount: int, fight: Fight, damage: AreaDamage, *, friendly: bool, attack=None,
 ):
     """Resolve one creature's save and damage; return the damage dealt.
 
@@ -856,7 +850,10 @@ def _fireball_lands_on(
         return 0
 
     taken = amount if not save.is_success else amount // 2
-    yield from area_damage(damage, creature, taken, DamageType.MAGIC, friendly=friendly)
+    if attack is None:
+        yield from area_damage(damage, creature, taken, DamageType.MAGIC, friendly=friendly)
+    else:
+        yield from attack.deal(creature, taken, DamageType.MAGIC, tally=damage, friendly=friendly)
     if save.is_success:
         fight.note(f"{creature.name} shields against the blast, taking {taken}")
     return taken
@@ -1000,6 +997,7 @@ def wall_of_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not meets_area_floor(caster, caught, WALL_OF_FLAME_WORTH_IT):
         return None
 
+    tag_team = is_tag_team_roll(caster)
     attack_roll = yield spellcast(
         caster, target, fight, difficulty=WALL_OF_FLAME_DIFFICULTY
     )
@@ -1009,11 +1007,12 @@ def wall_of_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not attack_roll.is_success:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    damage_roll = roll_damage(
-        dice_groups=[DiceGroup(count=WALL_OF_FLAME_DICE, sides=WALL_OF_FLAME_DIE)]
-        + total_extra_damage(caster, target, attack_roll, fight),
+    damage_roll = pc_damage_roll(
+        caster, fight, dice_groups=[DiceGroup(count=WALL_OF_FLAME_DICE, sides=WALL_OF_FLAME_DIE)],
         modifier=WALL_OF_FLAME_MODIFIER,
-        is_critical=attack_roll.is_critical,
+        spellcast_roll=attack_roll, target=target, legacy=tag_team,
+        extra_dice=(total_extra_damage(caster, target, attack_roll, fight)
+                    if tag_team else ()),
     )
 
     damage = AreaDamage()

@@ -1806,7 +1806,7 @@ def armor_shredding_shards(
     Note this fires on a successful attack rather than on a wound: a hit the
     Snake shrugged off entirely still leaves glass in whoever threw it.
     """
-    if fight is None or canonical(weapon.range) != canonical(Range.MELEE.value):
+    if fight is None or weapon is None or canonical(weapon.range) != canonical(Range.MELEE.value):
         return
     if _burn_an_armor_slot(attacker, fight):
         fight.note(
@@ -1953,6 +1953,7 @@ FALL_BACK = qualified(ADVERSARY, "Fall Back")
 @before_attacked(
     FALL_BACK,
     unmodelled=[
+        "Fall Back: non-weapon attacks do not establish that the attacker moved into Melee.",
         "Fall Back: the Harrier moving anywhere within Close range, which is "
         "where a combatant ends up and has nothing to change here. The "
         "counterattack it comes with is modelled",
@@ -1984,7 +1985,7 @@ def fall_back(adversary, attacker, weapon, fight=None) -> None:
     damage than its printed 1d6+2 javelin, and the reason this stat block is
     dangerous to a front line rather than to an archer.
     """
-    if fight is None or canonical(weapon.range) != canonical(Range.MELEE.value):
+    if fight is None or weapon is None or canonical(weapon.range) != canonical(Range.MELEE.value):
         return
     if fight.attack_targeting_is_blocked(attacker):
         return
@@ -3064,7 +3065,7 @@ def magical_reflection(
 
     The trigger is a landed attack, so a miss reflects nothing.
     """
-    if fight is None or damage <= 0:
+    if fight is None or weapon is None or damage <= 0:
         return
     if not any(canonical(weapon.range) == canonical(band.value) for band in WITHIN_CLOSE):
         return
@@ -3734,7 +3735,7 @@ def burning(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None) -> N
     point: killing a Tiny Red Ooze in melee costs something, and the party's
     answer to a field of them is to shoot.
     """
-    if fight is None or damage <= 0:
+    if fight is None or weapon is None or damage <= 0:
         return
     if canonical(weapon.range) != canonical(Range.MELEE.value):
         return
@@ -3788,7 +3789,7 @@ def swashbuckler(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None)
     thresholds of 5/11 marks 1 HP off most tier 1 hits. So a melee party pays a
     Stress for very nearly every swing they take at this crew.
     """
-    if fight is None or canonical(weapon.range) != canonical(Range.MELEE.value):
+    if fight is None or weapon is None or canonical(weapon.range) != canonical(Range.MELEE.value):
         return
     if not 1 <= hp_marked <= SWASHBUCKLER_MAX_HP:
         return
@@ -4632,7 +4633,7 @@ def in_your_face(adversary, attacker, target, weapon, fight=None) -> bool:
     harder. A party's answer is to kill the Swarm first, which is what a swarm in
     your face is for.
     """
-    if fight is None or target is adversary:
+    if fight is None or weapon is None or target is adversary:
         return False
     return canonical(weapon.range) == canonical(Range.MELEE.value)
 
@@ -5901,7 +5902,7 @@ def overwhelm(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None) ->
     apply. Three Stress means the first three melee hits that hurt it each earn a
     1d10+2 back, from full health.
     """
-    if fight is None or hp_marked <= 0:
+    if fight is None or weapon is None or hp_marked <= 0:
         return
     if fight.attack_targeting_is_blocked(attacker):
         return
@@ -6139,10 +6140,6 @@ BEYOND_CLOSE = (Range.FAR, Range.VERY_FAR)
 @on_attacked(
     ARCHERS_BANE,
     unmodelled=[
-        "Only a **weapon** attack reaches this. Content that rolls an attack of "
-        "its own - a Grimoire spell, the Beastbound companion - has no weapon and "
-        "so no range to read, and never triggers it. The gap Armor-Shredding "
-        "Shards declares",
         "'would deal damage' is read as **did** deal damage: `on_attacked` is "
         "asked after the hit resolves, so the reflection answers a blow that "
         "landed rather than heading one off. What is lost is that the Atotoll "
@@ -6176,7 +6173,7 @@ def archers_bane(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None)
     Actions deliberately does not. Skipped on a hit that dealt nothing, per the
     standing zero-benefit rule: there would be no damage to send back.
     """
-    if fight is None or damage <= 0:
+    if fight is None or weapon is None or damage <= 0:
         return
     if fight.attack_targeting_is_blocked(attacker):
         return
