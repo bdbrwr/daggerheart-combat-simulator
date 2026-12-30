@@ -47,7 +47,7 @@ For implementation, load the OpenCode skill ID `implement` or `implement-spec` (
 
 ### Issue tracker
 
-Before creating or triaging GitHub issues, read the [issue tracker workflow](docs/agents/issue-tracker.md) and its label requirements.
+Before creating or triaging GitHub issues or saving an approved spec, read the [issue tracker workflow](docs/agents/issue-tracker.md) and its label requirements.
 
 ### Triage labels
 
