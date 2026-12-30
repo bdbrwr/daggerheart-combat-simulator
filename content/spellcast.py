@@ -153,11 +153,15 @@ def prepared_action_roll(
     if not secondary:
         inputs["hope_die"] = hope_die_choice_for(actor, fight)
 
+    # A Tag Team component prepares against its target but cannot announce a
+    # miss or offer an attack-specific reroll based on a discarded comparison.
+    track_attack = attack and not is_tag_team_roll(actor)
+
     def roll():
         result = roll_duality(**inputs) if compare is None else compare(roll_duality, **inputs)
         if is_spellcast:
             result = replace(result, is_spellcast=True, spell_domain=domain)
-        if attack and compare is None and result.is_success is False:
+        if track_attack and compare is None and result.is_success is False:
             result = replace(result, missed_targets=(id(target),))
         return result
 
@@ -171,7 +175,7 @@ def prepared_action_roll(
         # These casts allow the narrow rescue window without activating other
         # Spellcast-only effects on the spotlight's result.
         final = replace(final, is_spellcast=False)
-    if attack:
+    if track_attack:
         if opponents:
             hit_ids = {id(foe) for foe in targets_beaten(final, opponents)}
             states = dict(final.opposed_advantages)

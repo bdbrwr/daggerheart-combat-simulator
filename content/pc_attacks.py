@@ -92,7 +92,7 @@ class PCAttack:
         if self.tag_team:
             return spellcast(
                 self.actor, self.target, self.fight, area=self.area is not None,
-                domain=self.domain, opposed=False,
+                domain=self.domain, attack=True,
             )
 
         actor, target, fight = self.actor, self.target, self.fight

@@ -5,12 +5,13 @@ from collections import Counter
 from functools import lru_cache, wraps
 from typing import Callable
 
-from dice.common import AdvantageState
+from dice.common import AdvantageState, combined
 from dice.damage import DiceGroup, mean_damage
 
 from .aoe import targets_in_area
 from .registry import projected_roll_bonus
 from .rolls import is_tag_team_participant
+from .spellcast import target_disadvantage, trait_disadvantage
 
 
 def offensive_area(caster, target, band, fight):
@@ -181,6 +182,10 @@ def offensive_spell(profile):
                     caster, target, fight, caster.spellcast_trait, spellcast=True,
                 ),
                 difficulty=stats.pop("difficulty", target.difficulty),
+                advantage=combined(
+                    trait_disadvantage(caster, caster.spellcast_trait, fight),
+                    target_disadvantage(target, fight, attack=True),
+                ),
                 **stats,
             )
 

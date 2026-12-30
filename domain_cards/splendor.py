@@ -108,7 +108,6 @@ INVIGORATION_HOPE_FLOOR = 2
         "lost is the immediacy",
         "'within Close range' - no positions are tracked, so every conscious PC's "
         "spent uses are reachable",
-        "Only spent per-Rest uses can be given back; per-Session uses are excluded.",
     ],
 )
 def invigoration(caster: Holder, fight: Fight) -> bool:
@@ -121,7 +120,8 @@ def invigoration(caster: Holder, fight: Fight) -> bool:
 
     **The only thing in the project that gives a per-rest use back**, which is why
     `FightState.refresh_once_per_rest` exists and why nothing else should call it:
-    a per-rest limit is most of what prices the cards that carry one.
+    a per-rest limit is most of what prices the cards that carry one. The
+    simulator deliberately excludes per-Session uses from the refresh policy.
 
     **No roll**, so it is a free ability - the refresh happens *and* the caster
     takes their own action roll in the same spotlight.

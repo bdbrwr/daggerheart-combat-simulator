@@ -7,8 +7,9 @@ from combat.policy import take_pc_turn
 from combat.tag_team import try_tag_team
 from content.conditions import Condition, HIDDEN, INVISIBLE
 from content.damage_types import DamageType
-from content.registry import apply_final_party_roll, apply_on_roll, take_action
+from content.registry import apply_final_party_roll, apply_on_roll, offensive_spell_options, take_action
 from content.spellcast import spellcast, trait_action_roll
+from dice.common import AdvantageState
 from dice.damage import DiceGroup
 from domain_cards.arcana import counterspell, telekinesis
 from domain_cards.codex import fireball
@@ -18,7 +19,8 @@ from domain_cards.midnight import eclipse
 from domain_cards.sage import BARRIER_STANDING, FANE_TOKENS, vicious_entangle
 from domain_cards.splendor import invigoration
 from features.adversaries import HOBBLED, forest_control, hobbling_shot, scorched_earth
-from features.classes import RANGERS_FOCUS
+from features.ancestries import luckbender
+from features.classes import RANGERS_FOCUS, reroll_against_focus
 from test_reroll_features import _duality, _fight, _make_adversary, _make_pc
 
 
@@ -369,6 +371,26 @@ def test_fane_earns_on_the_final_tag_team_critical_from_the_other_pc():
     assert fight.token_count(leader, FANE_TOKENS) == 3
 
 
+@pytest.mark.parametrize("hidden", [False, True])
+def test_tag_team_spell_profiles_and_actual_rolls_agree_on_disadvantage(hidden):
+    leader = _make_pc("Sage", spellcast_trait="agility", hope_marked=3, primary_weapon=None,
+                      domain_cards_loadout=["Vicious Entangle"])
+    partner = _make_pc("Partner")
+    foe = _make_adversary()
+    fight = _fight([leader, partner], [foe])
+    if hidden:
+        fight.apply_condition(foe, Condition(HIDDEN))
+    else:
+        fight.apply_condition(leader, Condition(HOBBLED, disadvantage_on=("agility",)))
+    option, = offensive_spell_options(leader, foe, fight, hope=0)
+    assert option.advantage is AdvantageState.DISADVANTAGE
+    faces = [7, 5, 6, 8, 1, 6] if hidden else [7, 5, 6, 6, 1]
+    with patch("random.randint", side_effect=faces):
+        result = try_tag_team(leader, foe, fight, lambda *_: 0)
+    assert result.attack_roll.is_success is False
+    assert foe.hp_marked == 0
+
+
 def test_fane_cannot_spend_on_telekinesis_second_roll():
     pc = _make_pc("Caster", spellcast_trait="agility", domain_cards_loadout=["Fane of the Wilds"])
     queen = _queen()
@@ -454,9 +476,8 @@ def test_focus_competes_in_the_existing_first_accepted_offer_order(focus_first):
     fight = _fight([ranger], [foe])
     fight.set_token(ranger, RANGERS_FOCUS, id(foe))
     def order(offers):
-        offers.sort(key=lambda pair: pair[1].__name__ != (
-            "reroll_against_focus" if focus_first else "luckbender"
-        ))
+        preferred = reroll_against_focus if focus_first else luckbender
+        offers.sort(key=lambda pair: pair[1] is not preferred)
 
     with patch("content.registry.random.shuffle", side_effect=order), \
             patch("random.randint", side_effect=[1, 2, 9, 8, 2]):

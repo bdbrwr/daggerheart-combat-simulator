@@ -574,7 +574,7 @@ def _flames(adversary, fight, caught: list, dice, modifier: int, damage_type):
         return pool.total // 2 if save.is_success else pool.total
 
     damage = force_adversary_damage_reroll(
-        adversary, damage, [creature for creature in caught if not saves[id(creature)].is_critical],
+        adversary, damage, [creature for creature in caught if amount_for(damage, creature) > 0],
         fight, damage_type, amount_for=amount_for,
     )
     for creature in caught:
