@@ -1128,7 +1128,7 @@ def test_a_magic_sweep_that_misses_the_original_target_does_not_scare_it():
 
     with (
         _casting(WITH_HOPE),
-        patch("domain_cards.midnight.targets_in_area", return_value=[target, other]),
+        patch("content.offense.targets_in_area", return_value=[target, other]),
     ):
         take_pc_turn(holder, fight)
 

@@ -147,6 +147,7 @@ insignificant_combat_effect(
 
 @damage_bonus(
     "Body Basher",
+    projection=True,
     unmodelled=[
         "The Melee-only restriction - weapon range bands aren't recorded "
         "anywhere, so this applies to any weapon the holder is carrying",

@@ -108,6 +108,7 @@ from content.registry import (
     on_effect_landed,
     total_extra_damage,
 )
+from content.offense import DamageOffer, area_damage, meets_area_floor, offensive_area, offensive_spell
 from content.spellcast import spellcast
 from dice.duality import DualityOutcome
 from dice.common import AdvantageState
@@ -153,6 +154,10 @@ RAIN_OF_BLADES_WORTH_IT = 2
         "the area rule in SIMULATION-RULES.md decides how many are caught",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(caster.proficiency, RAIN_OF_BLADES_DIE),),
+    damage_bonus=RAIN_OF_BLADES_MODIFIER, hope_cost=1,
+))
 def rain_of_blades(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Rain of Blades (Midnight, level 1).
 
@@ -178,11 +183,11 @@ def rain_of_blades(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not caster.can_spend_hope(1):
         return None
 
-    area = targets_in_area(Range.VERY_CLOSE, fight.living_adversaries)
-    if len(area) < RAIN_OF_BLADES_WORTH_IT:
+    area = offensive_area(caster, target, Range.VERY_CLOSE, fight)
+    if not meets_area_floor(caster, area, RAIN_OF_BLADES_WORTH_IT):
         return None
 
-    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area))
+    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
     if attack_roll is None:
         return None
 
@@ -205,7 +210,7 @@ def rain_of_blades(caster: Holder, target, fight: Fight) -> AttackResult | None:
         if fight.is_vulnerable(adversary):
             extra = roll_damage(dice_groups=[DiceGroup(count=1, sides=VULNERABLE_DIE)])
             dealt += extra.total
-        damage.deal(adversary, dealt, fight, damage_type=DamageType.MAGIC)
+        yield from area_damage(damage, adversary, dealt, DamageType.MAGIC)
 
     fight.note(
         f"{caster.name} looses a rain of blades, catching {len(caught)} "
@@ -235,6 +240,9 @@ SPIRIT_DIE = 6
         "'within Very Far range' - no positions are tracked",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(caster.traits[caster.spellcast_trait], SPIRIT_DIE),), hope_cost=1,
+) if caster.traits[caster.spellcast_trait] > 0 else None)
 def midnight_spirit(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Midnight Spirit (Midnight, level 2).
 
@@ -263,7 +271,7 @@ def midnight_spirit(caster: Holder, target, fight: Fight) -> AttackResult | None
     if not caster.can_spend_hope(1):
         return None
 
-    attack_roll = spellcast(caster, target, fight)
+    attack_roll = yield spellcast(caster, target, fight)
     if attack_roll is None:
         return None
 
@@ -278,7 +286,7 @@ def midnight_spirit(caster: Holder, target, fight: Fight) -> AttackResult | None
         + total_extra_damage(caster, target, attack_roll, fight),
         is_critical=attack_roll.is_critical,
     )
-    marked = target.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC)
+    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
     fight.note(
         f"{caster.name}'s spirit strikes {target.name} for {damage_roll.total}"
     )

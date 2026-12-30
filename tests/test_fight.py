@@ -8,6 +8,8 @@ crit rate or the win rate looks right is validation/'s job.
 
 import json
 from pathlib import Path
+import random
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,8 +20,9 @@ from combat.fight import run_fight
 from combat.policy import choose_adversary_target, choose_pc_target
 from combat.report import FightResult
 from combat.rest import Rest
+from combat.session import Session
 from combat.state import MAX_FEAR, FightState
-from content.conditions import ON_A_GM_TURN, WHEN_THEY_ACT, Condition
+from content.conditions import BEFORE_AN_ACTION_ROLL, ON_A_GM_TURN, WHEN_THEY_ACT, Condition
 from dice.damage import DiceGroup
 from encounters.encounter import Encounter, Group
 
@@ -79,6 +82,265 @@ def _make_state(party=None, adversaries=None, **overrides) -> FightState:
         adversaries=adversaries if adversaries is not None else [_make_adversary()],
         **overrides,
     )
+
+
+def _play_tag_team(monkeypatch, initiator, partner, targets, faces, *, session=Session.FRESH):
+    monkeypatch.setattr(random, "choice", lambda options: options[0])
+    monkeypatch.setattr(random, "shuffle", lambda options: options.reverse())
+    bounds = []
+    faces = iter(faces)
+
+    def die(low, high):
+        bounds.append(high)
+        face = next(faces, low)
+        assert low <= face <= high
+        return face
+
+    monkeypatch.setattr(random, "randint", die)
+    encounter = SimpleNamespace(
+        name="Tag Team", spawn=lambda: ([initiator, partner], targets),
+        starting_spotlight=Side.PCS, starting_fear=0, rest=Rest.LONG, session=session,
+    )
+    return run_fight(encounter, logging=True), bounds
+
+
+def test_tag_team_hits_once_and_both_participants_gain_hope(monkeypatch):
+    initiator = _make_character(name="Leader", hope_marked=3)
+    partner = _make_character(name="Partner", hope_marked=0)
+    target = _make_adversary(hp_max=3, major_threshold=12, severe_threshold=15)
+    observed = []
+    monkeypatch.setattr("combat.fight.apply_on_party_attack_roll", lambda *args: observed.append(args))
+    fight, _ = _play_tag_team(monkeypatch, initiator, partner, [target], [10, 4, 9, 4, 8, 8])
+
+    assert fight.pc_actions == 1
+    assert target.hp_marked == 3
+    assert initiator.hope_marked == 1
+    assert partner.hope_marked == 1
+    assert len(observed) == 1
+
+
+@pytest.mark.parametrize(
+    "faces,hope,fear,stress",
+    [([4, 8, 7, 1], 0, 2, 1), ([5, 8, 8, 3], 1, 0, 1), ([2, 2, 10, 5], 1, 0, 0)],
+)
+def test_tag_team_shares_success_outcome_and_critical_benefits(monkeypatch, faces, hope, fear, stress):
+    leader = _make_character(hope_marked=3, stress_marked=1)
+    partner = _make_character(hope_marked=0, stress_marked=1)
+    target = _make_adversary(difficulty=12, hp_max=3, major_threshold=12, severe_threshold=15)
+    fight, _ = _play_tag_team(monkeypatch, leader, partner, [target], faces + [8, 8])
+
+    assert fight.pc_actions == 1
+    assert leader.hope_spent == 3
+    assert leader.hope_marked == partner.hope_marked == hope
+    assert fight.fear_gained == fear
+    assert leader.stress_marked == partner.stress_marked == stress
+
+
+def test_tag_team_chooses_an_affordable_damaging_spell_and_keeps_its_rider(monkeypatch):
+    leader = _make_character(
+        hope_marked=3, stress_marked=4, spellcast_trait="strength",
+        domain_cards_loadout=["Corrosive Projectile", "Bolt Beacon"],
+    )
+    partner = _make_character(hope_marked=0)
+    target = _make_adversary(difficulty=12, hp_max=5, severe_threshold=15)
+    monkeypatch.setattr("combat.fight.MAX_PC_ACTIONS", 1)
+    fight, dice = _play_tag_team(monkeypatch, leader, partner, [target], [10, 4, 9, 4, 6, 8])
+
+    assert dice == [12, 12, 12, 12, 6, 8]
+    assert target.hp_marked == 3
+    assert target.difficulty == 12  # The optional Stress cost would fill the track.
+    assert leader.hope_spent == 3
+    assert leader.stress_marked == 4
+    assert any("corrosive projectile" in event for event in fight.log)
+
+
+@pytest.mark.parametrize("hope,spell_used", [(3, False), (4, True)])
+def test_tag_team_pays_for_offensive_spells_only_after_reserving_initiation(monkeypatch, hope, spell_used):
+    leader = _make_character(
+        hope_marked=hope, spellcast_trait="agility", domain_cards_loadout=["Bolt Beacon"],
+    )
+    partner = _make_character(hope_marked=0)
+    target = _make_adversary(difficulty=6, hp_max=5)
+    monkeypatch.setattr("combat.fight.MAX_PC_ACTIONS", 1)
+    fight, _ = _play_tag_team(monkeypatch, leader, partner, [target], [10, 4, 9, 4, 6, 8])
+
+    assert leader.hope_spent == 3 + int(spell_used)
+    assert any("lights Test Adversary up" in event for event in fight.log) == spell_used
+
+
+@pytest.mark.parametrize(
+    "features,marked", [([], 3), (["Arcane Form"], 3), (["Arcane Form", "Only Bones"], 2)],
+)
+def test_tag_team_spells_ignore_defenses_when_choosing_and_apply_mixed_damage_once(
+    monkeypatch, features, marked,
+):
+    leader = _make_character(
+        hope_marked=3, spellcast_trait="strength", domain_cards_loadout=["Book of Ava"],
+    )
+    partner = _make_character(hope_marked=0)
+    target = _make_adversary(hp_max=5, major_threshold=8, severe_threshold=15, features=features)
+    monkeypatch.setattr("combat.fight.MAX_PC_ACTIONS", 1)
+    fight, dice = _play_tag_team(monkeypatch, leader, partner, [target], [10, 4, 9, 4, 6, 8])
+
+    assert dice == [12, 12, 12, 12, 10, 8]
+    assert target.hp_marked == marked
+    assert any("casts Power Push" in event for event in fight.log)
+
+
+def test_tag_team_area_spell_keeps_its_secondary_hits_and_riders(monkeypatch):
+    leader = _make_character(
+        hope_marked=3, spellcast_trait="strength", domain_cards_loadout=["Book of Tyfar"],
+    )
+    partner = _make_character(hope_marked=0)
+    main = _make_adversary(name="Main", hp_max=5, major_threshold=8, severe_threshold=15)
+    extra = _make_adversary(name="Extra", hp_max=5, major_threshold=8, severe_threshold=15)
+    monkeypatch.setattr("combat.fight.MAX_PC_ACTIONS", 1)
+    monkeypatch.setattr(random, "random", lambda: 0.1)
+    _, bounds = _play_tag_team(monkeypatch, leader, partner, [main, extra], [10, 4, 9, 4, 4, 4, 8])
+
+    assert bounds == [12, 12, 12, 12, 6, 6, 8]
+    assert (main.hp_marked, extra.hp_marked) == (3, 2)
+    assert main.stress_marked == extra.stress_marked == 1
+
+
+def test_tag_team_partners_can_take_the_next_spotlight_and_initiate_reciprocally(monkeypatch):
+    leader = _make_character(name="Leader", hope_marked=6)
+    partner = _make_character(name="Partner", hope_marked=6)
+    target = _make_adversary(hp_max=10, major_threshold=15, severe_threshold=20)
+    monkeypatch.setattr("combat.fight.MAX_PC_ACTIONS", 3)
+    fight, _ = _play_tag_team(
+        monkeypatch, leader, partner, [target],
+        [10, 4, 9, 4, 2, 2, 10, 4, 9, 4, 2, 2, 10, 4, 2],
+    )
+
+    assert [event for event in fight.log if "initiate a Tag Team Roll" in event] == [
+        "Leader and Partner initiate a Tag Team Roll against Test Adversary",
+        "Partner and Leader initiate a Tag Team Roll against Test Adversary",
+    ]
+    assert leader.hope_spent == partner.hope_spent == 3
+
+
+def test_tag_team_checks_costs_again_after_the_partners_before_roll_condition(monkeypatch):
+    leader = _make_character(hope_marked=3)
+    partner = _make_character(
+        hope_marked=0, stress_marked=4, spellcast_trait="strength",
+        domain_cards_loadout=["Chain Lightning"],
+    )
+    target = _make_adversary(hp_max=3, major_threshold=12, severe_threshold=15)
+
+    def exhaust(pc, fight, moment):
+        if moment == BEFORE_AN_ACTION_ROLL:
+            pc.mark_stress(1, fight)
+
+    def setup(pc, fight):
+        if pc is partner:
+            fight.apply_condition(pc, Condition("Exhausted", effect=exhaust))
+
+    monkeypatch.setattr("combat.fight.apply_fight_start", setup)
+    fight, bounds = _play_tag_team(monkeypatch, leader, partner, [target], [10, 4, 9, 4, 8, 8])
+
+    assert fight.pc_actions == 1
+    assert leader.hope_spent == 3
+    assert partner.stress_marked == 5
+    assert bounds == [12, 12, 12, 12, 8, 8]
+
+
+def test_continued_session_keeps_tactician_off_ordinary_rolls(monkeypatch):
+    leader = _make_character(hope_marked=3, domain_cards_loadout=["Tactician"])
+    partner = _make_character(hope_marked=0)
+    target = _make_adversary(hp_max=1)
+    fight, bounds = _play_tag_team(
+        monkeypatch, leader, partner, [target], [10, 4, 8], session=Session.CONTINUED,
+    )
+
+    assert bounds == [12, 12, 8]
+    assert leader.hope_spent == 0
+    assert not any("initiate a Tag Team Roll" in event for event in fight.log)
+
+
+@pytest.mark.parametrize("stress,dice,remaining", [(2, [20, 12, 12, 12], 2), (6, [20, 12, 12, 12], 5)])
+def test_tactician_does_not_claim_signature_move_unless_it_can_remove_vulnerable(
+    monkeypatch, stress, dice, remaining,
+):
+    leader = _make_character(
+        hope_marked=3, stress_marked=stress, community="Orderborne",
+        domain_cards_loadout=["Tactician", "Signature Move"],
+    )
+    partner = _make_character(hope_marked=0)
+    target = _make_adversary(hp_max=3, major_threshold=12, severe_threshold=15)
+    fight, bounds = _play_tag_team(monkeypatch, leader, partner, [target], [8, 4, 11, 3, 8, 8])
+
+    assert bounds[:4] == dice
+    assert leader.stress_marked == remaining
+    assert partner.stress_marked == 0
+    assert any("performs their signature move" in event for event in fight.log) == (stress == 6)
+    assert not any("is Dedicated" in event for event in fight.log)
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_tactician_changes_the_partners_own_hope_die(monkeypatch, both):
+    leader = _make_character(hope_marked=3, domain_cards_loadout=["Tactician"] if both else [])
+    partner = _make_character(hope_marked=0, domain_cards_loadout=["Tactician"])
+    target = _make_adversary(hp_max=3, major_threshold=12, severe_threshold=15)
+    _, bounds = _play_tag_team(monkeypatch, leader, partner, [target], [10, 4, 15, 3, 8, 8])
+    assert bounds[:4] == [20 if both else 12, 12, 20, 12]
+
+
+def test_signature_move_used_on_a_failed_tag_team_does_not_clear_stress(monkeypatch):
+    leader = _make_character(
+        hope_marked=3, stress_marked=6,
+        domain_cards_loadout=["Tactician", "Signature Move"],
+    )
+    partner = _make_character(hope_marked=0)
+    target = _make_adversary(hp_max=5)
+    monkeypatch.setattr("combat.fight.MAX_PC_ACTIONS", 1)
+    fight, _ = _play_tag_team(monkeypatch, leader, partner, [target], [1, 2, 4, 1])
+
+    assert leader.stress_marked == 6
+    assert target.hp_marked == 0
+    assert any("performs their signature move" in event for event in fight.log)
+
+
+@pytest.mark.parametrize("reason", ["already spent", "independent Vulnerable"])
+def test_tactician_is_the_fallback_if_signature_move_cannot_remove_vulnerable(monkeypatch, reason):
+    leader = _make_character(
+        hope_marked=3, stress_marked=6,
+        domain_cards_loadout=["Tactician", "Signature Move"],
+    )
+    partner = _make_character(hope_marked=0)
+    target = _make_adversary(hp_max=3, major_threshold=12, severe_threshold=15)
+
+    def setup(pc, fight):
+        if pc is leader:
+            if reason == "already spent":
+                fight.use_once_per_rest(pc, "Signature Move")
+            else:
+                fight.apply_condition(pc, Condition("Vulnerable"))
+
+    monkeypatch.setattr("combat.fight.apply_fight_start", setup)
+    fight, bounds = _play_tag_team(monkeypatch, leader, partner, [target], [10, 4, 9, 4, 8, 8])
+
+    assert bounds[:4] == [20, 12, 12, 12]
+    assert leader.stress_marked == 6
+    assert not any("performs their signature move" in event for event in fight.log)
+
+
+def test_saved_signature_move_works_on_the_later_ordinary_roll(monkeypatch):
+    leader = _make_character(
+        name="Leader", hope_marked=3, stress_marked=2,
+        domain_cards_loadout=["Tactician", "Signature Move"],
+    )
+    partner = _make_character(name="Partner", hope_marked=0)
+    target = _make_adversary(hp_max=10, major_threshold=15, severe_threshold=20)
+    monkeypatch.setattr("combat.fight.MAX_PC_ACTIONS", 3)
+    fight, bounds = _play_tag_team(
+        monkeypatch, leader, partner, [target],
+        [10, 4, 9, 4, 2, 2, 10, 4, 2, 10, 4, 2],
+    )
+
+    assert bounds == [20, 12, 12, 12, 8, 8, 12, 12, 8, 20, 12, 8]
+    assert leader.stress_marked == 1
+    assert sum("performs their signature move" in event for event in fight.log) == 1
 
 
 # --- Fear pool ---------------------------------------------------------------
@@ -274,6 +536,7 @@ def test_natural_familiar_holders_start_each_fight_with_their_own_familiar(
         groups=[Group("Jagged Knife Bandit", count=1, **FRAGILE, **HARMLESS)],
         rest=rest,
         starting_spotlight=spotlight,
+        session=Session.CONTINUED,
     )
 
     for _ in range(2):

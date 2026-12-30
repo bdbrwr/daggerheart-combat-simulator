@@ -240,7 +240,12 @@ class PlayerCharacter:
         if all of their Stress is marked. Unlike forced Stress, this never
         converts to HP - the move is simply off the table.
         """
-        return self.stress_marked + amount <= self.stress_max
+        from content.rolls import is_tag_team_participant, reserved_tag_team_stress
+
+        remaining = self.stress_max - self.stress_marked - amount
+        if amount > 0 and is_tag_team_participant(self):
+            return remaining > reserved_tag_team_stress(self)
+        return remaining >= 0
 
     def will_spend_stress(self, amount: int = 1) -> bool:
         """Whether this PC would *choose* to pay a Stress cost, not just whether

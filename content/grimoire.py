@@ -109,6 +109,7 @@ class Grimoire:
             return None
 
         cast.__name__ = f"cast_{self.card.lower().replace(' ', '_')}"
+        cast.offensive_members = lambda: (spell for _, spell in self._actions)
 
     def _register_free(self) -> None:
         if self._free_registered:

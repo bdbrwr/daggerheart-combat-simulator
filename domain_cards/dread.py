@@ -114,6 +114,8 @@ from content.registry import (
     severity_response,
     total_extra_damage,
 )
+from content.offense import DamageOffer, offensive_spell
+from content.rolls import is_tag_team_roll
 from content.spellcast import spellcast
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
@@ -163,6 +165,11 @@ def _pay_for_the_miss(caster: Holder, fight: Fight) -> None:
         "'within Far range' - no positions are tracked, so this always reaches",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(caster.proficiency, BLIGHTING_HOPE_DIE),),
+    fear_dice=(DiceGroup(caster.proficiency, BLIGHTING_FEAR_DIE),),
+    damage_bonus=BLIGHTING_MODIFIER,
+))
 def blighting_strike(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Blighting Strike (Dread, level 1). The spell that prefers rolling badly.
 
@@ -194,7 +201,7 @@ def blighting_strike(caster: Holder, target, fight: Fight) -> AttackResult | Non
     if fight is None:
         return None
 
-    attack_roll = spellcast(caster, target, fight)
+    attack_roll = yield spellcast(caster, target, fight)
     if attack_roll is None:
         return None
 
@@ -213,7 +220,7 @@ def blighting_strike(caster: Holder, target, fight: Fight) -> AttackResult | Non
         modifier=BLIGHTING_MODIFIER,
         is_critical=attack_roll.is_critical,
     )
-    marked = target.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC)
+    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
 
     if not target.is_defeated:
         fight.set_token(target, BLIGHTED, 1)
@@ -559,6 +566,12 @@ SIPHON_ESSENCE_HP_MARKED = 2
         "reaches",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(caster.proficiency, SIPHON_DIE),),
+    fear_dice=(DiceGroup(caster.proficiency + 1, SIPHON_DIE),),
+    damage_bonus=SIPHON_MODIFIER, limited_uses=1,
+) if caster.hp_marked >= SIPHON_ESSENCE_HP_MARKED
+    and fight.can_use_once_per_rest(caster, SIPHON_ESSENCE, long=True) else None)
 def siphon_essence(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Siphon Essence (Dread, level 2). Take the damage dealt and keep it.
 
@@ -596,7 +609,7 @@ def siphon_essence(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not fight.can_use_once_per_rest(caster, SIPHON_ESSENCE, long=True):
         return None
 
-    attack_roll = spellcast(caster, target, fight)
+    attack_roll = yield spellcast(caster, target, fight)
     if attack_roll is None:
         return None
 
@@ -615,7 +628,7 @@ def siphon_essence(caster: Holder, target, fight: Fight) -> AttackResult | None:
         modifier=SIPHON_MODIFIER,
         is_critical=attack_roll.is_critical,
     )
-    marked = target.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC)
+    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
     caster.clear_hp(marked)
     fight.note(
         f"{caster.name} siphons {target.name} for {damage_roll.total}, "
@@ -1689,6 +1702,11 @@ DAMNATION_DIE = 20
         "the field the target's death carries to",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(caster.stress_max - caster.stress_marked - 1, DAMNATION_DIE),),
+    stress_cost=caster.stress_max - caster.stress_marked - 1,
+    delayed_stress_cost=caster.stress_max - caster.stress_marked - 1,
+) if caster.stress_marked + 1 < caster.stress_max else None)
 def damnation(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Damnation (Dread, level 9). A d20 a Stress, and the field feels it die.
 
@@ -1714,10 +1732,10 @@ def damnation(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """
     if fight is None:
         return None
-    if not caster.will_spend_stress(1):
+    if not is_tag_team_roll(caster) and not caster.will_spend_stress(1):
         return None
 
-    attack_roll = spellcast(caster, target, fight)
+    attack_roll = yield spellcast(caster, target, fight)
     if attack_roll is None:
         return None
     if not attack_roll.is_success:
@@ -1733,7 +1751,7 @@ def damnation(caster: Holder, target, fight: Fight) -> AttackResult | None:
         + total_extra_damage(caster, target, attack_roll, fight),
         is_critical=attack_roll.is_critical,
     )
-    marked = target.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC)
+    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
     fight.note(
         f"{caster.name} damns {target.name} with {dice} d20s for {damage_roll.total}"
     )

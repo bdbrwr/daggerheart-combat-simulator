@@ -30,7 +30,7 @@ import random
 from typing import NamedTuple
 
 from .registry import Fight, Holder, total_help_bonus
-from .rolls import EXPERIENCE_HOPE_FLOOR
+from .rolls import EXPERIENCE_HOPE_FLOOR, is_tag_team_roll
 
 __all__ = ["HELP_DIE", "Help", "NO_HELP", "help_with_roll"]
 
@@ -82,7 +82,7 @@ def help_with_roll(roller: Holder, fight: Fight = None) -> Help:
     `_next_pc` picks at random: the order an encounter listed the party in
     carries no meaning and must never decide an outcome.
     """
-    if fight is None:
+    if fight is None or is_tag_team_roll(roller):
         return NO_HELP
 
     willing = [

@@ -5,11 +5,12 @@ from dataclasses import replace
 from dice.duality import roll_duality
 
 from .help import help_with_roll
+from .rolls import is_tag_team_roll
 from .registry import (
     Fight,
     Holder,
     granted_action_roll_advantage,
-    hope_die_for,
+    hope_die_choice_for,
     remake_action_roll,
     total_roll_bonus,
     total_spellcast_bonus,
@@ -19,7 +20,8 @@ __all__ = ["spellcast", "trait_action_roll"]
 
 
 def spellcast(
-    caster: Holder, target, fight: Fight = None, *, difficulty: int | None = None
+    caster: Holder, target, fight: Fight = None, *, difficulty: int | None = None,
+    area: bool = False,
 ):
     """Make an explicit Spellcast Roll, or decline if the caster has no trait."""
     return _action_roll(
@@ -27,7 +29,7 @@ def spellcast(
         target,
         fight,
         getattr(caster, "spellcast_trait", ""),
-        difficulty,
+        None if area and is_tag_team_roll(caster) else difficulty,
         is_spellcast=True,
     )
 
@@ -56,7 +58,7 @@ def _action_roll(actor, target, fight, trait, difficulty, *, is_spellcast):
         modifier += total_spellcast_bonus(actor, target, fight)
     modifier += helped.bonus
     against = target.difficulty if difficulty is None else difficulty
-    hope_die = hope_die_for(actor, fight)
+    hope_die = hope_die_choice_for(actor, fight)
     advantage_state = granted_action_roll_advantage(actor, target, fight)
 
     def roll():

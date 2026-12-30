@@ -47,6 +47,7 @@ from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
 from combat.results import AttackResult
 from combat.state import FightState
+from combat.tag_team import INITIATION_COST, TAG_TEAM, try_tag_team
 import random
 from dataclasses import replace
 
@@ -64,7 +65,7 @@ from content import (
     forced_adversary_target,
     forced_party_target,
     granted_attack_advantage,
-    hope_die_for,
+    hope_die_choice_for,
     is_immune_to,
     move_is_rescinded,
     remake_action_roll,
@@ -284,7 +285,10 @@ def take_pc_turn(pc: PlayerCharacter, state: FightState) -> AttackResult | None:
         return None
 
     result = _make_the_roll(pc, target, state)
-    if result is None or result.damage_roll is not None or not result.made_an_attack:
+    if (
+        result is None or result.damage_roll is not None or not result.made_an_attack
+        or result.tag_team_rolls
+    ):
         return result
     if not move_is_rescinded(pc, result.attack_roll, state):
         return result
@@ -437,7 +441,7 @@ def _search_for_hidden(pc: PlayerCharacter, state: FightState) -> AttackResult |
                     if state.disadvantaged_on(pc, trait)
                     else AdvantageState.NONE
                 ),
-                hope_die=hope_die_for(pc, state),
+                hope_die=hope_die_choice_for(pc, state),
                 help_dice=help_offered.dice,
                 trait=trait,
             )
@@ -520,6 +524,14 @@ def _make_the_roll(
     options = action_options(pc)
     if pc.primary_weapon and not state.cannot_swing(pc):
         options = options + [swing_the_weapon]
+    if (
+        pc.hope_marked >= INITIATION_COST and len(state.conscious_party) > 1
+        and state.can_use_once_per_session(pc, TAG_TEAM)
+        and id(pc) not in state.temporary_allies
+    ):
+        options.append(lambda actor, target, fight: try_tag_team(
+            actor, target, fight, _experience_bonus,
+        ))
     random.shuffle(options)
 
     # Recorded *before* the attack resolves rather than after it. Nothing that
@@ -547,6 +559,8 @@ def _make_the_roll(
         # the pass moves on rather than coming back to them.
         return None
 
+    if result.tag_team_rolls:
+        return result
     if result.damage_roll is not None:
         apply_on_hit(pc, target, result, state)
         # And content another PC put *on* this one, which the holder-scoped call

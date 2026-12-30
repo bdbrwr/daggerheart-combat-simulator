@@ -64,10 +64,13 @@ from content.aoe import (
     targets_in_area,
 )
 from content.damage_types import damage_type_named
+from content.conditions import UNNERVED, VULNERABLE
+from content.names import canonical
 from content.registry import (
     character_sheet_effect,
     Fight,
     Holder,
+    HopeDieOffer,
     action,
     ally_damage_reduction,
     ally_extra_damage,
@@ -79,6 +82,7 @@ from content.registry import (
     extra_damage,
     help_bonus,
     hope_die,
+    is_immune_to,
     insignificant_combat_effect,
     movement_effect,
     no_combat_effect,
@@ -86,6 +90,7 @@ from content.registry import (
     on_roll,
     out_of_combat_ability,
     severity_response,
+    tag_team_hope_die,
 )
 from content.rolls import EXPERIENCE_HOPE_FLOOR
 from content.spellcast import trait_action_roll
@@ -297,16 +302,13 @@ def brace(
 # --- Tactician ---------------------------------------------------------------
 
 
-@help_bonus(
-    TACTICIAN,
-    unmodelled=[
-        "'When making a Tag Team Roll, you can roll a d20 as your Hope Die' - "
-        "Tag Team Rolls are not modelled. They cost 3 Hope, are limited to one "
-        "per player per session, and resolve *two* PCs' actions off one chosen "
-        "roll, which the spotlight loop has no shape for - a spotlight resolves "
-        "into exactly one action. A known gap rather than a dismissal",
-    ],
-)
+@tag_team_hope_die(TACTICIAN)
+def tactician_hope_die(holder: Holder, fight: Fight) -> HopeDieOffer:
+    """A free d20 for either participant, ahead of limited die swaps."""
+    return HopeDieOffer(20, priority=1)
+
+
+@help_bonus(TACTICIAN)
 def tactician(helper: Holder, roller: Holder, fight: Fight = None) -> int:
     """Tactician (Bone, level 3). Returns what the helper's Experience adds.
 
@@ -584,6 +586,24 @@ def signature_move(holder: Holder, fight: Fight) -> int | None:
     return SIGNATURE_MOVE_DIE
 
 
+@tag_team_hope_die(SIGNATURE_MOVE)
+def signature_move_tag_team(holder: Holder, fight: Fight) -> HopeDieOffer | None:
+    if (
+        fight is None or holder.stress_marked <= 0
+        or not fight.can_use_once_per_rest(holder, SIGNATURE_MOVE)
+    ):
+        return None
+    removes_vulnerable = (
+        holder.stress_marked == holder.stress_max
+        and not is_immune_to(holder, VULNERABLE, fight)
+        and not any(fight.has_condition(holder, name) for name in UNNERVED)
+    )
+    return HopeDieOffer(
+        SIGNATURE_MOVE_DIE, priority=2 if removes_vulnerable else 0,
+        commit=lambda: signature_move(holder, fight),
+    )
+
+
 @on_roll(SIGNATURE_MOVE)
 def signature_move_clears(holder: Holder, roll, fight: Fight) -> None:
     """The Stress a successful signature move clears.
@@ -591,17 +611,12 @@ def signature_move_clears(holder: Holder, roll, fight: Fight) -> None:
     Registered on the same name as the die swap above, which is how one card
     reaches two hooks - the arrangement Ferocity and Boost already use.
 
-    **Which roll this was is read off the roll itself**, through the Hope Die's
-    size, rather than through a token the swap left behind. `DualityRollResult`
-    records what each die was rolled on (added for Support Tank), and nothing else
-    in the project swaps to a d20, so the size identifies the roll exactly. A
-    token would have been wrong here: `hope_die_for` is asked at roll sites this
-    hook never hears about, so one set on a Reaction Roll would sit there and pay
-    out on the next action roll instead.
+    Read the supplying effect, not the die size. A Tag Team participant can
+    borrow the other PC's result without borrowing their die override.
     """
     if fight is None or roll is None:
         return
-    if roll.hope_die_sides != SIGNATURE_MOVE_DIE or not roll.is_success:
+    if roll.hope_die_source != canonical(SIGNATURE_MOVE) or not roll.is_success:
         return
     if holder.stress_marked <= 0:
         return
@@ -777,6 +792,7 @@ CRUEL_PRECISION = "Cruel Precision"
 
 @damage_bonus(
     CRUEL_PRECISION,
+    projection=True,
     unmodelled=[
         "'with a **weapon**' - `damage_bonus` is holder-scoped and is asked "
         "wherever a PC's damage bonus is worked out, which in practice is the "

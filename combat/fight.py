@@ -20,6 +20,7 @@ combat/policy.py. This module only decides who is acting and when the fight
 is over.
 """
 
+from dataclasses import replace
 import random
 
 from combat.common import FightOutcome, Side
@@ -185,7 +186,12 @@ def _take_pc_spotlight(state: FightState) -> None:
     # condition from `apply_on_roll`, which runs afterwards - so a cloak raised off
     # an attack spell is not broken by the very attack that raised it.
     if result is not None and result.made_an_attack:
-        state.expire_conditions(pc, WHEN_THEY_ATTACK, narrate=True)
+        for actor, _ in result.tag_team_rolls or ((pc, None),):
+            if actor is not pc:
+                state.apply_condition_effects(actor, WHEN_THEY_ACT)
+            state.expire_conditions(actor, WHEN_THEY_ATTACK, narrate=True)
+            if actor is not pc:
+                state.expire_conditions(actor, WHEN_THEY_ACT, narrate=True)
 
     # "Until they next act" ends *after* the acting, so a PC knocked over is
     # still Vulnerable for the action that gets them back up - which is the whole
@@ -203,7 +209,15 @@ def _take_pc_spotlight(state: FightState) -> None:
     # the Hope it hands the PC, the Fear it hands the GM, and whether the party
     # keeps the spotlight all follow from the same answer.
     roll = converted_party_roll(pc, result.attack_roll, state)
-    _apply_duality_outcome(pc, roll, state)
+    if result.tag_team_rolls:
+        for actor, personal in result.tag_team_rolls:
+            applied = replace(
+                roll, trait=personal.trait, is_spellcast=personal.is_spellcast,
+                hope_die_source=personal.hope_die_source,
+            )
+            _apply_duality_outcome(actor, applied, state, notify_allies=actor is pc)
+    else:
+        _apply_duality_outcome(pc, roll, state)
 
     # GM-side content that only watches the party roll - the Head Guard's
     # countdown ticks on every PC attack roll. After the conversion, so both see
@@ -251,7 +265,7 @@ def _next_pc(state: FightState):
     return random.choice(waiting)
 
 
-def _apply_duality_outcome(pc, roll, state: FightState) -> None:
+def _apply_duality_outcome(pc, roll, state: FightState, *, notify_allies=True) -> None:
     """Hand out the Hope or Fear the roll generated.
 
     Both Hope outcomes give the PC a Hope whether the roll succeeded or not,
@@ -266,7 +280,8 @@ def _apply_duality_outcome(pc, roll, state: FightState) -> None:
     # And content another PC carries that watches *this* one's roll, which the
     # holder-scoped call above can't reach - Valor's Lean on Me consoles an ally
     # who just failed. Asked party-wide; nothing here knows what any of it is.
-    apply_ally_on_roll(pc, roll, state)
+    if notify_allies:
+        apply_ally_on_roll(pc, roll, state)
 
     if roll.outcome is DualityOutcome.CRIT:
         pc.gain_hope(1)

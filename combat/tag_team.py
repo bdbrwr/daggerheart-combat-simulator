@@ -1,0 +1,263 @@
+"""Selecting, rolling, and resolving a pair of offensive actions."""
+
+from dataclasses import replace
+from itertools import product
+import random
+
+from combat.results import AttackResult
+from content.conditions import BEFORE_AN_ACTION_ROLL
+from content.damage_types import damage_type_named, types_in
+from content.offense import OffensiveOption, finish_attack
+from content.registry import (
+    adjust_damage_pool,
+    apply_ally_on_hit,
+    apply_attack_missed,
+    apply_before_attacked,
+    apply_on_attacked,
+    apply_on_hit,
+    DamagePool,
+    forced_party_target,
+    offensive_spell_options,
+    preview_tag_team_hope_die,
+    projected_roll_bonus,
+    projected_weapon_damage_bonus,
+    total_live_difficulty_bonus,
+)
+from content.rolls import (
+    EXPERIENCE_HOPE_FLOOR, clear_experience_utilised, participating_in_tag_team,
+    rolling_tag_team_component,
+)
+from dice.common import AdvantageState
+from dice.damage import DamageRollResult, DiceGroup
+from dice.duality import DualityOutcome
+from items.weapons import staged_weapon_attack
+
+TAG_TEAM = "Tag Team Roll"
+INITIATION_COST = 3
+
+
+def _weapon_option(pc, target, fight, available_hope, experience_bonus):
+    if not pc.primary_weapon or fight.cannot_swing(pc):
+        return None
+    weapon = pc.equipped_primary_weapon
+    experience = max((entry["modifier"] for entry in pc.experiences), default=0)
+    uses_experience = bool(pc.experiences) and available_hope >= EXPERIENCE_HOPE_FLOOR
+    pool = adjust_damage_pool(
+        pc, weapon,
+        DamagePool([DiceGroup(pc.proficiency, weapon.damage_die)], 0, weapon.damage_modifier),
+        fight, names=weapon.named_features,
+    )
+    extra_damage, stress_cost = projected_weapon_damage_bonus(pc, target, fight)
+    return OffensiveOption(
+        start=lambda: staged_weapon_attack(
+            pc, weapon, target, fight=fight, tag_team=True,
+            bonus=experience_bonus(pc, fight),
+        ),
+        modifier=pc.traits[weapon.trait]
+        + projected_roll_bonus(pc, target, fight, weapon.trait)
+        + projected_roll_bonus(pc, target, fight, weapon.trait, names=weapon.named_features)
+        + (experience if uses_experience else 0),
+        difficulty=target.difficulty + total_live_difficulty_bonus(target, pc, fight),
+        dice=tuple(pool.dice_groups), damage_bonus=pool.modifier + extra_damage,
+        drop_lowest=pool.drop_lowest,
+        advantage=(
+            AdvantageState.DISADVANTAGE
+            if fight.disadvantaged_on(pc, weapon.trait) or fight.is_hidden(target)
+            else AdvantageState.NONE
+        ),
+        hope_cost=int(uses_experience), stress_cost=stress_cost, weapon=weapon,
+        hope_die=preview_tag_team_hope_die(pc, fight),
+    )
+
+
+def _options(pc, target, fight, hope, experience_bonus):
+    weapon = _weapon_option(pc, target, fight, hope, experience_bonus)
+    if weapon is not None:
+        yield weapon
+    for option in offensive_spell_options(pc, target, fight, hope=hope):
+        if (
+            option.hope_cost <= hope
+            and (not option.stress_cost or pc.stress_marked + option.stress_cost < pc.stress_max)
+            and option.fear_cost <= fight.fear
+        ):
+            yield replace(option, hope_die=preview_tag_team_hope_die(pc, fight))
+
+
+def _expected_damage(options):
+    left, right = options
+    left_damage, right_damage = left.damage, right.damage
+    if left.reaction_scale or right.reaction_scale:
+        left_distribution = dict(left.roll_distribution)
+        right_distribution = dict(right.roll_distribution)
+        cumulative_left = cumulative_right = previous = ev = 0.0
+        outcome_index = {1: 1, 2: 0, 3: 2}
+        for rank in sorted(left_distribution.keys() | right_distribution.keys()):
+            cumulative_left += left_distribution.get(rank, 0)
+            cumulative_right += right_distribution.get(rank, 0)
+            through = cumulative_left * cumulative_right
+            category, total = rank
+            if category:
+                index = outcome_index[category]
+                scaled_left = left_damage[index] * (
+                    left.reaction_scale(total) if left.reaction_scale else 1
+                )
+                scaled_right = right_damage[index] * (
+                    right.reaction_scale(total) if right.reaction_scale else 1
+                )
+                ev += (through - previous) * (scaled_left + scaled_right)
+            previous = through
+        return ev
+
+    # A category wins when both rolls are in that category or below, minus
+    # the cases where both are strictly below it.
+    left_chances, right_chances = left.chances, right.chances
+    previous = left_chances[0] * right_chances[0]
+    h1, f1, c1 = left_damage
+    h2, f2, c2 = right_damage
+    ev = 0
+    for index, damage in enumerate((f1 + f2, h1 + h2, c1 + c2), start=1):
+        through = sum(left_chances[:index + 1]) * sum(right_chances[:index + 1])
+        ev += (through - previous) * damage
+        previous = through
+    return ev
+
+
+def _rank_pair(options):
+    return (
+        round(_expected_damage(options), 12),
+        -sum(option.limited_uses for option in options),
+        -sum(option.hope_cost for option in options),
+        -sum(option.stress_cost for option in options),
+    )
+
+
+def _roll_rank(roll):
+    return roll.is_critical, bool(roll.is_success), roll.outcome is DualityOutcome.HOPE, roll.total
+
+
+def _main_offer(attack, roll, target, fight):
+    """Advance to the damage against the main target, if there is any."""
+    try:
+        offer = attack.send(roll)
+        while offer.target is not target or not roll.is_success:
+            marked = offer.apply(fight) if offer.target is not target else 0
+            offer = attack.send(marked)
+        return offer, None
+    except StopIteration as finished:
+        return None, finished.value
+
+
+def try_tag_team(initiator, target, fight, experience_bonus):
+    if (
+        initiator.hope_marked < INITIATION_COST
+        or id(initiator) in fight.temporary_allies
+        or fight.cannot_act(initiator)
+        or not fight.can_use_once_per_session(initiator, TAG_TEAM)
+        or target.is_defeated
+    ):
+        return None
+
+    own = list(_options(
+        initiator, target, fight, initiator.hope_marked - INITIATION_COST, experience_bonus,
+    ))
+    if not own:
+        return None
+    pairings = []
+    for partner in fight.conscious_party:
+        if partner is initiator or id(partner) in fight.temporary_allies or fight.cannot_act(partner):
+            continue
+        forced = forced_party_target(partner, fight)
+        if forced is not None and forced is not target:
+            continue
+        options = _options(partner, target, fight, partner.hope_marked, experience_bonus)
+        pairs = [
+            pair for pair in product(own, options)
+            if sum(option.fear_cost for option in pair) <= fight.fear
+        ]
+        if pairs:
+            pairings.append((partner, pairs))
+    if not pairings:
+        return None
+
+    partner, _ = random.choice(pairings)
+    clear_experience_utilised(partner, fight)
+    fight.apply_condition_effects(partner, BEFORE_AN_ACTION_ROLL)
+    if not partner.is_conscious or fight.cannot_act(partner):
+        return None
+
+    # A before-roll condition can change affordability. Nothing has been
+    # committed yet, so re-check and choose on the state the two will roll in.
+    own = _options(initiator, target, fight, initiator.hope_marked - INITIATION_COST, experience_bonus)
+    other = _options(partner, target, fight, partner.hope_marked, experience_bonus)
+    ranked = [
+        (_rank_pair(pair), pair) for pair in product(own, other)
+        if sum(option.fear_cost for option in pair) <= fight.fear
+    ]
+    if not ranked:
+        return None
+    best = max(rank for rank, _ in ranked)
+    pair = random.choice([pair for rank, pair in ranked if rank == best])
+
+    fight.use_once_per_session(initiator, TAG_TEAM)
+    initiator.spend_hope(INITIATION_COST)
+    fight.note(f"{initiator.name} and {partner.name} initiate a Tag Team Roll against {target.name}")
+    with participating_in_tag_team(target, initiator, partner):
+        return _resolve(initiator, partner, pair, target, fight)
+
+
+def _resolve(initiator, partner, pair, target, fight):
+    participants = initiator, partner
+    armed = min(
+        ((pc, option.weapon) for pc, option in zip(participants, pair) if option.weapon),
+        key=lambda entry: entry[1].range != "Melee", default=None,
+    )
+    if armed is not None:
+        apply_before_attacked(target, *armed, fight)
+    attacks = []
+    rolled = []
+    for pc, option in zip(participants, pair):
+        with rolling_tag_team_component(pc, option.delayed_stress_cost):
+            attack = option.start()
+            rolled.append(next(attack))
+        attacks.append(attack)
+    shared = max(rolled, key=_roll_rank)
+    rolls = tuple(
+        replace(shared, trait=own.trait, is_spellcast=own.is_spellcast,
+                hope_die_source=own.hope_die_source)
+        for own in rolled
+    )
+    pending = tuple(
+        _main_offer(attack, roll, target, fight)
+        for attack, roll in zip(attacks, rolls, strict=True)
+    )
+    offers = [offer for offer, _ in pending if offer is not None]
+    amount = sum(offer.amount for offer in offers)
+    kinds = frozenset().union(*(types_in(damage_type_named(offer.damage_type)) for offer in offers))
+    marked = 0
+    kind = None
+    damage = None
+    if offers:
+        kind = next(iter(kinds)) if len(kinds) == 1 else kinds or None
+        marked = target.take_damage(amount, fight, damage_type=kind, require_all_types=True)
+        damage = DamageRollResult([], [], amount)
+
+    for pc, attack, (offer, result) in zip(participants, attacks, pending, strict=True):
+        if offer is not None:
+            result = finish_attack(attack, marked, fight)
+        if result is not None and result.damage_roll is not None:
+            apply_on_hit(pc, target, result, fight)
+            apply_ally_on_hit(pc, target, result, fight)
+
+    if armed is not None:
+        attacker, armed_with = armed
+        if offers:
+            apply_on_attacked(target, attacker, armed_with, amount, marked, fight)
+        elif not shared.is_success:
+            apply_attack_missed(target, attacker, shared, fight)
+    if offers:
+        fight.note(f"Tag Team hits {target.name} for {amount} ({marked} HP marked)")
+    elif shared.is_success:
+        fight.note(f"Tag Team succeeds without dealing damage to {target.name}")
+    else:
+        fight.note(f"Tag Team misses {target.name} ({shared})")
+    return AttackResult(shared, damage, marked, kind, tag_team_rolls=tuple(zip(participants, rolls)))

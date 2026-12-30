@@ -75,7 +75,7 @@ from content.registry import (
     damage_typing,
     death_move_ward,
     free,
-    hope_die_for,
+    hope_die_choice_for,
     no_combat_effect,
     on_hit,
     on_targeted,
@@ -84,6 +84,7 @@ from content.registry import (
     severity_response,
     total_extra_damage,
 )
+from content.offense import DamageOffer, area_damage, offensive_area, offensive_spell
 from content.spellcast import spellcast
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
@@ -493,7 +494,7 @@ def healing_hands(caster: Holder, target, fight: Fight) -> AttackResult | None:
     roll = roll_duality(
         modifier=caster.traits[trait] + helped.bonus,
         difficulty=HEALING_HANDS_DIFFICULTY,
-        hope_die=hope_die_for(caster, fight),
+        hope_die=hope_die_choice_for(caster, fight),
         help_dice=helped.dice,
         trait=trait,
     )
@@ -527,6 +528,10 @@ def _who_needs_it(caster: Holder, fight: Fight):
         "the Vulnerable the same clause applies",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(DiceGroup(caster.proficiency, BOLT_BEACON_DIE),),
+    damage_bonus=BOLT_BEACON_MODIFIER, hope_cost=1,
+))
 def bolt_beacon(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Bolt Beacon (Splendor, level 1).
 
@@ -551,7 +556,7 @@ def bolt_beacon(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not caster.can_spend_hope(1):
         return None
 
-    attack_roll = spellcast(caster, target, fight)
+    attack_roll = yield spellcast(caster, target, fight)
     if attack_roll is None:
         return None
 
@@ -565,9 +570,7 @@ def bolt_beacon(caster: Holder, target, fight: Fight) -> AttackResult | None:
         modifier=BOLT_BEACON_MODIFIER,
         is_critical=attack_roll.is_critical,
     )
-    marked = target.take_damage(
-        damage_roll.total, fight, damage_type=DamageType.MAGIC
-    )
+    marked = yield DamageOffer(target, damage_roll.total, DamageType.MAGIC)
 
     if not target.is_defeated:
         fight.apply_condition(
@@ -1529,6 +1532,18 @@ SUNLIGHT_STRUCK_MODIFIER = 5
         "and nothing is behind the caster",
     ],
 )
+@offensive_spell(lambda caster, target, fight, hope: dict(
+    dice=(), hope_cost=1,
+    alternate_damage=tuple(
+        (SUNLIGHT_DIFFICULTY - 1) / 20
+        * (SUNLIGHT_STRUCK_DICE * ((SUNLIGHT_STRUCK_DIE + 1) / 2 + crit * SUNLIGHT_STRUCK_DIE)
+           + SUNLIGHT_STRUCK_MODIFIER)
+        + (21 - SUNLIGHT_DIFFICULTY) / 20
+        * (SUNLIGHT_SAVED_DICE * ((SUNLIGHT_SAVED_DIE + 1) / 2 + crit * SUNLIGHT_SAVED_DIE)
+           + SUNLIGHT_SAVED_MODIFIER)
+        for crit in (0, 0, 1)
+    ),
+))
 def stunning_sunlight(caster: Holder, target, fight: Fight) -> AttackResult | None:
     """Stunning Sunlight (Splendor, level 8). A Hope apiece to burn the Far band.
 
@@ -1564,11 +1579,11 @@ def stunning_sunlight(caster: Holder, target, fight: Fight) -> AttackResult | No
     if fight is None or caster.hope_marked <= 0:
         return None
 
-    area = targets_in_area(Range.FAR, fight.living_adversaries)
+    area = offensive_area(caster, target, Range.FAR, fight)
     if not area:
         return None
 
-    attack_roll = spellcast(caster, target, fight, difficulty=area_difficulty(area))
+    attack_roll = yield spellcast(caster, target, fight, difficulty=area_difficulty(area), area=True)
     if attack_roll is None:
         return None
 
@@ -1601,10 +1616,10 @@ def stunning_sunlight(caster: Holder, target, fight: Fight) -> AttackResult | No
         # A flat d20 against the printed Difficulty; see `dice/d20.py` for why the
         # number is passed as `evasion`.
         if roll_d20(evasion=SUNLIGHT_DIFFICULTY).is_success:
-            damage.deal(adversary, saved.total, fight, damage_type=DamageType.MAGIC)
+            yield from area_damage(damage, adversary, saved.total, DamageType.MAGIC)
             continue
 
-        damage.deal(adversary, struck.total, fight, damage_type=DamageType.MAGIC)
+        yield from area_damage(damage, adversary, struck.total, DamageType.MAGIC)
         if not adversary.is_defeated:
             fight.apply_condition(adversary, stunned_by(caster))
             stunned += 1
