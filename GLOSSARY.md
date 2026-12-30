@@ -118,6 +118,29 @@ given PC **Barely survived** or **Made a death move and survived**, and that
 the party suffered a **Total party kill**. Report these separately rather than
 combining them into a score.
 
+### Combat rolls
+
+See [Roll types](SIMULATION-RULES.md#roll-types) for the full taxonomy and
+which rolls the simulator models.
+
+**PC Action Roll**:
+A PC's Duality Dice roll to resolve an action under the **Spotlight**.
+
+**Trait Roll**:
+A **PC Action Roll** for an ordinary check using a named character trait.
+_Avoid_: Ability check, trade roll
+
+**Attack Roll**:
+A roll to determine whether an attack hits, distinct from the roll that
+determines how much damage it deals.
+
+**Spellcast Roll**:
+A **PC Action Roll** to resolve magic using the PC's Spellcast trait. It is
+also an **Attack Roll** when the cast is meant to deal damage.
+
+**Reaction Roll**:
+A roll made in response to an effect, not an action under the **Spotlight**.
+
 ### Simulation scope
 
 **Simulation policy**:
