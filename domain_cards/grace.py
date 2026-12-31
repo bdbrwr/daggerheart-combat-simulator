@@ -989,13 +989,10 @@ ENCORE_VAULTED = "Encore vaulted"
 
 @ally_on_hit(
     ENCORE,
+    copies_attack=True,
     unmodelled=[
         "'an ally within Close range' - no positions are tracked, so the encore "
         "always reaches whoever just landed a blow",
-        "The copy is typed off the **ally's** weapon, since it is their damage "
-        "being repeated - the reading Whirlwind's splash already takes. An ally "
-        "whose hit came from a card that rolled its own dice carries no weapon "
-        "type, and the copy is then untyped, which matches no resistance",
     ],
 )
 def encore(holder: Holder, attacker, target, result, fight: Fight = None) -> None:
@@ -1028,7 +1025,10 @@ def encore(holder: Holder, attacker, target, result, fight: Fight = None) -> Non
         return
     if fight.token_count(holder, ENCORE_VAULTED):
         return
-    if result.damage_roll is None or target.is_defeated:
+    hit = result.copyable_hit
+    if hit is None or not hit.got_through:
+        return
+    if not any(enemy is target for enemy in fight.living_adversaries):
         return
 
     roll = spellcast(holder, target, fight, attack=True)
@@ -1038,10 +1038,8 @@ def encore(holder: Holder, attacker, target, result, fight: Fight = None) -> Non
     if not roll.is_success:
         return
 
-    repeated = result.damage_roll.total
-    target.take_damage(
-        repeated, fight, damage_type=getattr(attacker, "weapon_damage_type", None)
-    )
+    repeated = hit.amount
+    target.take_damage(repeated, fight, damage_type=hit.damage_type)
     fight.note(
         f"{holder.name} calls for an encore, and {target.name} takes {repeated} again"
     )

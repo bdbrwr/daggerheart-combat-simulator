@@ -6,6 +6,7 @@ from dice.common import AdvantageState, combined
 from dice.damage import DiceGroup, roll_damage
 
 from .aoe import targets_beaten
+from .damage_types import rolled_damage_type
 from .offense import DamageOffer
 from .registry import (
     DamagePool,
@@ -213,14 +214,21 @@ class PCAttack:
             return replace(damage, is_critical=False)
         return damage
 
-    def deal_rolled(self, target, damage, damage_type, *, tally, use_fight=True):
-        """Apply one target's share of an unaltered area damage roll."""
-        amount = self.damage_against(target, damage).total
-        yield from self.deal(target, amount, damage_type, tally=tally, use_fight=use_fight)
+    def deal_rolled(self, target, damage, damage_type, *, tally=None, use_fight=True):
+        """Deal a rolled hit with its base type and all typed bonus dice."""
+        if tally is not None:
+            damage = self.damage_against(target, damage)
+        return (yield from self.deal(
+            target, damage.total, rolled_damage_type(damage_type, damage),
+            tally=tally, use_fight=use_fight,
+        ))
 
     def deal(self, target, amount, damage_type, *, tally=None, friendly=False, use_fight=True):
         unmarked = target.hp_unmarked
-        marked = yield DamageOffer(target, amount, damage_type, use_fight)
+        marked = yield DamageOffer(
+            target, amount, damage_type, use_fight,
+            single_target_attack=self.area is None and tally is None and not self.tag_team,
+        )
         if tally is not None:
             tally.record(marked, unmarked, friendly=friendly)
         self.after_damage(target, amount, marked)

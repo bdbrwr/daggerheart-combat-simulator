@@ -13,6 +13,7 @@ Read [README.md](README.md) for what the simulator does and how to run it. This 
 - Keep each piece of content's effect and usage conditions together in its definition under `domain_cards/` or `features/`. Dispatch through [content/registry.py](content/registry.py) rather than adding name-specific branches to the engine. Use [content/names.py](content/names.py) for name matching; do not broaden normalization to ignore punctuation or spelling.
 - Check the relevant [adversary](adversaries/PORTED.md) or [domain card](domain_cards/PORTED.md) porting notes and verify mechanics against the current SRD. `.reference/` is optional, local, and Git-ignored. If a necessary reference is missing, ask for it rather than guessing.
 - Carry forward rules, usage policies, and coverage decisions the spec leaves unchanged. Use `SIMULATION-RULES.md`, the relevant porting notes, and the feature definition to recover existing behavior, including eligibility and resolution checks. Ask before making a new rule, usage policy, dismissal, or intentional gap that those sources and the spec do not settle. Distinguish modelled, dismissed, out-of-combat, and unimplemented content using the registry and [coverage report](simulation/coverage.py).
+- When asking the user to decide about a card or feature, name it and explain the relevant effect in plain language in the question itself.
 
 ## Git and GitHub workflow
 

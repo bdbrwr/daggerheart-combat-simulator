@@ -3345,7 +3345,7 @@ def test_arcane_form_halves_magic_and_leaves_steel_alone():
     """The whole point of the stat block: the answer to it is a weapon choice."""
     elemental = _elemental()
 
-    assert elemental.take_damage(13, damage_type=DamageType.MAGIC) == 1
+    assert elemental.take_damage(11, damage_type=DamageType.MAGIC) == 1
     assert _elemental().take_damage(13, damage_type=DamageType.PHYSICAL) == 2
 
 
@@ -5262,16 +5262,15 @@ def test_arcane_steel_reaches_the_standard_attack_but_not_a_feature_that_types_i
     assert spellblade.type_of_damage(DamageType.MAGIC) is DamageType.MAGIC
 
 
-def test_either_resistance_halves_a_hit_that_is_both():
-    """The ruling: resisted if either is, not only if both are."""
+def test_arcane_steel_is_not_resisted_by_a_single_type_defense():
     from content.damage_types import BOTH
     from content.registry import resistance_to
 
     physical = _skeleton_warrior()  # Only Bones - resistant to physical
     magical = _adversary("Minor Chaos Elemental", features=["Arcane Form"])
 
-    assert resistance_to(physical, BOTH) == 0.5
-    assert resistance_to(magical, BOTH) == 0.5
+    assert resistance_to(physical, BOTH) == 1
+    assert resistance_to(magical, BOTH) == 1
 
 
 def test_a_physical_only_restriction_fires_on_a_hit_that_is_both():

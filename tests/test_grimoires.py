@@ -22,6 +22,7 @@ rather than on a missing attribute.
 
 import random
 from contextlib import contextmanager
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
@@ -30,8 +31,9 @@ from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
 from combat.policy import take_pc_turn
 from combat.rest import Rest
-from combat.results import AttackResult
+from combat.results import AttackDamage, AttackResult
 from combat.state import FightState
+from combat.tag_team import try_tag_team
 from content import (
     apply_ally_on_hit,
     apply_fight_start,
@@ -43,6 +45,9 @@ from content import (
     use_free_abilities,
 )
 from content.conditions import VULNERABLE
+from content.damage_types import IMMUNE, DamageType
+from content.names import ADVERSARY, qualified
+from content.registry import damage_resistance
 from dice.common import AdvantageState
 from dice.damage import DamageRollResult, DiceGroup
 from dice.duality import DualityRollResult
@@ -50,12 +55,18 @@ from domain_cards.codex import (
     PARALLELA,
     WALL_OF_FLAME_DIFFICULTY,
     WALL_OF_FLAME_WORTH_IT,
+    fireball,
+    ice_spike,
     parallela,
     parallela_doubles,
+    power_push,
     wall_of_flame,
     wild_flame,
 )
 from domain_cards.splendor import bolt_beacon
+from domain_cards.grace import ENCORE_VAULTED
+from features.subclasses import companion
+from items.weapons import attack_with
 
 WIZARD_LOADOUT = ["Book of Ava", "Book of Illiat", "Healing Hands"]
 
@@ -460,18 +471,20 @@ def _landed(damage: int = 6) -> AttackResult:
     the point, and which adversaries a 14 reaches is then a property of their own
     Difficulties rather than of the dice.
     """
+    roll = DualityRollResult(
+        hope_die_result=10,
+        fear_die_result=4,
+        modifier=0,
+        advantage_state=AdvantageState.NONE,
+        advantage_die_result=None,
+        help_dice_results=None,
+        difficulty=0,
+    )
     return AttackResult(
-        attack_roll=DualityRollResult(
-            hope_die_result=10,
-            fear_die_result=4,
-            modifier=0,
-            advantage_state=AdvantageState.NONE,
-            advantage_die_result=None,
-            help_dice_results=None,
-            difficulty=0,
-        ),
+        attack_roll=roll,
         damage_roll=_damage_of(damage),
         hp_marked=1,
+        attack_damage=AttackDamage(roll, damage, None, got_through=True),
     )
 
 
@@ -538,6 +551,264 @@ def test_the_rider_carries_the_attack_into_a_second_adversary():
 
     assert second.hp_marked > 0  # the full damage roll, not half of it
     assert state.token_count(ally, PARALLELA) == 0
+
+
+def test_parallela_copies_the_spell_roll_not_the_weapon_type_or_mitigated_damage():
+    caster = _make_caster(domain_cards_loadout=["Book of Sitil"])
+    ally = _make_caster(name="Ally", primary_weapon="Broadsword", proficiency=1, domain_cards_loadout=[])
+    first = _make_adversary(name="First", major_threshold=7, features=["Arcane Form"])
+    second = _make_adversary(name="Second", major_threshold=7, features=["Only Bones"])
+    fight = _state([caster, ally], [first, second])
+    assert parallela(caster, fight)
+
+    with (
+        patch("content.spellcast.roll_duality", return_value=_landed().attack_roll),
+        patch("dice.damage.random.randint", return_value=9),
+    ):
+        result = power_push(ally, first, fight)
+        apply_ally_on_hit(ally, first, result, fight)
+
+    assert first.hp_marked == 1
+    assert second.hp_marked == 2
+    assert fight.token_count(ally, PARALLELA) == 0
+
+
+def test_encore_repeats_spell_damage_before_defenses_with_its_actual_type():
+    holder = _make_caster(domain_cards_loadout=["Encore"])
+    ally = _make_caster(name="Ally", primary_weapon="Broadsword", proficiency=1, domain_cards_loadout=[])
+    target = _make_adversary(major_threshold=6, severe_threshold=11, hp_max=8, features=["Arcane Form"])
+    fight = _state([holder, ally], [target])
+
+    with (
+        patch("content.spellcast.roll_duality", return_value=_landed().attack_roll),
+        patch("dice.damage.random.randint", return_value=9),
+    ):
+        result = power_push(ally, target, fight)
+        assert target.hp_marked == 2
+        apply_ally_on_hit(ally, target, result, fight)
+
+    assert target.hp_marked == 4  # Full 11 resisted to 6 on each hit, not 11 or 3.
+    assert not fight.token_count(holder, ENCORE_VAULTED)
+
+
+def test_face_your_fear_adds_magic_to_ice_spike():
+    caster = _make_caster(subclass="School of War", proficiency=1, domain_cards_loadout=[])
+    target = _make_adversary(major_threshold=7, severe_threshold=11, features=["Only Bones"])
+    fight = _state([caster], [target])
+    fear = replace(_landed().attack_roll, hope_die_result=4, fear_die_result=10)
+
+    with (
+        patch("content.spellcast.roll_duality", return_value=fear),
+        patch("dice.damage.random.randint", side_effect=[5, 6]),
+    ):
+        ice_spike(caster, target, fight)
+
+    assert target.hp_marked == 3
+
+
+@pytest.mark.parametrize("first_refuses", [False, True])
+def test_parallela_applies_each_targets_critical_defense_independently(first_refuses):
+    caster = _make_caster(domain_cards_loadout=["Book of Sitil"])
+    ally = _make_caster(name="Ally", proficiency=1, domain_cards_loadout=[])
+    first, second = [
+        _make_adversary(
+            name=name, major_threshold=9, severe_threshold=13,
+            features=["No Vital Organs"] if refuses else [],
+        )
+        for name, refuses in [("First", first_refuses), ("Second", not first_refuses)]
+    ]
+    fight = _state([caster, ally], [first, second])
+    assert parallela(caster, fight)
+    crit = replace(_landed().attack_roll, fear_die_result=10)
+
+    with (
+        patch("content.spellcast.roll_duality", return_value=crit),
+        patch("dice.damage.random.randint", return_value=4),
+    ):
+        result = power_push(ally, first, fight)
+        apply_ally_on_hit(ally, first, result, fight)
+
+    assert (first.hp_marked, second.hp_marked) == ((1, 3) if first_refuses else (3, 1))
+
+
+def test_encore_qualifies_when_the_wound_marks_stress_instead_of_hp():
+    holder = _make_caster(domain_cards_loadout=["Encore"])
+    ally = _make_caster(name="Ally", proficiency=1, domain_cards_loadout=["Grace-Touched"])
+    target = _make_adversary(stress_max=1)
+    fight = _state([holder, ally], [target])
+
+    with (
+        patch("content.spellcast.roll_duality", return_value=_landed().attack_roll),
+        patch("dice.damage.random.randint", return_value=4),
+    ):
+        result = power_push(ally, target, fight)
+        assert target.hp_marked == 0
+        assert target.stress_marked == 1
+        apply_ally_on_hit(ally, target, result, fight)
+
+    assert target.hp_marked == 1
+
+
+def test_encore_skips_a_target_removed_without_being_defeated():
+    holder = _make_caster(domain_cards_loadout=["Encore"])
+    ally = _make_caster(name="Ally", proficiency=1, domain_cards_loadout=[])
+    target, other = _make_adversary(name="First"), _make_adversary(name="Second")
+    fight = _state([holder, ally], [target, other])
+
+    with (
+        patch("content.spellcast.roll_duality", return_value=_landed().attack_roll) as cast,
+        patch("dice.damage.random.randint", return_value=4),
+    ):
+        result = power_push(ally, target, fight)
+        fight.remove(target)
+        apply_ally_on_hit(ally, target, result, fight)
+
+    assert target.hp_marked == 1 and not target.is_defeated
+    assert cast.call_count == 1
+
+
+def test_a_companion_command_that_lands_can_be_copied():
+    holder = _make_caster(domain_cards_loadout=["Book of Sitil", "Encore"])
+    ally = _make_caster(name="Ranger", subclass="Beastbound", proficiency=1, domain_cards_loadout=[])
+    first, second = _make_adversary(name="First"), _make_adversary(name="Second")
+    fight = _state([holder, ally], [first, second])
+    assert parallela(holder, fight)
+    fear = replace(_landed().attack_roll, hope_die_result=4, fear_die_result=10)
+
+    with (
+        patch("features.subclasses.roll_duality", return_value=fear),
+        patch("content.spellcast.roll_duality", return_value=_landed().attack_roll),
+        patch("dice.damage.random.randint", return_value=4),
+    ):
+        result = companion(ally, first, fight)
+        apply_ally_on_hit(ally, first, result, fight)
+
+    assert first.hp_marked == 2
+    assert second.hp_marked == 1
+    assert fight.token_count(ally, PARALLELA) == 0
+
+
+def test_parallela_copies_the_bite_before_the_beastbound_followup_can_miss():
+    holder = _make_caster(domain_cards_loadout=["Book of Sitil"])
+    ally = _make_caster(name="Ranger", subclass="Beastbound", proficiency=1, domain_cards_loadout=[])
+    first, second = _make_adversary(name="First"), _make_adversary(name="Second")
+    fight = _state([holder, ally], [first, second])
+    assert parallela(holder, fight)
+    hit = _landed().attack_roll
+
+    with (
+        patch("features.subclasses.roll_duality", return_value=hit),
+        patch("items.weapons.roll_duality", return_value=replace(hit, difficulty=99)),
+        patch("dice.damage.random.randint", return_value=4),
+    ):
+        result = companion(ally, first, fight)
+
+    assert not result.attack_roll.is_success
+    assert second.hp_marked == 1
+    assert fight.token_count(ally, PARALLELA) == 0
+
+
+def test_encore_repeats_the_amount_offered_with_onslaughts_damage_floor():
+    holder = _make_caster(domain_cards_loadout=["Encore"])
+    ally = _make_caster(
+        name="Ally", proficiency=1, primary_weapon="Broadsword",
+        domain_cards_loadout=["Onslaught"],
+    )
+    target = _make_adversary(major_threshold=11)
+    fight = _state([holder, ally], [target])
+
+    with (
+        patch("items.weapons.roll_duality", return_value=_landed().attack_roll),
+        patch("content.spellcast.roll_duality", return_value=_landed().attack_roll),
+        patch("dice.damage.random.randint", return_value=3),
+    ):
+        result = attack_with(ally, ally.equipped_primary_weapon, target, fight=fight)
+        assert result.damage_roll.total == 3
+        assert target.hp_marked == 2
+        apply_ally_on_hit(ally, target, result, fight)
+
+    assert target.hp_marked == 4
+
+
+def test_a_fully_mitigated_hit_spends_parallela_but_does_not_trigger_encore():
+    @damage_resistance(qualified(ADVERSARY, "Test Power Push Immunity"))
+    def resist(holder, kind, fight):
+        return IMMUNE if kind is DamageType.MAGIC else None
+
+    holder = _make_caster(domain_cards_loadout=["Book of Sitil", "Encore"])
+    ally = _make_caster(name="Ally", proficiency=1, domain_cards_loadout=[])
+    first = _make_adversary(name="Immune", features=["Test Power Push Immunity"])
+    second = _make_adversary(name="Second")
+    fight = _state([holder, ally], [first, second])
+    assert parallela(holder, fight)
+
+    with (
+        patch("content.spellcast.roll_duality", return_value=_landed().attack_roll) as cast,
+        patch("dice.damage.random.randint", return_value=9),
+    ):
+        result = power_push(ally, first, fight)
+        apply_ally_on_hit(ally, first, result, fight)
+
+    assert cast.call_count == 1
+    assert first.hp_marked == 0
+    assert second.hp_marked == 1
+    assert fight.token_count(ally, PARALLELA) == 0
+
+
+@pytest.mark.parametrize("kind", ["area with one hit", "damage without a roll", "miss"])
+def test_ineligible_actions_neither_spend_parallela_nor_trigger_encore(kind):
+    holder = _make_caster(domain_cards_loadout=["Book of Sitil", "Encore"])
+    ally = _make_caster(name="Ally", proficiency=1, domain_cards_loadout=[])
+    first = _make_adversary(name="First")
+    second = _make_adversary(name="Second")
+    fight = _state([holder, ally], [first, second])
+    assert parallela(holder, fight)
+    landed = _landed()
+
+    with (
+        patch("content.spellcast.roll_duality", return_value=landed.attack_roll) as cast,
+        patch("dice.damage.random.randint", return_value=9),
+        patch("domain_cards.codex.random.random", return_value=1),
+    ):
+        if kind == "area with one hit":
+            result = fireball(ally, first, fight)
+            assert first.hp_marked > 0
+            cast.reset_mock()
+        elif kind == "damage without a roll":
+            result = AttackResult(None, landed.damage_roll, hp_marked=1, automatic_hit=True)
+        else:
+            result = AttackResult(replace(landed.attack_roll, difficulty=99), None)
+
+        apply_ally_on_hit(ally, first, result, fight)
+
+    cast.assert_not_called()
+    assert second.hp_marked == 0
+    assert fight.token_count(ally, PARALLELA) == 1
+
+
+def test_a_mixed_tag_team_checks_thresholds_once_without_triggering_copies():
+    holder = _make_caster(
+        primary_weapon=None, domain_cards_loadout=["Book of Sitil", "Encore"],
+    )
+    ally = _make_caster(name="Ally", proficiency=1, primary_weapon="Broadsword", domain_cards_loadout=[])
+    partner = _make_caster(name="Partner", proficiency=1, primary_weapon="Greatstaff", domain_cards_loadout=[])
+    first = _make_adversary(name="First", major_threshold=7, severe_threshold=10, features=["Only Bones"])
+    second = _make_adversary(name="Second")
+    fight = _state([holder, ally, partner], [first, second])
+    fight.set_token(ally, PARALLELA, 1)
+
+    with (
+        patch("items.weapons.roll_duality", return_value=_landed().attack_roll),
+        patch("dice.damage.random.randint", return_value=5),
+        patch("content.spellcast.roll_duality") as cast,
+    ):
+        result = try_tag_team(ally, first, fight, lambda *_: 0)
+
+    assert result.tag_team_rolls
+    assert first.hp_marked == 3  # One Severe hit, not a resistance or two Minor hits.
+    assert second.hp_marked == 0
+    assert fight.token_count(ally, PARALLELA) == 1
+    cast.assert_not_called()
 
 
 def test_the_rider_reaches_an_allys_attack_through_dispatch():

@@ -1,7 +1,6 @@
 """The two damage types, and what resistance and immunity do to a hit.
 
-Daggerheart types every point of damage, and the SRD is unusually precise about
-what that buys a target:
+Daggerheart damage can be physical, magic, or both. The SRD specifies:
 
   * "There are two damage types: **physical damage (phy)** and **magic damage
     (mag)**."
@@ -19,14 +18,11 @@ resistances don't stack, so several answers are folded by taking the **strongest
 single** one rather than by multiplying: two resistances are still a half, and a
 resistance beside an immunity is nothing at all.
 
-## A hit can be both types at once
+## A damage instance can be both types at once
 
-The SRD prints the Spellblade's attack as `1d8+4 phy/mag` and its Arcane Steel as
-"considered both physical and magic". So a hit's type is not always one of the
-two: `BOTH` is the pair, and the ruling is that such a hit is **resisted if the
-target resists either**, and satisfies a restriction naming either. Content asks
-`includes(damage_type, DamageType.PHYSICAL)` rather than comparing with `is`,
-which is the one change the pair forced on everything that reads a type.
+The Spellblade's Arcane Steel and combined physical and magic damage both use
+`BOTH`. Resistance and immunity protect against the whole instance only if
+every type is defended. Non-defense restrictions still match either type.
 
 ## Untyped damage is not an error, and it matches nothing
 
@@ -47,7 +43,9 @@ untyped, and a resistance that silently never fires looks identical to a
 resistance nobody implemented. See `damage_type_named`.
 """
 
+from dataclasses import dataclass
 from enum import Enum
+from math import ceil
 
 from content.names import canonical
 
@@ -62,20 +60,7 @@ class DamageType(Enum):
 # A hit that is **both** types at once, which the SRD prints as "1d8+4 phy/mag"
 # on the Spellblade and describes as "considered both physical and magic".
 #
-# RULED: **a hit that is both is resisted if the target resists *either*.** It
-# genuinely counts as both for everything, so the Skeleton Warrior's physical
-# resistance halves a Spellblade's swing exactly as a magic resistance would, and
-# a physical-only restriction like the Construct's Weak Structure fires on it too.
-# The other reading - resisted only by something resistant to both - was offered
-# and declined.
-#
-# Represented as a frozenset rather than a third enum member on purpose. Every
-# restriction in the codebase used to ask `damage_type is DamageType.PHYSICAL`,
-# and a third member would have answered False to all of them - precisely the
-# checks the ruling says should pass. A set makes "does this hit count as
-# physical?" a membership question instead, which is what the ruling actually
-# says, so the five sites that asked it now call `includes` and there is one
-# answer rather than a special case per feature.
+# A set lets non-defense effects ask whether either type is present.
 BOTH = frozenset({DamageType.PHYSICAL, DamageType.MAGIC})
 
 # What a stat block prints beside its damage - "Warp Blast: Close, 1d12+6 mag".
@@ -95,6 +80,16 @@ _PAIRED = frozenset({"phy/mag", "mag/phy", "physical/magic", "magic/physical"})
 UNREDUCED = 1.0
 RESISTED = 0.5
 IMMUNE = 0.0
+
+
+@dataclass(frozen=True)
+class DamageDefense:
+    resistance: float = UNREDUCED
+    immune: bool = False
+
+    @property
+    def factor(self) -> float:
+        return IMMUNE if self.immune else self.resistance
 
 
 def damage_type_named(name) -> "DamageType | frozenset | None":
@@ -162,13 +157,22 @@ def includes(damage_type, kind: DamageType) -> bool:
 
     The replacement for `damage_type is DamageType.PHYSICAL` at every site that
     used to ask it, and the reason the dual type is a set: the Spellblade's swing
-    is physical *and* magic, so a physical-only restriction must fire on it and a
-    magic resistance must reduce it.
+    is physical *and* magic, so a physical-only trigger such as Weak Structure
+    still fires.
 
     Untyped damage counts as nothing, which is the standing rule - a hit nobody
     typed can only ever fail to satisfy a restriction, never wrongly satisfy one.
     """
     return kind in types_in(damage_type)
+
+
+def rolled_damage_type(base, roll):
+    """Combine the attack's base type and types added by its dice groups."""
+    added = {group.damage_type for group in roll.dice_groups if group.count and group.damage_type}
+    if not added:
+        return damage_type_named(base)
+    kinds = types_in(damage_type_named(base)) | added
+    return next(iter(kinds)) if len(kinds) == 1 else kinds
 
 
 def strongest(factors) -> float:
@@ -185,13 +189,8 @@ def strongest(factors) -> float:
     return min(factors, default=UNREDUCED)
 
 
-def reduced(amount: int, factor: float) -> int:
-    """`amount` after a resistance or immunity, rounded down.
-
-    Rounding down follows the rest of the codebase's halvings - Whirlwind's half
-    damage to additional targets, Magical Reflection's rebound - and the SRD
-    never rounds a damage reduction up.
-    """
+def reduced(amount: int, factor: float, *, round_up=False) -> int:
+    """Apply a damage defense, rounding the result in the PCs' favor."""
     if factor >= UNREDUCED:
         return amount
-    return int(amount * factor)
+    return ceil(amount * factor) if round_up else int(amount * factor)

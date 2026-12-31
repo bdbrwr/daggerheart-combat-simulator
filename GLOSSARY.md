@@ -141,6 +141,9 @@ also an **Attack Roll** when the cast is meant to deal damage.
 **Reaction Roll**:
 A roll made in response to an effect, not an action under the **Spotlight**.
 
+**Damage instance**:
+Damage dealt together to one target, even when it has more than one type.
+
 ### Simulation scope
 
 **Simulation policy**:

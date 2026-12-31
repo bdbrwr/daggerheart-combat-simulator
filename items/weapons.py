@@ -46,7 +46,7 @@ from content import (
     total_live_difficulty_bonus,
     total_roll_bonus,
 )
-from content.damage_types import damage_type_named
+from content.damage_types import rolled_damage_type
 from content.help import help_with_roll
 from content.offense import DamageOffer, play_attack
 from content.pc_attacks import finish_damage_dice
@@ -425,8 +425,10 @@ def _weapon_attack(
     floor = dealt_damage_floor(attacker, target, fight)
     dealt = max(damage_roll.total, floor) if floor else damage_roll.total
 
-    damage_type = dealt_damage_type(attacker, target, weapon.damage_type, fight)
-    marked = yield DamageOffer(target, dealt, damage_type)
+    damage_type = rolled_damage_type(
+        dealt_damage_type(attacker, target, weapon.damage_type, fight), damage_roll,
+    )
+    marked = yield DamageOffer(target, dealt, damage_type, single_target_attack=not tag_team)
 
     # Content the *target* carries that punishes being hit - the Glass Snake's
     # shards of glass. Asked after the damage lands, because the trigger is a
@@ -443,5 +445,5 @@ def _weapon_attack(
         attack_roll=attack_roll,
         damage_roll=damage_roll,
         hp_marked=marked,
-        damage_type=damage_type_named(damage_type),
+        damage_type=damage_type,
     )

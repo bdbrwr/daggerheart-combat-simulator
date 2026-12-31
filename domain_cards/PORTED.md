@@ -699,7 +699,7 @@ where level 5 dismissed seven of eighteen on repositioning and information.
 |---|---|
 | **Book of Yarrow** (Cx 10) | Modelled, partial. *Magic Immunity* buys outright immunity to magic damage for 5 Hope; *Timejammer* is dismissed |
 | **Transcendent Union** (Cx 10) | Modelled, partial. A marked Hit Point is borne by whoever can best carry it; the Stress half stays a declared gap |
-| **Encore** (Gr 10) | Modelled. Copies an ally's damage onto the same target, and vaults itself on a success with Fear |
+| **Encore** (Gr 10) | Modelled. Repeats an ally's single-target Attack Roll damage on the same surviving target: use the amount before defenses and the actual damage types. Skips hits that did no damage after mitigation; vaults itself on a success with Fear |
 | **Notorious** (Gr 10) | No combat effect - social leverage and shopping |
 | **Eclipse** (Mid 10) | Modelled, partial. The whole party goes *Hidden* until the GM pays a Fear or the caster takes Severe damage |
 | **Specter of the Dark** (Mid 10) | Modelled, partial. A Stress buys one GM turn immune to physical damage |
@@ -841,7 +841,7 @@ Two spells changed a fight and seven didn't:
 | Spell | Book | Disposition |
 |---|---|---|
 | **Wild Flame** | Tyfar 1 | Modelled. One roll against up to three adversaries in Melee, each checked against its own Difficulty; 2d6 magic **and a forced Stress** on every one it beats |
-| **Parallela** | Sitil 2 | Modelled. 2 Hope, hung on an ally; their next landing attack also hits a second adversary its roll would beat, at full damage |
+| **Parallela** | Sitil 2 | Modelled. 2 Hope, hung on an ally; their next landed single-target Attack Roll spends the charge. If the roll beats a second adversary, that adversary receives the full roll with its actual damage types before its own defenses |
 | Magic Hand, Mysterious Mist | Tyfar 1 | No combat effect |
 | Adjust Appearance, Illusion | Sitil 2 | No combat effect |
 | Runic Lock, Arcane Door, Reveal | Vagras 2 | No combat effect - and so is the **book**, which is declared under its own name. A Grimoire with no spell registered would report the card as unimplemented |
@@ -1943,7 +1943,7 @@ batch 7. **Verified against the printed page** (SRD pp. 131, 133 and 135).
 | Card | Disposition |
 |---|---|
 | **Forest Sprites** (Sg 8) | Modelled. Spellcast (13), then Hope down to a floor of 2 for that many one-shot sprites - each spent on either +3 to an ally's swing or a second Armor Slot for an ally's hit |
-| **Rejuvenation Barrier** (Sg 8) | Modelled. Spellcast (15) once per rest; everyone inside clears 1d4 HP, and physical damage is halved for whoever is inside for the rest of the fight |
+| **Rejuvenation Barrier** (Sg 8) | Modelled. Spellcast (15) once per rest; everyone inside clears 1d4 HP, and those inside gain ordinary physical resistance for the rest of the fight |
 | **Shield Aura** (Spl 8) | Modelled. A Stress puts an aura on the frailest ally; while it holds, a hit that marked an Armor Slot drops one further threshold, and it fades when it takes one to nothing |
 | **Stunning Sunlight** (Spl 8) | Modelled. One Spellcast Roll over the Far band, then a Hope per target for a Reaction Roll (14) - 3d20+3 on a save, 4d20+5 and *Stunned* on a failure |
 | **Full Surge** (Vlr 8) | Modelled. 3 Stress writes +2 into every one of the holder's traits for the fight |
@@ -1988,12 +1988,9 @@ untyped damage matches no resistance and no immunity, so leaving it as printed
 would have made the card reliably better against exactly the adversaries built to
 resist things.
 
-**Rejuvenation Barrier is the first party-wide resistance**, and it is expressed
-as a *reduction* - `damage_resistance` is holder-scoped and this barrier belongs
-to whoever cast it. The two consequences are declared on the card rather than
-hidden: it sums with other reductions instead of following the SRD's "strongest
-single resistance" rule, and it lands after any real resistance the target carries
-rather than being reconciled with it.
+**Rejuvenation Barrier** uses `ally_damage_resistance` so its physical resistance
+does not stack with itself or other physical resistance. The caster is always
+inside; ally coverage is rolled per hit, without tracking where damage originated.
 
 ## Consolidating `_spellcast`
 

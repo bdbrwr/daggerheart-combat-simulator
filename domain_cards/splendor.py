@@ -555,7 +555,7 @@ def bolt_beacon(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage_roll = attack.damage(
         attack_roll, proficiency_die=BOLT_BEACON_DIE, modifier=BOLT_BEACON_MODIFIER,
     )
-    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
 
     if not target.is_defeated:
         fight.apply_condition(

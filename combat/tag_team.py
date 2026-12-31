@@ -243,7 +243,7 @@ def _resolve(initiator, partner, pair, target, fight):
     damage = None
     if offers:
         kind = next(iter(kinds)) if len(kinds) == 1 else kinds or None
-        marked = target.take_damage(amount, fight, damage_type=kind, require_all_types=True)
+        marked = target.take_damage(amount, fight, damage_type=kind)
         damage = DamageRollResult([], [], amount)
 
     for pc, attack, (offer, result) in zip(participants, attacks, pending, strict=True):

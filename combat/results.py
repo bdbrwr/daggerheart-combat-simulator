@@ -29,6 +29,24 @@ class AreaMiss:
 
 
 @dataclass(frozen=True)
+class DamageImpact:
+    hp_marked: int
+    # Whether damage survived mitigation, before HP can be converted to Stress.
+    got_through: bool
+
+
+@dataclass(frozen=True)
+class AttackDamage:
+    """Damage from a single-target Attack Roll, before and after defense."""
+
+    roll: DualityRollResult
+    # Amount the original target received before type defenses and thresholds.
+    amount: int
+    damage_type: "DamageType | frozenset[DamageType] | None"
+    got_through: bool
+
+
+@dataclass(frozen=True)
 class AttackResult:
     """Outcome of one action: the attack roll if there was one, the damage if it hit.
 
@@ -73,6 +91,21 @@ class AttackResult:
     # A Tag Team counts as one action, but each participant reads its outcome
     # with their own roll context (trait and source of a Hope Die override).
     tag_team_rolls: tuple[tuple["PlayerCharacter", DualityRollResult], ...] = ()
+
+    attack_damage: AttackDamage | None = None
+
+    @property
+    def copyable_hit(self) -> AttackDamage | None:
+        hit = self.attack_damage
+        if (
+            hit is not None
+            and self.damage_roll is not None
+            and hit.roll.is_success
+            and self.area_adversary_hp_marked is None
+            and not self.tag_team_rolls
+        ):
+            return hit
+        return None
 
     @property
     def made_an_attack(self) -> bool:

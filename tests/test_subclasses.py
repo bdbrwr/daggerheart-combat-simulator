@@ -21,6 +21,7 @@ from characters.player_character import PlayerCharacter
 from combat.rest import Rest
 from combat.state import FightState
 from content import total_extra_damage
+from content.damage_types import DamageType
 from dice.common import AdvantageState
 from dice.damage import DamageRollResult, DiceGroup
 from dice.duality import DualityOutcome, DualityRollResult
@@ -122,7 +123,7 @@ def test_a_success_with_fear_adds_the_die():
 
     assert SUCCESS_WITH_FEAR.outcome is DualityOutcome.FEAR
     assert face_your_fear(wizard, None, SUCCESS_WITH_FEAR) == [
-        DiceGroup(count=1, sides=FACE_YOUR_FEAR_DIE, discardable=False)
+        DiceGroup(count=1, sides=FACE_YOUR_FEAR_DIE, discardable=False, damage_type=DamageType.MAGIC)
     ]
 
 
@@ -148,7 +149,7 @@ def test_the_dispatch_finds_the_feature_by_the_name_on_the_sheet():
     wizard = _make_wizard()
 
     assert total_extra_damage(wizard, None, SUCCESS_WITH_FEAR) == [
-        DiceGroup(count=1, sides=FACE_YOUR_FEAR_DIE, discardable=False)
+        DiceGroup(count=1, sides=FACE_YOUR_FEAR_DIE, discardable=False, damage_type=DamageType.MAGIC)
     ]
 
 
@@ -187,9 +188,26 @@ def test_the_extra_die_joins_the_weapons_own_damage_roll():
     # dice rather than one the Wizard's subclass added.
     assert kwargs["dice_groups"] == [
         DiceGroup(count=2, sides=6),
-        DiceGroup(count=1, sides=FACE_YOUR_FEAR_DIE, discardable=False),
+        DiceGroup(count=1, sides=FACE_YOUR_FEAR_DIE, discardable=False, damage_type=DamageType.MAGIC),
     ]
     assert kwargs["drop_lowest"] == 1
+
+
+def test_face_your_fear_adds_magic_to_the_same_physical_damage_instance():
+    wizard = _make_wizard(proficiency=1)
+    target = Adversary(
+        name="Skeleton", tier=1, difficulty=10, major_threshold=7,
+        severe_threshold=11, hp_max=8, stress_max=3, attack_modifier=0,
+        features=["Only Bones"],
+    )
+    with (
+        patch("items.weapons.roll_duality", return_value=SUCCESS_WITH_FEAR),
+        patch("dice.damage.random.randint", side_effect=[5, 6]),
+    ):
+        result = attack_with(wizard, find_weapon("Broadsword"), target)
+
+    assert result.damage_roll.total == 11
+    assert result.hp_marked == 3  # Neither halved nor checked as two minor hits.
 
 
 def test_no_extra_die_reaches_the_damage_roll_on_a_success_with_hope():

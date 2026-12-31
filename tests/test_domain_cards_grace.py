@@ -33,7 +33,7 @@ from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
 from combat.common import Side
 from combat.policy import choose_adversary_target, take_pc_turn
-from combat.results import AttackResult
+from combat.results import AttackDamage, AttackResult
 from combat.rest import Rest
 from combat.state import FightState
 from content import (
@@ -680,14 +680,16 @@ def _encoring(**overrides):
 
 
 def _an_ally_hit(total: int = 9) -> AttackResult:
+    roll = _roll(9, 4, difficulty=5)
     return AttackResult(
-        attack_roll=_roll(9, 4, difficulty=5),
+        attack_roll=roll,
         damage_roll=DamageRollResult(
             dice_groups=[DiceGroup(count=1, sides=8)],
             die_results=[[total - 1]],
             modifier=1,
         ),
         hp_marked=1,
+        attack_damage=AttackDamage(roll, total, None, got_through=True),
     )
 
 

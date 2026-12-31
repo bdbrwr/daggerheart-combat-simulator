@@ -67,6 +67,7 @@ Hit Point pooling is not.
 """
 
 import random
+from dataclasses import replace
 
 from combat.results import AreaDamage, AttackResult
 from content.aoe import (
@@ -78,6 +79,7 @@ from content.aoe import (
 from content.attack_targets import focus_fire_target
 from content.conditions import RESTRAINED, VULNERABLE, Condition, when_the_gm_pays
 from content.damage_types import (
+    IMMUNE,
     DamageType,
     damage_type_named,
     includes,
@@ -90,11 +92,13 @@ from content.registry import (
     Status,
     action,
     ally_damage_reduction,
+    ally_damage_resistance,
     ally_on_damaged,
     ally_on_hit,
     ally_on_roll,
     cover_effect,
     cover_member,
+    denies_critical_bonus,
     extra_damage,
     free,
     hp_transfer,
@@ -107,7 +111,7 @@ from content.registry import (
 )
 from content.spellcast import pc_reaction_roll, spellcast
 from content.pc_attacks import PCAttack, pc_damage_roll
-from content.offense import area_damage, meets_area_floor, offensive_area, offensive_spell
+from content.offense import DamageOffer, area_damage, meets_area_floor, offensive_area, offensive_spell
 from content.rolls import is_tag_team_roll
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
@@ -158,7 +162,7 @@ def power_push(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage_roll = attack.damage(
         attack_roll, proficiency_die=POWER_PUSH_DIE, modifier=POWER_PUSH_MODIFIER,
     )
-    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
     fight.note(f"{caster.name} casts Power Push at {target.name}")
     return AttackResult(
         attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
@@ -199,7 +203,7 @@ def ice_spike(caster: Holder, target, fight: Fight) -> AttackResult | None:
     # Physical, unusually for a Codex spell - the card says so, and it is the one
     # place a magic-resistant adversary would notice the difference between the
     # Book of Ava's two attack spells.
-    marked = yield from attack.deal(target, damage_roll.total, DamageType.PHYSICAL)
+    marked = yield from attack.deal_rolled(target, damage_roll, DamageType.PHYSICAL)
     fight.note(f"{caster.name} strikes {target.name} with an Ice Spike")
     return AttackResult(
         attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
@@ -430,9 +434,6 @@ PARALLELA_ADVERSARIES = 2
     unmodelled=[
         "'or an ally within Close range' - no positions are tracked, so any "
         "conscious ally can be reached",
-        "The second target's damage type is read off the attacker's weapon, so "
-        "an ally whose attack was a spell splashes as though it were a swing - "
-        "the same simplification Whirlwind makes for the same reason",
     ],
 )
 def parallela(caster: Holder, fight: Fight) -> bool:
@@ -477,7 +478,7 @@ def parallela(caster: Holder, fight: Fight) -> bool:
     return True
 
 
-@ally_on_hit("Book of Sitil")
+@ally_on_hit("Book of Sitil", copies_attack=True)
 def parallela_doubles(
     holder: Holder, attacker, target, result, fight: Fight
 ) -> None:
@@ -500,7 +501,8 @@ def parallela_doubles(
     Which second target, where the roll beat several, is random - the order
     `living_adversaries` happens to be in carries no meaning.
     """
-    if not fight.token_count(attacker, PARALLELA):
+    hit = result.copyable_hit
+    if holder is attacker or hit is None or not fight.token_count(attacker, PARALLELA):
         return
 
     # Spent whether or not a second target is found: this attack is "the next
@@ -510,16 +512,18 @@ def parallela_doubles(
     others = [
         adversary for adversary in fight.living_adversaries if adversary is not target
     ]
-    reached = targets_beaten(result.attack_roll, others)
+    reached = targets_beaten(hit.roll, others)
     if not reached:
         return
 
     second = random.choice(reached)
-    damage_type = getattr(attacker, "weapon_damage_type", None)
-    second.take_damage(result.damage_roll.total, fight, damage_type=damage_type)
+    # A critical's bonus belongs to the roll, but each target can deny it independently.
+    critical = hit.roll.is_critical and not denies_critical_bonus(second, attacker, fight)
+    copied = replace(result.damage_roll, is_critical=critical).total
+    second.take_damage(copied, fight, damage_type=hit.damage_type)
     fight.note(
         f"Parallela carries {attacker.name}'s attack into {second.name} "
-        f"for {result.damage_roll.total}"
+        f"for {copied}"
     )
 
 
@@ -1291,13 +1295,11 @@ def construct_strike(construct: Holder, target, fight: Fight):
         modifier=CONSTRUCT_MODIFIER,
         is_critical=attack_roll.is_critical,
     )
-    marked = target.take_damage(
-        damage_roll.total, fight, damage_type=DamageType.PHYSICAL
+    result = DamageOffer(target, damage_roll.total, DamageType.PHYSICAL).resolve_hit(
+        attack_roll, damage_roll, fight,
     )
     fight.note(f"{construct.name} strikes {target.name} for {damage_roll.total}")
-    return AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
-    )
+    return result
 
 
 # --- Sigil of Retribution ------------------------------------------------------
@@ -1873,10 +1875,6 @@ def magic_immunity(caster: Holder, fight: Fight) -> bool:
 
     SRD: "Spend 5 Hope to become immune to magic damage until your next rest."
 
-    **Immunity rather than resistance**, so it is registered on the hook that can
-    return the whole amount rather than on `damage_resistance`, which halves. That
-    is Scramble's and Bone-Touched's route, scoped back to its own holder.
-
     SIMULATION RULE - policy, ruled. **Bought at the first spotlight a magic
     attacker is on the field**, and declined outright against a field that deals
     only physical damage - read off the printed stat blocks, which is a fact both
@@ -1896,31 +1894,13 @@ def magic_immunity(caster: Holder, fight: Fight) -> bool:
     return True
 
 
-@ally_damage_reduction(BOOK_OF_YARROW, passive=True)
+@ally_damage_resistance(BOOK_OF_YARROW)
 def magic_immunity_holds(
-    holder: Holder, target, amount: int, fight: Fight, damage_type=None, *, preview=False,
-) -> int:
-    """The magic that simply does not land. Returns the damage this hit should lose.
-
-    Registered under the **book's** name rather than the spell's, which is what a
-    character sheet carries and therefore what dispatch scans. A Grimoire holds its
-    spells for the action and free hooks; anything else one of them needs has to be
-    claimed by the book.
-
-    Scoped to its own holder with `holder is target` - the spell makes *you*
-    immune - and the whole amount is returned, so no Armor Slot is spent on a hit
-    that never landed.
-    """
-    if fight is None or holder is not target:
-        return 0
-    if not fight.token_count(holder, MAGIC_IMMUNE):
-        return 0
-    if DamageType.MAGIC not in types_in(damage_type):
-        return 0
-
-    if not preview:
-        fight.note(f"The magic washes over {holder.name}")
-    return amount
+    holder: Holder, target, kind: DamageType, fight: Fight, *, preview=False,
+) -> float | None:
+    """Grant magic immunity to the caster while the spell is active."""
+    if holder is target and kind is DamageType.MAGIC and fight.token_count(holder, MAGIC_IMMUNE):
+        return IMMUNE
 
 
 YARROW.note_gap(

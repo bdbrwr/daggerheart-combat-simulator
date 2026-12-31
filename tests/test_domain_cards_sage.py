@@ -61,7 +61,6 @@ from content import (
     ally_extra_armor_slots,
     apply_on_hit,
     assess,
-    party_damage_reduction,
     take_action,
     total_ally_roll_bonus,
     total_roll_bonus,
@@ -1438,22 +1437,67 @@ def test_the_barrier_halves_physical_damage_for_the_caster():
     caster, _, fight = _barrier()
     fight.set_token(caster, BARRIER_STANDING, 1)
 
-    lost = party_damage_reduction(caster, 15, fight, DamageType.PHYSICAL)
-
-    assert 15 - lost == 15 // 2
+    caster.major_threshold = 6
+    assert caster.take_damage(11, fight, direct=True, damage_type="phy") == 1
 
 
 def test_the_barrier_does_nothing_against_magic():
     caster, _, fight = _barrier()
     fight.set_token(caster, BARRIER_STANDING, 1)
 
-    assert party_damage_reduction(caster, 15, fight, DamageType.MAGIC) == 0
+    caster.major_threshold = 6
+    caster.severe_threshold = 12
+    assert caster.take_damage(11, fight, direct=True, damage_type="mag") == 2
 
 
 def test_no_barrier_reduces_nothing():
     caster, _, fight = _barrier()
 
-    assert party_damage_reduction(caster, 15, fight, DamageType.PHYSICAL) == 0
+    caster.major_threshold = 6
+    caster.severe_threshold = 12
+    assert caster.take_damage(11, fight, direct=True, damage_type="phy") == 2
+
+
+def test_two_barriers_and_personal_resistance_only_halve_once(monkeypatch):
+    from content.damage_types import RESISTED
+    from content.registry import damage_resistance
+
+    @damage_resistance("Test Barrier Resistance")
+    def resist(holder, kind, fight):
+        return RESISTED if kind is DamageType.PHYSICAL else None
+
+    caster, target, _ = _barrier()
+    ally = _make_level_8_pc(
+        name="Ally", major_threshold=5, severe_threshold=11,
+        domain_cards_loadout=[REJUVENATION_BARRIER, "Test Barrier Resistance"],
+    )
+    fight = _rested_state([caster, ally], [target])
+    fight.set_token(caster, BARRIER_STANDING, 1)
+    fight.set_token(ally, BARRIER_STANDING, 1)
+    monkeypatch.setattr("domain_cards.sage.random.random", lambda: 0)
+
+    assert ally.take_damage(11, fight, direct=True, damage_type="phy") == 2
+    assert ally.take_damage(11, fight, direct=True, damage_type="phy/mag") == 3
+
+
+def test_mixed_hit_with_resistance_and_immunity_then_two_immunities():
+    from content.conditions import Condition, SPECTRAL
+    from domain_cards.codex import MAGIC_IMMUNE
+
+    caster, target, _ = _barrier()
+    caster.domain_cards_loadout.extend(["Book of Yarrow", "Specter of the Dark"])
+    caster.major_threshold = 6
+    caster.severe_threshold = 11
+    fight = _rested_state([caster], [target])
+    fight.set_token(caster, MAGIC_IMMUNE, 1)
+
+    assert caster.take_damage(11, fight, direct=True, damage_type="phy/mag") == 3
+
+    fight.set_token(caster, BARRIER_STANDING, 1)
+    assert caster.take_damage(11, fight, direct=True, damage_type="phy/mag") == 1
+
+    fight.apply_condition(caster, Condition(name=SPECTRAL))
+    assert caster.take_damage(11, fight, direct=True, damage_type="phy/mag") == 0
 
 
 # --- Fane of the Wilds -------------------------------------------------------

@@ -1213,9 +1213,9 @@ code**: the Tangle Bramble's *Drain and Multiply* merges Minions into a Horde.
 **Six rules readings**, all in `SIMULATION-RULES.md` §2, and one of them reopened
 a decision made two batches ago:
 
-- **A hit can be both physical and magic**, and is resisted if the target resists
-  **either**. The reading that would have made Arcane Steel an upgrade rather
-  than a liability was offered and declined.
+- **A hit can be both physical and magic.** Following SRD 2.0, Arcane Steel
+  now follows the common damage-instance rule: the target must defend against
+  both types to reduce the hit.
 - **Hidden is modelled**, and this is the one that reached backwards. Blend In
   says only "become Hidden", so what that is worth had to be ruled: **every roll
   against a hidden combatant has Disadvantage**. The consequence is that the
@@ -1245,7 +1245,7 @@ single call site:
   `includes`, and the five `damage_type is DamageType.X` checks across
   `features/` now ask `includes` instead.
 
-**Three things to check when reading numbers**, in the sense batch 7's list
+**Two things to check when reading numbers**, in the sense batch 7's list
 settled — things to look for, not findings:
 
 - **Blend In makes the Sylvan Soldier the first adversary that costs the party
@@ -1258,9 +1258,6 @@ settled — things to look for, not findings:
   Nothing caps the cycle, on the same reasoning that left More Where That Came
   From uncapped — worth watching `MAX_PC_ACTIONS` and the fight-length
   distribution on an encounter built around it.
-- **Arcane Steel is a liability against resistance under the ruling taken.** The
-  Spellblade and the Skeleton Warrior in the same encounter is the case to look
-  at, since Only Bones now halves the Spellblade's swing.
 
 ### Damage types, and what closed with them
 

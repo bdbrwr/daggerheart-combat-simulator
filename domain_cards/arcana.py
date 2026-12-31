@@ -57,7 +57,7 @@ from content.conditions import (
     when_the_gm_pays,
     when_they_attack,
 )
-from content.damage_types import DamageType, types_in
+from content.damage_types import DamageType, rolled_damage_type, types_in
 from content.registry import (
     Fight,
     Holder,
@@ -71,7 +71,7 @@ from content.registry import (
     spellcast_bonus,
     total_extra_damage,
 )
-from content.offense import area_damage, meets_area_floor, offensive_area, offensive_spell
+from content.offense import DamageOffer, area_damage, meets_area_floor, offensive_area, offensive_spell
 from content.rolls import is_tag_team_roll
 from content.spellcast import pc_reaction_roll, spellcast
 from content.pc_attacks import PCAttack, pc_damage_roll
@@ -297,7 +297,7 @@ def unleash_chaos(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage_roll = attack.damage(
         attack_roll, dice_groups=[DiceGroup(count=tokens, sides=CHAOS_DIE)],
     )
-    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
     fight.note(
         f"{caster.name} unleashes {tokens}d10 of chaos at {target.name} "
         f"for {damage_roll.total}"
@@ -379,7 +379,7 @@ def cinder_grasp(caster: Holder, target, fight: Fight) -> AttackResult | None:
         attack_roll, dice_groups=[DiceGroup(count=1, sides=CINDER_GRASP_DIE)],
         modifier=CINDER_GRASP_MODIFIER,
     )
-    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
 
     if not target.is_defeated:
         fight.apply_condition(
@@ -944,15 +944,16 @@ def telekinesis(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage_roll = attack.damage(
         throw, proficiency_die=TELEKINESIS_DIE, modifier=TELEKINESIS_MODIFIER,
     )
-    marked = attack.deal_now(target, damage_roll.total, DamageType.PHYSICAL)
+    damage_type = rolled_damage_type(DamageType.PHYSICAL, damage_roll)
+    result = DamageOffer(target, damage_roll.total, damage_type).resolve_hit(
+        throw, damage_roll, fight, action_roll=replace(grab, reroll_source=throw.reroll_source),
+    )
+    attack.after_damage(target, damage_roll.total, result.hp_marked)
     fight.note(
         f"{caster.name} throws {lifted.name} into {target.name} "
         f"for {damage_roll.total}"
     )
-    return AttackResult(
-        attack_roll=replace(grab, reroll_source=throw.reroll_source),
-        damage_roll=damage_roll, hp_marked=marked
-    )
+    return result
 
 
 # --- Arcana-Touched --------------------------------------------------------------
@@ -1469,6 +1470,7 @@ def earthquake(caster: Holder, target, fight: Fight) -> AttackResult | None:
                     if tag_team else ()),
     )
     halved = damage_roll.total // 2
+    damage_type = rolled_damage_type(DamageType.PHYSICAL, damage_roll)
 
     fight.note(
         f"{caster.name} brings the ground up under {len(area)} "
@@ -1478,11 +1480,11 @@ def earthquake(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage = AreaDamage()
     for adversary in area:
         if roll_d20(evasion=EARTHQUAKE_REACTION).is_success:
-            yield from area_damage(damage, adversary, halved, DamageType.PHYSICAL)
+            yield from area_damage(damage, adversary, halved, damage_type)
             fight.note(f"{adversary.name} rides it out, taking {halved}")
             continue
 
-        yield from area_damage(damage, adversary, damage_roll.total, DamageType.PHYSICAL)
+        yield from area_damage(damage, adversary, damage_roll.total, damage_type)
         if not adversary.is_defeated:
             fight.apply_condition(
                 adversary,
