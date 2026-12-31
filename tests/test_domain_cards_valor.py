@@ -36,7 +36,7 @@ import pytest
 
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
-from combat.policy import _shield, take_adversary_turn
+from combat.policy import _shield, take_adversary_turn, take_pc_turn
 from combat.rest import Rest
 from combat.results import AttackResult
 from combat.state import FightState
@@ -504,13 +504,14 @@ def test_a_dying_attack_during_a_sweep_cannot_claim_redirect_armor():
         take_adversary_turn(attacker, fight)
 
     # The sweep downs the original target. The Dread caster answers, and the
-    # dying attacker independently picks the shielder as the first standing PC.
+    # dying attacker prioritizes the Dread caster instead of the shielder.
     assert not ally.is_conscious
     assert attacker.is_defeated
-    assert shielder.hope_marked < 6
+    assert shielder.hope_marked == 6
+    assert caster.hope_marked < 6
     assert shielder.stress_marked == 1
-    assert shielder.armor_marked == 2  # One on the sweep, one on the dying attack.
-    assert shielder.hp_marked == 3   # Two from the sweep, one from the dying attack.
+    assert shielder.armor_marked == 1
+    assert shielder.hp_marked == 2
 
 
 @pytest.mark.parametrize("direct", [True, False], ids=["direct", "armor-denied"])
@@ -1259,15 +1260,19 @@ def test_an_ally_with_nothing_to_clear_gains_a_hope():
     assert ally.hope_marked == 1
 
 
-def test_the_holder_never_collects_their_own_encouragement():
+def test_the_holder_collects_their_own_encouragement_on_a_later_attempt():
     holder, ally, target, fight = _leading()
     holder.mark_stress(1)
     lead_by_example(holder, target, _a_hit(), fight)
 
-    lead_by_example_lifts(holder, holder, target, _a_hit(), fight)
+    target.difficulty = 100
+    holder.hope_marked = 0  # No Tag Team; this is the holder's own attempt.
+    with patch("items.weapons.roll_duality", return_value=_roll(9, 4, 100)):
+        result = take_pc_turn(holder, fight)
 
-    assert holder.stress_marked == 2  # the one the card cost, and no clear
-    assert fight.token_count(target, LEAD_BY_EXAMPLE_MARK) == 1
+    assert not result.attack_roll.is_success
+    assert holder.stress_marked == 1
+    assert fight.token_count(target, LEAD_BY_EXAMPLE_MARK) == 0
 
 
 def test_the_encouragement_pays_out_once():

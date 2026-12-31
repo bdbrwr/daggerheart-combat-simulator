@@ -88,6 +88,7 @@ from content.registry import (
     stress_instead_of_hp,
 )
 from content.spellcast import spellcast, trait_action_roll
+from content.pc_resolution import finish_pc_action
 from dice.duality import DualityOutcome
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
@@ -184,7 +185,7 @@ def _hold_their_gaze(caster: Holder, target, fight: Fight) -> None:
         return
 
     caster.spend_stress(1)
-    target.mark_stress(1)
+    target.mark_stress(1, fight, source=caster)
     fight.note(f"{caster.name} holds {target.name}'s gaze, costing them a Stress")
 
 
@@ -258,7 +259,7 @@ def troublemaker(caster: Holder, target, fight: Fight) -> AttackResult | None:
         dice_groups=[DiceGroup(count=max(caster.proficiency, 1), sides=TROUBLEMAKER_DIE)]
     )
     worst = max(rolled.die_results[0])
-    target.mark_stress(worst)
+    target.mark_stress(worst, fight, source=caster)
     fight.note(f"{caster.name} provokes {target.name} into marking {worst} Stress")
     return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
@@ -328,7 +329,7 @@ def hypnotic_shimmer(caster: Holder, target, fight: Fight) -> AttackResult | Non
     dazzled = targets_beaten(attack_roll, area)
     for adversary in dazzled:
         fight.apply_condition(adversary, stunned_by(caster))
-        adversary.mark_stress(1, fight)
+        adversary.mark_stress(1, fight, source=caster)
 
     if dazzled:
         fight.note(
@@ -523,7 +524,7 @@ def words_of_discord(caster: Holder, target, fight: Fight) -> AttackResult | Non
     if not attack_roll.is_success:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    whispered.mark_stress(1)
+    whispered.mark_stress(1, fight, source=caster)
     fight.note(
         f"{caster.name} whispers discord to {whispered.name}, who marks a Stress "
         f"and turns on their own"
@@ -564,7 +565,10 @@ def _lash_out(whispered, living: list, fight: Fight) -> None:
         modifier=whispered.damage_modifier,
         is_critical=swing.is_critical,
     )
-    victim.take_damage(damage.total, fight, damage_type=whispered.type_of_damage())
+    victim.take_damage(
+        damage.total, fight, damage_type=whispered.type_of_damage(),
+        source=whispered, attack=True, critical=swing.is_critical,
+    )
     fight.note(
         f"{whispered.name} lashes out at {victim.name} for {damage.total} "
         f"({victim.hp_marked}/{victim.hp_max} HP marked)"
@@ -960,7 +964,7 @@ def mass_enrapture(caster: Holder, target, fight: Fight) -> AttackResult | None:
     # held by Enrapture keeps its compulsion.
     caster.spend_stress(1)
     for adversary in caught:
-        adversary.mark_stress(1, fight)
+        adversary.mark_stress(1, fight, source=caster)
         fight.clear_condition(adversary, ENRAPTURED)
     fight.note(
         f"{caster.name} breaks the spell, costing {len(caught)} adversaries a Stress"
@@ -1022,7 +1026,7 @@ def encore(holder: Holder, attacker, target, result, fight: Fight = None) -> Non
     if not any(enemy is target for enemy in fight.living_adversaries):
         return
 
-    roll = spellcast(holder, target, fight, attack=True)
+    roll = spellcast(holder, target, fight)
     if roll is None:
         return
     apply_final_party_roll(holder, roll, fight)
@@ -1030,7 +1034,8 @@ def encore(holder: Holder, attacker, target, result, fight: Fight = None) -> Non
         return
 
     repeated = hit.amount
-    target.take_damage(repeated, fight, damage_type=hit.damage_type)
+    target.take_damage(repeated, fight, damage_type=hit.damage_type, source=holder)
+    finish_pc_action(holder, target, AttackResult(roll, None), fight)
     fight.note(
         f"{holder.name} calls for an encore, and {target.name} takes {repeated} again"
     )

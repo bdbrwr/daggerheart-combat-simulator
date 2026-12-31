@@ -8,6 +8,9 @@ from combat.results import AttackResult
 from content.conditions import BEFORE_AN_ACTION_ROLL
 from content.damage_types import damage_type_named, types_in
 from content.offense import OffensiveOption, finish_attack
+from content.registry import apply_damage_dealt
+from content.aoe import targets_beaten
+from content.pc_resolution import begin_attack, compared, finish_pc_action
 from content.registry import (
     apply_final_spellcast,
     adjust_damage_pool,
@@ -136,12 +139,12 @@ def _roll_rank(roll):
     return roll.is_critical, bool(roll.is_success), roll.outcome is DualityOutcome.HOPE, roll.total
 
 
-def _main_offer(attack, roll, target, fight):
+def _main_offer(attack, roll, target, fight, events):
     """Advance to the damage against the main target, if there is any."""
     try:
         offer = attack.send(roll)
         while offer.target is not target or not roll.is_success:
-            marked = offer.apply(fight) if offer.target is not target else 0
+            marked = offer.apply(fight, damage_events=events) if offer.target is not target else 0
             offer = attack.send(marked)
         return offer, None
     except StopIteration as finished:
@@ -208,6 +211,7 @@ def try_tag_team(initiator, target, fight, experience_bonus):
 
 def _resolve(initiator, partner, pair, target, fight):
     participants = initiator, partner
+    begin_attack(initiator, (target,), fight)
     armed = min(
         ((pc, option.weapon) for pc, option in zip(participants, pair) if option.weapon),
         key=lambda entry: entry[1].range != "Melee", default=None,
@@ -228,11 +232,20 @@ def _resolve(initiator, partner, pair, target, fight):
                 hope_die_source=own.hope_die_source)
         for own in rolled
     )
+    resolutions = []
+    for pc, own, roll in zip(participants, rolled, rolls, strict=True):
+        area = own.compared_targets or (target,)
+        begin_attack(pc, (foe for foe in area if foe is not target), fight)
+        hits = targets_beaten(roll, area) if len(area) > 1 else (
+            area if roll.is_success else ()
+        )
+        resolutions.append(compared(roll, area, hits, attack=True))
     for pc, roll in zip(participants, rolls, strict=True):
         if roll.is_spellcast:
             apply_final_spellcast(pc, roll, fight)
+    damage_events = []
     pending = tuple(
-        _main_offer(attack, roll, target, fight)
+        _main_offer(attack, roll, target, fight, damage_events)
         for attack, roll in zip(attacks, rolls, strict=True)
     )
     offers = [offer for offer, _ in pending if offer is not None]
@@ -243,15 +256,29 @@ def _resolve(initiator, partner, pair, target, fight):
     damage = None
     if offers:
         kind = next(iter(kinds)) if len(kinds) == 1 else kinds or None
-        marked = target.take_damage(amount, fight, damage_type=kind)
+        marked = target.take_damage(
+            amount, fight, damage_type=kind, source=initiator, attack=True,
+            critical=shared.is_critical, damage_events=damage_events,
+        )
         damage = DamageRollResult([], [], amount)
 
-    for pc, attack, (offer, result) in zip(participants, attacks, pending, strict=True):
-        if offer is not None:
-            result = finish_attack(attack, marked, fight)
+    results = [
+        finish_attack(attack, marked, fight, damage_events=damage_events) if offer is not None else result
+        for attack, (offer, result) in zip(attacks, pending, strict=True)
+    ]
+    for event in damage_events:
+        apply_damage_dealt(event, fight)
+
+    successes_seen = set()
+    for pc, roll, result in zip(participants, resolutions, results, strict=True):
         if result is not None and result.damage_roll is not None:
             apply_on_hit(pc, target, result, fight)
             apply_ally_on_hit(pc, target, result, fight)
+        if result is not None:
+            finish_pc_action(
+                pc, target, replace(result, attack_roll=roll), fight,
+                rolled_targets=roll.successful_targets, successes_seen=successes_seen,
+            )
 
     if not shared.is_success:
         apply_attack_missed(target, armed[0] if armed is not None else initiator, shared, fight)

@@ -95,11 +95,12 @@ from content.registry import (
     ally_damage_reduction,
     ally_damage_resistance,
     ally_extra_damage,
-    ally_on_hit,
     attack_advantage,
     attack_missed,
     damage_pool,
     extra_damage,
+    damage_instance_dice,
+    on_target_success,
     fear_conversion,
     free,
     insignificant_combat_effect,
@@ -210,7 +211,10 @@ def rain_of_blades(caster: Holder, target, fight: Fight) -> AttackResult | None:
         if fight.is_vulnerable(adversary):
             extra = roll_damage(dice_groups=[DiceGroup(count=1, sides=VULNERABLE_DIE)])
             dealt += extra.total
-        yield from attack.deal(adversary, dealt, DamageType.MAGIC, tally=damage)
+        yield from attack.deal(
+            adversary, dealt, DamageType.MAGIC, tally=damage,
+            critical=attack.damage_against(adversary, damage_roll).is_critical,
+        )
 
     fight.note(
         f"{caster.name} looses a rain of blades, catching {len(caught)} "
@@ -462,7 +466,10 @@ def chokehold_bites(
     The dice are not spent or consumed: the hold pays out on every attack for as
     long as it lasts, which is what makes the GM's Fear worth spending on it.
     """
-    if fight is None or not fight.token_count(target, CHOKED):
+    if fight is None:
+        return []
+    hold = fight.condition_on(target, VULNERABLE)
+    if hold is None or hold.end is not _chokehold_breaks or hold.source is not holder:
         return []
     return [DiceGroup(count=CHOKEHOLD_DICE, sides=CHOKEHOLD_DIE, discardable=False)]
 
@@ -1189,7 +1196,7 @@ def night_terror(holder: Holder, fight: Fight) -> bool:
     )
     for adversary in horrified:
         adversary.take_damage(
-            damage_roll.total, fight, damage_type=DamageType.MAGIC
+            damage_roll.total, fight, damage_type=DamageType.MAGIC, source=holder,
         )
     fight.note(f"The nightmare tears into them for {damage_roll.total} each")
     return True
@@ -1265,31 +1272,15 @@ def twilight_toll(holder: Holder, fight: Fight) -> bool:
     return True
 
 
-@on_effect_landed(
-    TWILIGHT_TOLL,
-    unmodelled=[
-        "A spotlight spent hunting something that has gone to ground never reaches "
-        "this hook - `combat/policy.py`'s `_search_for_hidden` returns before the "
-        "options are offered - so finding a tolled adversary places no token, even "
-        "though it is an action roll that succeeded against them and rolled no "
-        "damage",
-        "A **Reaction Roll** is not an action roll and correctly places nothing, "
-        "which is the page read literally; it is recorded because the two are easy "
-        "to confuse and several of this domain's cards make both",
-    ],
-)
+@on_effect_landed(TWILIGHT_TOLL)
 def twilight_toll_collects(holder: Holder, target, result, fight: Fight = None) -> None:
     """The token a successful, damageless action against the tolled creature places.
 
     Registered on the same name as the choosing above, which is how one card
     reaches several hooks - Ferocity's, Boost's and Frenzy's arrangement.
 
-    **The card this hook was built for.** "When you succeed on an action roll
-    against them that doesn't result in making a damage roll" is precisely the
-    moment `on_hit` cannot see and `attack_failed` is the wrong side of; see
-    `on_effect_landed` in `content/registry.py`. So the toll is charged by
-    Shadowbind, Chokehold, Hush and Veil of Night - the domain's own conditions -
-    rather than by hitting anybody, which is what makes it a Midnight card.
+    Shadowbind, Hush and a successful search can charge the toll. Chokehold
+    doesn't roll, and Veil of Night doesn't roll against the tolled creature.
 
     No policy: the tokens cost nothing and the card states its own trigger.
     """
@@ -1303,16 +1294,7 @@ def twilight_toll_collects(holder: Holder, target, result, fight: Fight = None) 
     fight.note(f"{holder.name}'s toll on {target.name} rings ({held})")
 
 
-@extra_damage(
-    TWILIGHT_TOLL,
-    unmodelled=[
-        "Attacks that aren't a weapon swing or a card rolling damage through "
-        "`total_extra_damage`. This is the holder-scoped hook, so it reaches "
-        "everywhere a PC's own content rolls damage - which is what 'when you deal "
-        "damage to this target' asks for - but damage dealt with no roll behind it "
-        "at all (Rune Circle's, On Fire's) never consults it",
-    ],
-)
+@damage_instance_dice(TWILIGHT_TOLL)
 def twilight_toll_falls(holder: Holder, target, roll, fight: Fight = None) -> list:
     """The d12s the toll pays out, all at once.
 
@@ -1444,17 +1426,7 @@ def eclipse(caster: Holder, target, fight: Fight) -> AttackResult | None:
     return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
 
-@ally_on_hit(
-    ECLIPSE,
-    unmodelled=[
-        "'when you or an ally **succeeds with Hope** against an adversary' is "
-        "answered on a landed hit only. `ally_on_hit` is asked where an attack "
-        "rolled damage, so a success with Hope that applied a condition instead - "
-        "Shadowbind, Chokehold - forces no Stress. The party-wide twin of "
-        "`on_effect_landed` does not exist, and one card is not a reason to build "
-        "one",
-    ],
-)
+@on_target_success(ECLIPSE)
 def eclipse_smothers(
     holder: Holder, attacker, target, result, fight: Fight = None
 ) -> None:
@@ -1473,10 +1445,10 @@ def eclipse_smothers(
         return
     if result.attack_roll is None or result.attack_roll.outcome is not DualityOutcome.HOPE:
         return
-    if target.is_defeated:
+    if not any(adversary is target for adversary in fight.living_adversaries):
         return
 
-    target.mark_stress(1)
+    target.mark_stress(1, fight, source=holder)
     fight.note(f"The dark closes on {target.name}, costing them a Stress")
 
 

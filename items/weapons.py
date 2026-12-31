@@ -39,7 +39,6 @@ from content import (
     denies_critical_bonus,
     hope_die_choice_for,
     remake_action_roll,
-    total_ally_extra_damage,
     total_ally_roll_bonus,
     total_damage_bonus,
     total_extra_damage,
@@ -49,6 +48,8 @@ from content import (
 from content.damage_types import rolled_damage_type
 from content.help import help_with_roll
 from content.offense import DamageOffer, play_attack
+from content.pc_resolution import begin_attack, compared
+from content.registry import total_instance_dice
 from content.pc_attacks import finish_damage_dice
 from content.registry import (
     ally_granted_attack_advantage,
@@ -145,7 +146,7 @@ def attack_with_holder_preparation(
     """
     return play_attack(staged_weapon_attack(
         attacker, weapon, target, advantage_state, fight=fight, bonus=bonus,
-    ), fight)
+    ), fight, source=attacker, target=target)
 
 
 def staged_weapon_attack(
@@ -203,6 +204,7 @@ def _weapon_attack(
     # cannot stop what follows: the swing happens either way. Nothing here knows
     # what any of it is.
     if not tag_team:
+        begin_attack(attacker, (target,), fight)
         apply_before_attacked(target, attacker, weapon, fight)
 
     # Content the *attacker* carries that grants Advantage on the swing they're
@@ -326,6 +328,9 @@ def _weapon_attack(
     # way first. It re-makes the roll through the same closure, on identical
     # terms.
     attack_roll = yield remake_action_roll(attacker, roll(), roll, fight)
+    attack_roll = compared(
+        attack_roll, (target,), (target,) if attack_roll.is_success else (), attack=True,
+    )
 
     if not attack_roll.is_success:
         # Content the *attacker* carries that answers their own swing coming up
@@ -366,7 +371,11 @@ def _weapon_attack(
     # is swinging - Midnight's Chokehold pays out for anyone who attacks the
     # creature it has hold of. Joins the same roll, so it crosses the target's
     # thresholds once, exactly as the holder-scoped dice above do.
-    dice_groups += total_ally_extra_damage(attacker, target, attack_roll, fight)
+    target_dice = (
+        total_instance_dice(attacker, target, fight, attack=True, roll=attack_roll)
+        if not tag_team else []
+    )
+    dice_groups += target_dice
 
     # Content the *target* carries that denies a critical its bonus - the Waxwork
     # Creation has no vital organs to find. It takes away the maximum-damage-dice
@@ -400,6 +409,8 @@ def _weapon_attack(
     # roll is. The discard, if the weapon has one, takes the lowest of whatever
     # this leaves - `dropped` is derived from the results rather than stored.
     damage_roll = finish_damage_dice(attacker, damage_roll, fight)
+    if target_dice:
+        damage_roll = replace(damage_roll, target_only_groups=len(target_dice))
 
     # Typed off the weapon, which is where the SRD prints it - a Broadsword deals
     # physical damage and a Greatstaff magic - so a target's resistance is
@@ -428,7 +439,10 @@ def _weapon_attack(
     damage_type = rolled_damage_type(
         dealt_damage_type(attacker, target, weapon.damage_type, fight), damage_roll,
     )
-    marked = yield DamageOffer(target, dealt, damage_type, single_target_attack=not tag_team)
+    marked = yield DamageOffer(
+        target, dealt, damage_type, single_target_attack=not tag_team, source=attacker,
+        attack=True, critical=critical, bonuses_prepared=not tag_team,
+    )
 
     # Content the *target* carries that punishes being hit - the Glass Snake's
     # shards of glass. Asked after the damage lands, because the trigger is a

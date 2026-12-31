@@ -8,6 +8,7 @@ from dice.damage import DiceGroup, roll_damage
 from .aoe import targets_beaten
 from .damage_types import rolled_damage_type
 from .offense import DamageOffer
+from .pc_resolution import begin_attack, compared
 from .registry import (
     DamagePool,
     DamageTrigger,
@@ -25,6 +26,7 @@ from .registry import (
     reroll_damage_dice,
     total_damage_bonus,
     total_extra_damage,
+    total_instance_dice,
     total_live_difficulty_bonus,
 )
 from .rolls import is_tag_team_roll
@@ -88,19 +90,22 @@ class PCAttack:
         self.secondary = secondary
         self.domain = domain
         self.tag_team = is_tag_team_roll(actor)
+        self.bonuses_prepared_for = None
 
     def roll(self):
         if self.tag_team:
-            return spellcast(
+            roll = spellcast(
                 self.actor, self.target, self.fight, area=self.area is not None,
                 domain=self.domain, attack=True,
             )
+            return compared(roll, self.targets, (), attack=True) if roll is not None else None
 
         actor, target, fight = self.actor, self.target, self.fight
         trait = self.trait if self.trait is not None else getattr(actor, "spellcast_trait", "")
         if trait not in actor.traits:
             return None
 
+        begin_attack(actor, self.targets, fight)
         self.bonus = total_damage_bonus(actor, target, fight, trigger=DamageTrigger.BEFORE_ATTACK)
         for foe in self.targets:
             apply_before_attacked(foe, actor, None, fight)
@@ -165,7 +170,9 @@ class PCAttack:
         roll = replace(roll, missed_targets=tuple(id(foe) for foe in self.targets if id(foe) not in hit_ids))
         if self.secondary:
             apply_final_party_roll(actor, roll, fight)
-        return roll
+        return compared(
+            roll, self.targets, (foe for foe in self.targets if id(foe) in hit_ids), attack=True,
+        )
 
     def hits(self, roll):
         if self.area is None:
@@ -201,11 +208,19 @@ class PCAttack:
         extra = total_extra_damage(
             self.actor, target, roll, self.fight, proficiency_in_pool=True,
         )
+        target_dice = []
+        if self.area is None and not shared:
+            target_dice = total_instance_dice(
+                self.actor, target, self.fight, attack=True, roll=roll,
+            )
+            self.bonuses_prepared_for = target
         damage = pc_damage_roll(
             self.actor, self.fight, dice_groups=groups, proficiency_die=proficiency_die,
             extra_proficiency=extra_proficiency, modifier=modifier, target=target,
-            attack_roll=roll, hits=hits, committed_bonus=self.bonus, extra_dice=extra,
+            attack_roll=roll, hits=hits, committed_bonus=self.bonus, extra_dice=extra + target_dice,
         )
+        if target_dice:
+            damage = replace(damage, target_only_groups=len(target_dice))
         return self.damage_against(target, damage) if self.area is None and not shared else damage
 
     def damage_against(self, target, damage):
@@ -214,19 +229,20 @@ class PCAttack:
             return replace(damage, is_critical=False)
         return damage
 
-    def deal_rolled(self, target, damage, damage_type, *, tally=None, use_fight=True):
+    def deal_rolled(self, target, damage, damage_type, *, tally=None):
         """Deal a rolled hit with its base type and all typed bonus dice."""
         if tally is not None:
             damage = self.damage_against(target, damage)
         return (yield from self.deal(
             target, damage.total, rolled_damage_type(damage_type, damage),
-            tally=tally, use_fight=use_fight,
+            tally=tally, critical=damage.is_critical,
         ))
 
-    def deal(self, target, amount, damage_type, *, tally=None, friendly=False, use_fight=True):
+    def deal(self, target, amount, damage_type, *, tally=None, friendly=False,
+             critical=False):
         unmarked = target.hp_unmarked
-        marked = yield DamageOffer(
-            target, amount, damage_type, use_fight,
+        marked = yield self.offer(
+            target, amount, damage_type, critical=critical,
             single_target_attack=self.area is None and tally is None and not self.tag_team,
         )
         if tally is not None:
@@ -234,9 +250,16 @@ class PCAttack:
         self.after_damage(target, amount, marked)
         return marked
 
-    def deal_now(self, target, amount, damage_type, *, tally=None):
+    def offer(self, target, amount, damage_type, *, critical=False, single_target_attack=False):
+        return DamageOffer(
+            target, amount, damage_type, single_target_attack=single_target_attack,
+            source=self.actor, attack=True, critical=critical,
+            bonuses_prepared=self.bonuses_prepared_for is target,
+        )
+
+    def deal_now(self, target, amount, damage_type, *, tally=None, critical=False):
         unmarked = target.hp_unmarked
-        marked = DamageOffer(target, amount, damage_type).apply(self.fight)
+        marked = self.offer(target, amount, damage_type, critical=critical).apply(self.fight)
         if tally is not None:
             tally.record(marked, unmarked)
         self.after_damage(target, amount, marked)

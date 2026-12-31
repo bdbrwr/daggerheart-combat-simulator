@@ -828,7 +828,10 @@ def _beaming(*marked: int, **overrides):
 def test_the_beam_spends_stress_and_clears_hit_points():
     caster, allies, fight, target = _beaming(4, 4)
 
-    with _succeeding(SALVATION_BEAM_DIFFICULTY):
+    with (
+        _succeeding(SALVATION_BEAM_DIFFICULTY),
+        patch("domain_cards.splendor.targets_in_area", return_value=allies),
+    ):
         assert salvation_beam(caster, target, fight) is not None
 
     # Five of six Stress marked, one held back by the shared last-slot rule.
@@ -839,7 +842,10 @@ def test_the_beam_spends_stress_and_clears_hit_points():
 def test_each_point_goes_to_whoever_is_worst_off():
     caster, allies, fight, target = _beaming(3, 1, stress_marked=4)
 
-    with _succeeding(SALVATION_BEAM_DIFFICULTY):
+    with (
+        _succeeding(SALVATION_BEAM_DIFFICULTY),
+        patch("domain_cards.splendor.targets_in_area", return_value=allies),
+    ):
         salvation_beam(caster, target, fight)
 
     # One point to spend, and it goes to the ally with three marked.

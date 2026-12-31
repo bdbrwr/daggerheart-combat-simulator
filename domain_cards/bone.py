@@ -88,6 +88,7 @@ from content.registry import (
     movement_effect,
     no_combat_effect,
     on_hit,
+    on_resolved_hit,
     on_roll,
     out_of_combat_ability,
     severity_response,
@@ -527,7 +528,7 @@ def redirect(
         dice_groups=attacker.damage_dice, modifier=attacker.damage_modifier
     )
     victim.take_damage(
-        damage.total, fight, damage_type=attacker.type_of_damage()
+        damage.total, fight, damage_type=attacker.type_of_damage(), source=attacker, attack=True,
     )
     fight.note(
         f"{holder.name} redirects {attacker.name}'s attack into {victim.name} "
@@ -705,6 +706,7 @@ def rapid_riposte(
         damage.total,
         fight,
         damage_type=dealt_damage_type(holder, attacker, weapon.damage_type, fight),
+        source=holder,
     )
     fight.note(
         f"{holder.name} ripostes {attacker.name}'s miss for {damage.total}"
@@ -802,16 +804,7 @@ BREAKING_BLOW_DIE = 12
 BREAKING_BLOW_CHARGE = "Breaking Blow charge"
 
 
-@on_hit(
-    BREAKING_BLOW,
-    unmodelled=[
-        "A landed attack that dealt **no damage** never reaches this hook. "
-        "`on_hit` is asked where an attack rolled damage, so a card that "
-        "succeeds and applies a condition instead - Midnight's Shadowbind, Sage's "
-        "Death Grip - is a successful attack this cannot see. Champion's Edge "
-        "declares the same gap",
-    ],
-)
+@on_resolved_hit(BREAKING_BLOW)
 def breaking_blow(attacker: Holder, target, result, fight: Fight) -> None:
     """Breaking Blow (Bone, level 8). A Stress now, 2d12 on the next hit.
 
@@ -843,16 +836,7 @@ def breaking_blow(attacker: Holder, target, result, fight: Fight) -> None:
     fight.note(f"{attacker.name} marks a Stress; {target.name} is left reeling")
 
 
-@ally_extra_damage(
-    BREAKING_BLOW,
-    unmodelled=[
-        "Attacks that aren't a weapon swing. `total_ally_extra_damage` is asked "
-        "from `items/weapons.py` alone, so the charge is collected by a swing and "
-        "by the cards that swing through it - Forceful Push, Boost - and not by a "
-        "Spellcast attack, which rolls its own damage and never asks. Chokehold "
-        "has the same reach for the same reason",
-    ],
-)
+@ally_extra_damage(BREAKING_BLOW)
 def breaking_blow_lands(
     holder: Holder, attacker, target, roll, fight: Fight = None
 ) -> list:
@@ -1050,7 +1034,8 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
         # and add its result" - one more of the weapon's own dice, per target.
         extra = roll_damage(dice_groups=[DiceGroup(count=1, sides=weapon.damage_die)])
         damage.deal(
-            adversary, share + extra.total, fight, damage_type=damage_type
+            adversary, share + extra.total, fight, damage_type=damage_type,
+            source=holder, attack=True, critical=attack_roll.is_critical,
         )
         fight.note(
             f"{adversary.name} takes {share} of it, and {extra.total} more from the "
@@ -1288,7 +1273,10 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
         ]
 
         damage_type = dealt_damage_type(holder, struck, weapon.damage_type, fight)
-        damage.deal(struck, bundle, fight, damage_type=damage_type)
+        damage.deal(
+            struck, bundle, fight, damage_type=damage_type, source=holder, attack=True,
+            critical=attack_roll.is_critical,
+        )
         if struck is target and bundle > 0:
             target_damage_type = damage_type_named(damage_type)
         fight.note(f"{struck.name} takes {bundle} as the run goes past")

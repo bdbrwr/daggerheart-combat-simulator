@@ -26,6 +26,7 @@ from content.conditions import (
 )
 from content.damage_types import DamageType, includes
 from content.grimoire import FeatureSet
+from content.pc_resolution import begin_attack, deal_reused_hit
 from content.registry import (
     Status,
     cover_effect,
@@ -536,14 +537,17 @@ def _hold_them_off(ranger: Holder, target, result, fight: Fight) -> None:
         return
 
     ranger.spend_hope(HOPE_FEATURE_COST)
+    begin_attack(ranger, reached, fight)
     # The same roll measured against another Difficulty, so the same type - the
     # card reuses the swing rather than dealing damage of its own.
-    damage_type = getattr(ranger, "weapon_damage_type", None)
+    damage_type = result.damage_type or getattr(ranger, "weapon_damage_type", None)
     for adversary in beaten:
-        adversary.take_damage(result.damage_roll.total, fight, damage_type=damage_type)
+        if adversary.is_defeated:
+            continue
+        dealt = deal_reused_hit(ranger, adversary, result, fight, damage_type=damage_type)
         fight.note(
             f"{ranger.name} holds them off, catching {adversary.name} "
-            f"for {result.damage_roll.total}"
+            f"for {dealt}"
         )
 
 
@@ -567,7 +571,7 @@ def _rangers_focus(ranger: Holder, target, fight: Fight) -> None:
     is even the one that ends the spotlight.
     """
     if fight.token_count(ranger, RANGERS_FOCUS) == id(target):
-        target.mark_stress(1)
+        target.mark_stress(1, fight, source=ranger)
         fight.note(f"{target.name} is Focused, and marks a Stress")
         return
 

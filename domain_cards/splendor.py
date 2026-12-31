@@ -344,7 +344,7 @@ def overwhelming_aura_costs(
     if fight is None or not fight.token_count(holder, AURA_STANDING):
         return
 
-    attacker.mark_stress(1)
+    attacker.mark_stress(1, fight, source=holder)
     fight.note(f"{attacker.name} marks a Stress to look at {holder.name} at all")
 
 

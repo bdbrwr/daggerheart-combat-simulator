@@ -98,7 +98,6 @@ from content.registry import (
     ally_on_roll,
     cover_effect,
     cover_member,
-    denies_critical_bonus,
     extra_damage,
     free,
     hp_transfer,
@@ -112,6 +111,7 @@ from content.registry import (
 from content.spellcast import pc_reaction_roll, spellcast
 from content.pc_attacks import PCAttack, pc_damage_roll
 from content.offense import DamageOffer, area_damage, meets_area_floor, offensive_area, offensive_spell
+from content.pc_resolution import begin_attack, deal_reused_hit
 from content.rolls import is_tag_team_roll
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
@@ -301,7 +301,7 @@ def arcane_barrage(caster: Holder, fight: Fight) -> bool:
     caster.spend_hope(spend)
     target = focus_fire_target(targets)
     damage = pc_damage_roll(caster, fight, dice_groups=[DiceGroup(count=spend, sides=6)])
-    target.take_damage(damage.total, fight, damage_type=DamageType.MAGIC)
+    target.take_damage(damage.total, fight, damage_type=DamageType.MAGIC, source=caster)
     fight.note(
         f"{caster.name} spends {spend} Hope on an Arcane Barrage, "
         f"hitting {target.name} for {damage.total}"
@@ -385,7 +385,8 @@ def wild_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
         # adversary with a full Stress track marks a Hit Point instead, since the
         # SRD's overflow rule applies on both sides of the table.
         before_stress = adversary.hp_marked
-        adversary.mark_stress(1, fight)
+        if not adversary.is_defeated:
+            adversary.mark_stress(1, fight, source=caster, attack=True)
         damage.adversary_hp_marked += max(adversary.hp_marked - before_stress, 0)
 
     fight.note(
@@ -517,10 +518,10 @@ def parallela_doubles(
         return
 
     second = random.choice(reached)
-    # A critical's bonus belongs to the roll, but each target can deny it independently.
-    critical = hit.roll.is_critical and not denies_critical_bonus(second, attacker, fight)
-    copied = replace(result.damage_roll, is_critical=critical).total
-    second.take_damage(copied, fight, damage_type=hit.damage_type)
+    begin_attack(attacker, (second,), fight)
+    copied = deal_reused_hit(
+        attacker, second, replace(result, attack_roll=hit.roll), fight, damage_type=hit.damage_type,
+    )
     fight.note(
         f"Parallela carries {attacker.name}'s attack into {second.name} "
         f"for {copied}"
@@ -631,7 +632,7 @@ def rune_circle(caster: Holder, fight: Fight) -> bool:
         modifier=RUNE_CIRCLE_MODIFIER,
     )
     for adversary in caught:
-        adversary.take_damage(damage.total, fight, damage_type=DamageType.MAGIC)
+        adversary.take_damage(damage.total, fight, damage_type=DamageType.MAGIC, source=caster)
     fight.note(
         f"{caster.name} marks a Stress for a rune circle, catching {len(caught)} "
         f"for {damage.total} each"
@@ -713,7 +714,7 @@ def mystic_tether(caster: Holder, target, fight: Fight) -> AttackResult | None:
             target,
             Condition(name=RESTRAINED, end=when_the_gm_pays, source=caster),
         )
-        target.mark_stress(1)
+        target.mark_stress(1, fight, source=caster)
         fight.note(f"{caster.name} tethers {target.name}, who marks a Stress")
 
     return AttackResult(attack_roll=attack_roll, damage_roll=None)
@@ -851,7 +852,9 @@ def _fireball_lands_on(
 
     taken = amount if not save.is_success else amount // 2
     if attack is None:
-        yield from area_damage(damage, creature, taken, DamageType.MAGIC, friendly=friendly)
+        yield from area_damage(
+            damage, creature, taken, DamageType.MAGIC, friendly=friendly, source=None,
+        )
     else:
         yield from attack.deal(creature, taken, DamageType.MAGIC, tally=damage, friendly=friendly)
     if save.is_success:
@@ -1006,7 +1009,9 @@ def wall_of_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
     damage = AreaDamage()
     for adversary in caught:
-        yield from area_damage(damage, adversary, damage_roll.total, DamageType.MAGIC)
+        yield from area_damage(
+            damage, adversary, damage_roll.total, DamageType.MAGIC, source=caster,
+        )
 
     fight.note(
         f"{caster.name} raises a wall of flame across {len(caught)} "
@@ -1237,7 +1242,9 @@ def construct_strike(construct: Holder, target, fight: Fight):
         modifier=CONSTRUCT_MODIFIER,
         is_critical=attack_roll.is_critical,
     )
-    result = DamageOffer(target, damage_roll.total, DamageType.PHYSICAL).resolve_hit(
+    result = DamageOffer(
+        target, damage_roll.total, DamageType.PHYSICAL, source=construct, attack=True,
+    ).resolve_hit(
         attack_roll, damage_roll, fight,
     )
     fight.note(f"{construct.name} strikes {target.name} for {damage_roll.total}")
@@ -1478,7 +1485,7 @@ def banish(caster: Holder, target, fight: Fight) -> AttackResult | None:
     # A flat d20 with no modifier, since adversaries have no traits to roll. The
     # Difficulty is passed as `evasion` on purpose; see `dice/d20.py`.
     if roll_d20(evasion=difficulty).is_success:
-        target.mark_stress(1)
+        target.mark_stress(1, fight, source=caster)
         fight.note(
             f"{caster.name} reaches for {target.name} at {difficulty}, and they "
             f"hold on - a Stress marked"
@@ -2068,7 +2075,7 @@ def disintegration_wave(caster: Holder, target, fight: Fight) -> AttackResult | 
             break
         caster.spend_stress(1)
         unmade = adversary.hp_unmarked
-        adversary.mark_hp(unmade)
+        adversary.mark_hp(unmade, fight, source=caster, allows_revival=False)
         marked += unmade
         fight.note(f"{caster.name} unmakes {adversary.name}")
 

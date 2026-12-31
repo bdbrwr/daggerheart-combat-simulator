@@ -594,7 +594,7 @@ def vicious_entangle(caster: Holder, target, fight: Fight) -> AttackResult | Non
         attack_roll, dice_groups=[DiceGroup(count=1, sides=8)], modifier=1,
     )
     marked = yield from attack.deal_rolled(
-        target, damage_roll, DamageType.PHYSICAL, use_fight=False,
+        target, damage_roll, DamageType.PHYSICAL,
     )
     fight.spend_fear(1)
     fight.note(
@@ -770,7 +770,7 @@ def fire_flies(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage = AreaDamage()
     for adversary in caught:
         yield from attack.deal_rolled(
-            adversary, damage_roll, DamageType.MAGIC, tally=damage, use_fight=False,
+            adversary, damage_roll, DamageType.MAGIC, tally=damage,
         )
     fight.note(
         f"{caster.name} looses fire flies, catching {len(caught)} "
@@ -1140,7 +1140,10 @@ def death_grip(caster: Holder, target, fight: Fight) -> AttackResult | None:
             save = roll_d20(evasion=DEATH_GRIP_DIFFICULTY)
             if save.is_success or save.is_critical:
                 continue
-            damage.deal(adversary, damage_roll.total, fight, damage_type=DamageType.PHYSICAL)
+            damage.deal(
+                adversary, damage_roll.total, fight, damage_type=DamageType.PHYSICAL,
+                source=caster,
+            )
         fight.note(
             f"{caster.name}'s vines lash out at {len(between)} between them "
             f"and {target.name} for {damage_roll.total}"
@@ -1149,7 +1152,7 @@ def death_grip(caster: Holder, target, fight: Fight) -> AttackResult | None:
         # Forced rather than spent, so an adversary with a full Stress track marks
         # a Hit Point instead - the SRD's overflow rule applies on both sides of
         # the table. See `Adversary.mark_stress`.
-        target.mark_stress(DEATH_GRIP_STRESS, fight)
+        target.mark_stress(DEATH_GRIP_STRESS, fight, source=caster)
         fight.note(
             f"{caster.name} constricts {target.name}, forcing "
             f"{DEATH_GRIP_STRESS} Stress"
@@ -1160,7 +1163,9 @@ def death_grip(caster: Holder, target, fight: Fight) -> AttackResult | None:
             target, Condition(name=RESTRAINED, end=when_the_gm_pays, source=caster)
         )
 
-    return damage.result(attack_roll, damage_roll)
+    # The Action Roll succeeds against the restrained target; only the
+    # intervening adversaries can take rolled damage from the vines.
+    return replace(damage.result(attack_roll, damage_roll), damage_roll_targets=())
 
 
 # --- Healing Field -----------------------------------------------------------
@@ -1371,7 +1376,7 @@ def thorn_skin_reduces(
 
     attacker = fight.spotlighted
     if attacker is not None and attacker.attack_band is Range.MELEE:
-        attacker.take_damage(rolled.total, fight, damage_type=DamageType.PHYSICAL)
+        attacker.take_damage(rolled.total, fight, damage_type=DamageType.PHYSICAL, source=holder)
         fight.note(f"The thorns tear {attacker.name} for {rolled.total}")
 
     return rolled.total

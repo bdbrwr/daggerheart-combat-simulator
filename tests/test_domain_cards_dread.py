@@ -48,7 +48,6 @@ from content import (
     Status,
     ally_soften_damage,
     apply_ally_on_damaged,
-    apply_ally_on_hit,
     apply_ally_on_spotlight,
     apply_on_hit,
     apply_on_roll,
@@ -1119,6 +1118,17 @@ def test_a_magic_spell_triggers_jump_scare_without_a_weapon():
     assert fight.has_condition(target, VULNERABLE)
 
 
+def test_jump_scare_does_not_spend_stress_when_bolt_beacon_already_makes_them_vulnerable():
+    holder, target, fight = _scaring(primary_weapon="")
+    holder.domain_cards_loadout.append("Bolt Beacon")
+
+    with _casting(WITH_HOPE):
+        take_pc_turn(holder, fight)
+
+    assert fight.has_condition(target, VULNERABLE)
+    assert holder.stress_marked == 0
+
+
 def test_a_magic_sweep_that_misses_the_original_target_does_not_scare_it():
     holder = _make_pc(
         primary_weapon="", domain_cards_loadout=[JUMP_SCARE, RAIN_OF_BLADES]
@@ -1135,14 +1145,31 @@ def test_a_magic_sweep_that_misses_the_original_target_does_not_scare_it():
 
     assert other.hp_marked > 0
     assert target.hp_marked == 1
-    assert holder.stress_marked == 0
+    assert holder.stress_marked == 1
     assert not fight.has_condition(target, VULNERABLE)
+    assert fight.has_condition(other, VULNERABLE)
+
+
+def test_a_multi_target_critical_offers_champions_edge_only_once():
+    holder = _make_pc(primary_weapon="", domain_cards_loadout=["Champion's Edge", RAIN_OF_BLADES])
+    target = _make_adversary(name="Main", major_threshold=100, severe_threshold=200)
+    other = _make_adversary(name="Other", major_threshold=100, severe_threshold=200)
+    fight = _rested_state([holder], [target, other])
+
+    with (
+        _casting(_roll(6, 6, 5)),
+        patch("content.offense.targets_in_area", return_value=[target, other]),
+    ):
+        take_pc_turn(holder, fight)
+
+    assert holder.hope_marked == 4  # Rain of Blades and one Champion's Edge option.
+    assert (target.hp_marked, other.hp_marked) == (2, 1)
 
 
 def test_dual_type_damage_counts_as_magic_for_jump_scare():
     holder, target, fight = _scaring()
 
-    apply_on_hit(holder, target, _a_landed_hit(damage_type=BOTH), fight)
+    target.take_damage(1, fight, damage_type=BOTH, source=holder)
 
     assert holder.stress_marked == 1
     assert fight.has_condition(target, VULNERABLE)
@@ -1150,7 +1177,7 @@ def test_dual_type_damage_counts_as_magic_for_jump_scare():
 
 def test_the_vulnerable_lasts_until_they_mark_a_hit_point():
     holder, target, fight = _scaring()
-    apply_on_hit(holder, target, _a_landed_hit(damage_type=DamageType.MAGIC), fight)
+    target.take_damage(1, fight, damage_type=DamageType.MAGIC, source=holder)
 
     # Nothing has hit them since, so it holds - and costs the GM no Fear.
     assert fight.expire_conditions(target, ON_A_GM_TURN) == []
@@ -1162,19 +1189,16 @@ def test_the_vulnerable_lasts_until_they_mark_a_hit_point():
 
 def test_the_scare_declines_against_something_already_vulnerable():
     holder, target, fight = _scaring()
-    hit = _a_landed_hit(damage_type=DamageType.MAGIC)
-    apply_on_hit(holder, target, hit, fight)
-
-    apply_on_hit(holder, target, hit, fight)
+    target.take_damage(1, fight, damage_type=DamageType.MAGIC, source=holder)
+    target.take_damage(1, fight, damage_type=DamageType.MAGIC, source=holder)
 
     assert holder.stress_marked == 1
 
 
 def test_the_scare_declines_against_a_target_the_hit_finished():
     holder, target, fight = _scaring()
-    target.hp_marked = target.hp_max
-
-    apply_on_hit(holder, target, _a_landed_hit(damage_type=DamageType.MAGIC), fight)
+    target.hp_marked = target.hp_max - 1
+    target.take_damage(1, fight, damage_type=DamageType.MAGIC, source=holder)
 
     assert holder.stress_marked == 0
 
@@ -1411,7 +1435,7 @@ def test_severe_damage_on_an_adversary_clears_a_stress():
     holder, ally, target, fight = _savouring(stress_marked=2)
 
     # 10 is the adversary's Severe threshold.
-    apply_ally_on_hit(ally, target, _hit_for(10), fight)
+    target.take_damage(10, fight, source=ally, attack=True)
 
     assert holder.stress_marked == 1
 
@@ -1419,7 +1443,7 @@ def test_severe_damage_on_an_adversary_clears_a_stress():
 def test_a_lesser_wound_is_not_savoured():
     holder, ally, target, fight = _savouring(stress_marked=2)
 
-    apply_ally_on_hit(ally, target, _hit_for(9), fight)
+    target.take_damage(9, fight, source=ally, attack=True)
 
     assert holder.stress_marked == 2
 
@@ -1427,9 +1451,18 @@ def test_a_lesser_wound_is_not_savoured():
 def test_nothing_is_savoured_with_no_stress_marked():
     holder, ally, target, fight = _savouring()
 
-    apply_ally_on_hit(ally, target, _hit_for(30), fight)
+    target.take_damage(30, fight, source=ally, attack=True)
 
     assert holder.stress_marked == 0
+
+
+def test_severe_non_attack_damage_and_adversary_attacks_are_not_savoured():
+    holder, ally, target, fight = _savouring(stress_marked=2)
+    target.hp_max = 10
+    target.take_damage(10, fight, source=ally)
+    target.take_damage(10, fight, source=_make_adversary(), attack=True)
+
+    assert holder.stress_marked == 2
 
 
 # --- Avatar of Terror --------------------------------------------------------
@@ -1551,19 +1584,29 @@ def test_a_target_with_stress_left_takes_normal_damage():
 def test_finishing_a_stressed_out_target_pays_a_hope():
     holder, target, fight = _tormenting(hope_marked=3)
     target.stress_marked = target.stress_max
-    target.hp_marked = target.hp_max
-
-    apply_on_hit(holder, target, _a_landed_hit(), fight)
+    target.hp_marked = target.hp_max - 1
+    target.take_damage(1, fight, source=holder, attack=True)
 
     assert holder.hope_marked == 4
 
 
 def test_finishing_one_with_stress_left_pays_nothing():
     holder, target, fight = _tormenting(hope_marked=3)
-    target.hp_marked = target.hp_max
+    target.hp_marked = target.hp_max - 1
+    target.take_damage(1, fight, source=holder, attack=True)
 
-    apply_on_hit(holder, target, _a_landed_hit(), fight)
+    assert holder.hope_marked == 3
 
+
+def test_finishing_with_non_attack_stress_overflow_pays_no_invoke_hope():
+    holder, target, fight = _tormenting(hope_marked=3)
+    target.hp_marked = target.hp_max - 1
+    target.mark_stress(target.stress_max, fight)
+
+    target.mark_stress(1, fight, source=holder)
+    target.take_damage(1, fight, source=holder, attack=True)
+
+    assert target.is_defeated
     assert holder.hope_marked == 3
 
 
