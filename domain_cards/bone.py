@@ -73,7 +73,7 @@ from content.registry import (
     Holder,
     HopeDieOffer,
     action,
-    ally_damage_reduction,
+    incoming_hit_prevention,
     ally_extra_damage,
     attack_missed,
     damage_bonus,
@@ -721,7 +721,7 @@ character_sheet_effect(
 BONE_TOUCHED_HOPE = 3
 
 
-@ally_damage_reduction(
+@incoming_hit_prevention(
     BONE_TOUCHED,
     unmodelled=[
         "'When 4 or more of the domain cards in your loadout are from the Bone "
@@ -732,55 +732,22 @@ BONE_TOUCHED_HOPE = 3
         "resolved**, the same way it carries Evasion and thresholds, so running "
         "the bonus here would count it twice. The first *trait* to fall under "
         "that rule rather than a threshold or an Armor Score",
-        "The attack is made to deal no damage rather than to **fail**. Content on "
-        "the attacker that fires on a successful attack - the Bear's Momentum "
-        "handing the GM a Fear - has already run by the time this hook is asked, "
-        "so it fires off an attack the card says never landed. Scramble and Arcane "
-        "Deflection are built the same way and carry the same gap",
     ],
 )
-def bone_touched(
-    holder: Holder, target, amount: int, fight: Fight, damage_type=None
-) -> int:
-    """Bone-Touched (Bone, level 7). Returns the damage this hit should lose.
-
-    SRD: "When 4 or more of the domain cards in your loadout are from the Bone
-    domain, gain the following benefits: +1 bonus to Agility; once per rest, you
-    can spend 3 Hope to cause an attack that succeeded against you to fail
-    instead."
-
-    **Negated outright, not softened.** The whole amount is returned, so the hit
-    resolves to nothing - and because `take_damage` floors at zero before the
-    thresholds are read, no Armor Slot is spent on an attack that never landed.
-    Scramble's shape and Arcane Deflection's, and the same reason no other hook
-    can say it: an Armor Slot and `severity_response` both work in threshold bands
-    and the smallest thing either can do is take one HP off.
-
-    Registered on the party-wide hook and scoped back to its own holder with
-    `holder is target`, exactly as Scramble is. The card says "an attack that
-    succeeded against **you**", so it never reaches an ally.
-
-    SIMULATION RULE - policy, ruled. Spent on the first hit that would mark **2 or
-    more HP**, or on any hit against a holder already at 2 or fewer unmarked HP.
-    Counterspell's rule and Arcane Deflection's, read here for the third time
-    rather than a fourth number that could drift from them - and it reads only
-    what a player can see when they decide: the damage the GM announced against
-    their own printed thresholds.
-    """
-    if fight is None or holder is not target:
-        return 0
+def bone_touched(holder: Holder, amount: int, fight: Fight) -> bool:
+    """Spend 3 Hope once per rest to make a threatening hit miss the holder."""
     if amount < holder.major_threshold and not holder.is_near_death:
-        return 0
+        return False
     if not holder.can_spend_hope(BONE_TOUCHED_HOPE):
-        return 0
+        return False
     if not fight.use_once_per_rest(holder, BONE_TOUCHED):
-        return 0
+        return False
 
     holder.spend_hope(BONE_TOUCHED_HOPE)
     fight.note(
         f"{holder.name} spends {BONE_TOUCHED_HOPE} Hope; the attack fails after all"
     )
-    return amount
+    return True
 
 
 # --- Cruel Precision -------------------------------------------------------------

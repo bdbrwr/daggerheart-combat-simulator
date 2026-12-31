@@ -330,10 +330,10 @@ def test_a_failed_strike_with_no_hope_marks_a_stress():
 def test_the_blight_halves_the_next_hit():
     caster, target, fight = _striking()
     fight.set_token(target, BLIGHTED, 1)
-    fight.spotlighted = target
-
-    # 9 halves to 4 - what survives is amount // 2, rounding down.
-    assert party_damage_reduction(caster, 9, fight) == 5
+    caster.major_threshold = 5
+    with patch("random.randint", return_value=19):
+        target.attack(caster, fight=fight, damage_dice=[], damage_modifier=9, direct=True)
+    assert caster.hp_marked == 1  # 9 halves to 4, below Major
 
 
 def test_the_blight_is_spent_on_one_hit():
@@ -341,10 +341,11 @@ def test_the_blight_is_spent_on_one_hit():
     fight.set_token(target, BLIGHTED, 1)
     fight.spotlighted = target
 
-    party_damage_reduction(caster, 9, fight)
+    with patch("random.randint", return_value=19):
+        target.attack(caster, fight=fight, damage_dice=[], damage_modifier=9)
 
     assert fight.token_count(target, BLIGHTED) == 0
-    assert party_damage_reduction(caster, 9, fight) == 0
+    assert caster.hp_marked > 0
 
 
 def test_an_unblighted_adversary_swings_in_full():

@@ -724,11 +724,9 @@ def hush(caster: Holder, target, fight: Fight) -> AttackResult | None:
     on their turn to clear this condition, you cast Hush again, or you take Major
     damage. While *Silenced*, they can't make noise and can't cast spells.
 
-    SIMULATION RULE - rules interpretation, ruled. **"Can't cast spells" is
-    answered by the Counterspell rule**: magic damage is the only magic this
-    simulator recognises, since nothing marks a feature as magical and damage is
-    the one thing that carries a type. So the silence is asked, per target and at
-    the moment it lands, whether that adversary's **printed attack deals magic
+    SIMULATION RULE - rules interpretation, ruled. Hush keeps its original
+    printed-attack proxy, independent of magical-effect interruption. The silence
+    asks per target, when it lands, whether that adversary's **printed attack deals magic
     damage**. If it does, the condition stops them acting, exactly as Stunned
     does - the activation and the Fear that bought it are both spent on nothing.
     If it doesn't, they are Silenced and inert, exactly as Restrained is, and the
@@ -785,9 +783,8 @@ def hush(caster: Holder, target, fight: Fight) -> AttackResult | None:
 def _casts_with_magic(adversary) -> bool:
     """Whether this adversary's printed attack is the kind of magic a silence stops.
 
-    Read off the stat block's own damage type, which is the only handle the
-    simulator has on whether anything is magical - the same reading Counterspell
-    is built on. Decided once, when the condition lands, rather than asked again
+    Read off the stat block's own damage type as Hush's standing proxy.
+    Decided once, when the condition lands, rather than asked again
     later: a stat block's printed type does not change mid-fight, and freezing it
     onto `Condition.prevents_action` is what lets the fight loop stay generic.
 

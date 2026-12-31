@@ -56,7 +56,6 @@ from content import (
     action_options,
     adversary_attack_is_hobbled,
     apply_ally_on_hit,
-    apply_attack_missed,
     apply_on_effect_landed,
     apply_on_hit,
     apply_on_spotlight,
@@ -83,6 +82,7 @@ from content.attack_targets import (
 )
 from content.conditions import BEFORE_AN_ACTION_ROLL, VULNERABLE
 from content.help import help_with_roll
+from content.incoming import finish_adversary_attack
 from content.names import canonical
 from content.registry import attack_target_kind, preview_object_attack
 from content.spellcast import target_disadvantage, trait_disadvantage
@@ -815,42 +815,21 @@ def _finish_adversary_action(
     result: AttackResult, state: FightState,
 ) -> AttackResult:
     """Report the action and offer its reactions after the substitution expires."""
-    # The GM side gets its on-hit riders the same way the party does, through the
-    # one dispatch call - the Bear's Momentum hands the GM a Fear off a landed
-    # attack. Nothing here knows which feature that is, and an adversary carrying
-    # none is unaffected.
-    if result.damage_roll is not None and target is not None:
-        apply_on_hit(adversary, target, result, state)
+    finish_adversary_attack(adversary, target, result, state)
 
-    # And the other half of that: content the *target* carries that responds to
-    # an attack failing - the Bone card Redirect, which sends it into an
-    # adversary instead. The one moment in an incoming attack nothing announced
-    # until now; `before_attacked` and `on_attacked` cover the other two, and
-    # both of those are asked from `items/weapons.py`, which only ever sees the
-    # party swinging. Nothing here knows what any of it is.
-    if result.area_misses is not None:
-        adversary.offer_area_miss_reactions(result.area_misses, state)
-    elif result.made_an_attack and result.damage_roll is None:
-        apply_attack_missed(target, adversary, result.attack_roll, state)
-
-    # And content the target carries that answers simply having been **aimed at**,
-    # hit or miss - Splendor's Overwhelming Aura, which charges an adversary a
-    # Stress for choosing them. The last corner of the incoming-attack table:
-    # `before_attacked` and `on_attacked` are asked from `items/weapons.py`, which
-    # only ever sees the party swinging, and the call above fires on a failure
-    # alone. Asked once the activation is known to have attacked, since a feature
-    # can resolve into no attack at all. Nothing here knows what any of it is.
-    #
-    # Unlike misses, being targeted by a sweep is still only announced to the
-    # PC the loop chose.
-    if result.made_an_attack and not isinstance(target, AttackObject):
+    incoming = result.incoming_attack
+    if incoming is not None:
+        for announced in incoming.targets:
+            if not isinstance(announced, AttackObject):
+                apply_on_targeted(announced, incoming.attacker, result.attack_roll, state)
+    elif result.made_an_attack and target is not None and not isinstance(target, AttackObject):
         apply_on_targeted(target, adversary, result.attack_roll, state)
 
-    if not result.made_an_attack or result.area_misses is not None:
+    if result.interrupted or not result.made_an_attack or result.area_misses is not None:
         pass  # the feature or area attack narrated itself
-    elif result.damage_roll is None:
+    elif not result.hit:
         state.note(f"{adversary.name} misses {target.name} ({result.attack_roll})")
-    else:
+    elif result.damage_roll is not None:
         state.note(
             f"{adversary.name} hits {target.name} for {result.damage_roll.total} "
             f"({target.hp_marked}/{target.hp_max} HP marked)"

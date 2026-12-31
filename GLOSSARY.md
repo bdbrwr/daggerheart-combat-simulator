@@ -141,6 +141,20 @@ also an **Attack Roll** when the cast is meant to deal damage.
 **Reaction Roll**:
 A roll made in response to an effect, not an action under the **Spotlight**.
 
+### Combat resolution
+
+**Attack**:
+An attempt by an attacker against one or more targets. An **Attack** can
+include a target it misses and can hit more than one target.
+
+**Hit**:
+A successful **Attack** against one target. A **Hit** need not deal damage,
+and negating its damage does not by itself make the **Attack** fail.
+
+**Magical effect**:
+A combat effect identified as magic, whether or not it involves an **Attack**
+or deals magic damage.
+
 **Damage instance**:
 Damage dealt together to one target, even when it has more than one type.
 

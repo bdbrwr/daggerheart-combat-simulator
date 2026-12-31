@@ -203,11 +203,18 @@ def _parse_features(value, source: str, entry: str) -> list[str]:
     return list(value)
 
 
+def _parse_boolean(value, source: str, entry: str) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"{source}: {entry!r} must use true or false, not {value!r}.")
+    return value
+
+
 _STAT_PARSERS = {
     "major_threshold": parse_threshold,
     "severe_threshold": parse_threshold,
     "range": parse_range,
     "damage_type": parse_damage_type,
+    "magical_standard_attack": _parse_boolean,
     "damage_dice": parse_dice,
     "features": _parse_features,
 }

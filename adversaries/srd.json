@@ -503,6 +503,7 @@
       "damage_dice": "1d6",
       "damage_modifier": 2,
       "damage_type": "magic",
+      "magical_standard_attack": true,
       "features": ["Curse", "Chaotic Flux"],
       "notes": "Staff: Far, 1d6+2 magic. Experience: Magical Knowledge +2. One of the two tier 1 stat blocks whose standard attack is magic, so it is the one a resistant target actually notices. Chaotic Flux is magic too and is typed where the feature rolls it."
     },
@@ -629,6 +630,7 @@
       "damage_dice": "1d12",
       "damage_modifier": 2,
       "damage_type": "magic",
+      "magical_standard_attack": true,
       "features": ["Libre", "Heel Turn", "Spectral Suplex", "Unmasking Death", "Tag Team"],
       "notes": "Open-Handed Strike: Melee, 1d12+2 magic. Experience: Grappler +3, Showboat +3. New in SRD 2.0. One of the few tier 1 stat blocks whose standard attack is magic. Tag Team applies the Pinned condition, which carries an extra 1d12 on this adversary's own attacks; Spectral Suplex needs a Restrained target and cannot miss."
     },
@@ -701,6 +703,7 @@
       "damage_dice": "1d12",
       "damage_modifier": 6,
       "damage_type": "magic",
+      "magical_standard_attack": true,
       "features": ["Arcane Form", "Sickening Flux", "Remake Reality", "Magical Reflection", "Momentum"],
       "notes": "Warp Blast: Close, 1d12+6 magic. No Experience printed. Arcane Form makes this the first adversary in the catalogue that is resistant to a damage type, so a party's weapon choices start to matter against it. Sickening Flux is the first feature whose cost is the adversary's own HP rather than Stress or Fear, and Magical Reflection the first that needs to know both who attacked and how hard. Momentum is already modelled."
     },
@@ -719,6 +722,7 @@
       "damage_dice": "1d10",
       "damage_modifier": 4,
       "damage_type": "magic",
+      "magical_standard_attack": true,
       "features": ["Relentless (2)", "Scorched Earth", "Explosion", "Consume Kindling", "Momentum"],
       "notes": "Elemental Blast: Far, 1d10+4 magic. No Experience printed. The largest tier 1 HP track so far at 9, and a Far standard attack, so the area rule rarely holds it back. Relentless (2) and Momentum are already modelled. Scorched Earth is the first feature where a successful Reaction Roll buys half damage rather than nothing."
     },
@@ -791,6 +795,7 @@
       "damage_dice": "1d6",
       "damage_modifier": 1,
       "damage_type": "magic",
+      "magical_standard_attack": true,
       "features": ["Slow", "Acidic Form", "Envelop", "Split (Tiny Green Ooze)"],
       "notes": "Ooze Appendage: Melee, 1d6+1 magic. Experience: Camouflage +3. Difficulty 8 is the lowest in the catalogue and is checked against the printed page - the Tiny Green Ooze it splits into is *harder* to hit at 14, which looks inverted but is what the book prints. Slow is the first feature that spends an activation without acting, and Split the first that takes an adversary off the field without defeating it. Split carries what it becomes as a parameter, the way Flying (X) carries its bonus: the book prints the name bare on both Oozes, but the Red one splits into something else."
     },
@@ -809,6 +814,7 @@
       "damage_dice": "1d4",
       "damage_modifier": 1,
       "damage_type": "magic",
+      "magical_standard_attack": true,
       "features": ["Acidic Form"],
       "notes": "Ooze Appendage: Melee, 1d4+1 magic. No Experience printed. The first entry with a *mixed* threshold - the page prints '4/None', so a Major hit marks 2 HP off a 2 HP track and nothing can reach Severe. Difficulty 14 against the Green Ooze's 8 is what the book prints, checked against the page. Two of these are what a Green Ooze becomes when it Splits, so the catalogue needs both for that feature to work."
     },
@@ -827,6 +833,7 @@
       "damage_dice": "1d8",
       "damage_modifier": 3,
       "damage_type": "magic",
+      "magical_standard_attack": true,
       "features": ["Creeping Fire", "Ignite", "Split (Tiny Red Ooze)"],
       "notes": "Ooze Appendage: Melee, 1d8+3 magic. Experience: Camouflage +3. The Green Ooze's sibling and a straightforwardly nastier one - no Slow holding it back, and a burn that keeps costing after the hit. Split is the same feature the Green Ooze carries, told by its parameter what to become."
     },
@@ -845,6 +852,7 @@
       "damage_dice": "1d4",
       "damage_modifier": 2,
       "damage_type": "magic",
+      "magical_standard_attack": true,
       "features": ["Burning"],
       "notes": "Ooze Appendage: Melee, 1d4+2 magic. No Experience printed. A mixed threshold again, '5/None'. Note it does *not* carry Acidic Form, unlike the Tiny Green Ooze - its whole defence is Burning, which taxes anybody killing it in melee. Two of these are what a Red Ooze becomes when it Splits."
     },
@@ -881,6 +889,7 @@
       "damage_dice": "1d6",
       "damage_modifier": 2,
       "damage_type": "magic",
+      "magical_standard_attack": true,
       "features": ["Incorporeal", "Fear Aura", "Lingering Haunt"],
       "notes": "Chill Touch: Melee, 1d6+2 magic. Experience: Spooky +3. New in SRD 2.0. Printed 'Thresholds: 5/None', stored as NO_THRESHOLD. Incorporeal is the Skeleton Warrior's Only Bones under another name. Lingering Haunt brings the Phantom back from defeat on a Fear spent as it dies."
     },
@@ -1043,6 +1052,7 @@
       "damage_dice": "1d10",
       "damage_modifier": 2,
       "damage_type": "magic",
+      "magical_standard_attack": true,
       "features": ["Hand of Glory", "Torchbearer", "Dance in the Flames"],
       "notes": "Burning Candlestick: Very Close, 1d10+2 magic - one of the few tier 1 stat blocks whose standard attack is magic. Experience: Vigilance +3. New in SRD 2.0. Torchbearer is the first thing in the catalogue to buff another adversary's damage, and the reason `ally_damage_bonus` exists."
     },
@@ -1205,6 +1215,7 @@
       "damage_dice": "1d12",
       "damage_modifier": 0,
       "damage_type": "magic",
+      "magical_standard_attack": true,
       "features": ["Relentless (3)", "Broken Magic", "Feel My Pain"],
       "notes": "Wormwood Staff: Far, 1d12 magic. Experience: Forbidden Knowledge +2. New in SRD 2.0. Broken Magic is a printed d6 table, so which of its three moves comes out is the die's choice rather than a policy. Feel My Pain scales on the Mage's own marked Stress, so a Mage that has been casting hard hurts far more to kill."
     },
@@ -1223,6 +1234,7 @@
       "damage_dice": "1d8",
       "damage_modifier": 4,
       "damage_type": "phy/mag",
+      "magical_standard_attack": true,
       "features": ["Arcane Steel", "Suppressing Blast", "Move as a Unit", "Momentum"],
       "notes": "Empowered Longsword: Melee, 1d8+4 phy/mag. Experience: Magical Knowledge +2. The first entry whose damage_type is the *pair* - the page prints 'phy/mag' beside the attack and Arcane Steel says the same thing in words, so the feature and the field agree. Ruled: such a hit is resisted if the target resists either type. Momentum is already modelled. Suppressing Blast is typed magic where it is rolled, so Arcane Steel does not reach it."
     },
@@ -1385,6 +1397,7 @@
       "damage_dice": "1d4",
       "damage_modifier": 2,
       "damage_type": "magic",
+      "magical_standard_attack": true,
       "features": ["Horde (1d4-1)", "Kaleidoscopic", "Fascinating"],
       "notes": "Flash: Close, 1d4+2 magic. Experience: Darkness +3. New in SRD 2.0. Horde (1d4-1) is the first feature parameter with a minus in it; the parser was taught to read one. Kaleidoscopic is the Harpy's Toxic Aura, except the printed noun is 'targets' rather than 'creatures', so it is the party only and the Wisps' own side is untouched."
     },

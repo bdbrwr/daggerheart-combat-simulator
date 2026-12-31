@@ -64,7 +64,7 @@ from content.registry import (
     action,
     ally_attack_advantage,
     ally_damage_reduction,
-    ally_on_damaged,
+    incoming_attack_damage_response,
     ally_on_roll,
     attack_advantage,
     attack_failed,
@@ -1282,18 +1282,15 @@ def onslaught(attacker: Holder, target, fight: Fight = None) -> int:
     return target.major_threshold
 
 
-@ally_on_damaged(
+@incoming_attack_damage_response(
     ONSLAUGHT,
     unmodelled=[
         "'a creature within **your weapon's range**' - no positions are tracked, "
         "so the clause always reaches whoever hurt the ally",
-        "Who dealt the damage comes from `fight.spotlighted`, since damage reaches "
-        "a PC with no attacker attached. Damage the party did to itself - On Fire "
-        "burning its holder - is correctly answered by nobody",
     ],
 )
 def onslaught_answers(
-    holder: Holder, target, amount: int, hp_marked: int, fight: Fight
+    holder: Holder, attack, target, fight: Fight
 ) -> None:
     """Onslaught's second clause - a Stress spent on whoever went past you.
 
@@ -1304,7 +1301,7 @@ def onslaught_answers(
     Registered on the same name as the floor above, which is how one card reaches
     two hooks - Ferocity's and Frenzy's arrangement.
 
-    "An attack that doesn't include you" is `target is not holder`, read literally.
+    "An attack that doesn't include you" checks every target, including misses.
     The Hit Point is **marked**, not dealt: the card says the adversary marks one,
     so no threshold or resistance touches it.
 
@@ -1317,11 +1314,11 @@ def onslaught_answers(
     exactly as the card says, so a hit an ally's Armor Slot swallowed whole still
     provokes it.
     """
-    if fight is None or target is holder or amount <= 0:
+    if attack.includes(holder):
         return
 
-    attacker = fight.spotlighted
-    if attacker is None:
+    attacker = attack.attacker
+    if not any(living is attacker for living in fight.living_adversaries):
         return
     if not holder.will_spend_stress(1):
         return

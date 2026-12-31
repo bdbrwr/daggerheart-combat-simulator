@@ -99,6 +99,7 @@ from content.registry import (
     Holder,
     action,
     ally_damage_reduction,
+    incoming_attack_halving,
     ally_damage_resistance,
     ally_on_damaged,
     ally_on_hit,
@@ -233,56 +234,15 @@ def blighting_strike(caster: Holder, target, fight: Fight) -> AttackResult | Non
     )
 
 
-@ally_damage_reduction(
-    BLIGHTING_STRIKE,
-    passive=True,
-    first_packet_only=True,
-    unmodelled=[
-        "'the target's next successful **attack**' is read as the next damage the "
-        "blighted adversary deals, which is not quite the same thing: a feature "
-        "that deals damage without an attack roll spends the blight too. The "
-        "narrower reading would need the attack itself announced to party content, "
-        "which nothing does",
-        "A swept attack marks one PC's damage and spends the blight there, so the "
-        "rest of an area attack lands in full",
-    ],
-)
-def blighting_strike_halves(
-    holder: Holder, target, amount: int, fight: Fight, damage_type=None, *, preview=False,
-) -> int:
-    """Half of a blighted adversary's next hit, taken off whoever it landed on.
-
-    Registered on the same name as the action above - the arrangement one card uses
-    to reach two hooks.
-
-    **This is why the card needed a party-wide hook rather than a holder-scoped
-    one.** The blight belongs to neither combatant in the attack: the caster laid
-    it a spotlight ago and may not be the one being hit. `ally_damage_reduction` is
-    the only hook asked about a hit on *anybody* with the whole party's content in
-    scope, and `fight.spotlighted` is how it learns which adversary is swinging -
-    the same route Counterspell takes to reach an attacker's Difficulty.
-
-    Returned as the **difference** rather than the half, so what survives is
-    `amount // 2` - damage halves round down, the same figure a real resistance
-    produces.
-
-    Scoped to the conscious party by `_party_offers`, so a caster who has gone down
-    stops maintaining the blight. That falls out of the hook rather than being a
-    rule anybody wrote, and it is the sensible reading of a spell.
-    """
-    if fight is None:
-        return 0
-
-    attacker = fight.spotlighted
-    if attacker is None or not fight.token_count(attacker, BLIGHTED):
-        return 0
-
-    # Spent on being collected, so one strike halves one hit.
-    blunted = amount - amount // 2
+@incoming_attack_halving(BLIGHTING_STRIKE)
+def blighting_strike_halves(holder: Holder, attacker, fight: Fight, *, preview=False) -> bool:
+    """The next successful attack by the blighted adversary deals half damage."""
+    if not fight.token_count(attacker, BLIGHTED):
+        return False
     if not preview:
         fight.set_token(attacker, BLIGHTED, 0)
-        fight.note(f"The blight on {attacker.name} takes {blunted} off the blow")
-    return blunted
+        fight.note(f"The blight on {attacker.name} halves the attack's damage")
+    return True
 
 
 # --- Umbral Veil -----------------------------------------------------------------

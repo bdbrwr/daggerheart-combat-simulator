@@ -369,6 +369,99 @@ _condition_refusals: dict[str, Callable] = {}
 _ally_on_hits: dict[str, Callable] = {}
 _ally_damage_reductions: dict[str, Callable] = {}
 _evasion_bonuses: dict[str, Callable] = {}
+_incoming_attack_preventions: dict[str, Callable] = {}
+_incoming_hit_preventions: dict[str, Callable] = {}
+_magical_effect_interrupts: dict[str, Callable] = {}
+_incoming_attack_halvings: dict[str, Callable] = {}
+_incoming_attack_damage_preventions: dict[str, Callable] = {}
+_incoming_attack_damage_responses: dict[str, Callable] = {}
+_incoming_attack_hp_responses: dict[str, Callable] = {}
+
+
+def incoming_attack_damage_prevention(name: str):
+    """Register a party defense that negates damage without changing the hit."""
+    return _register_hook(_incoming_attack_damage_preventions, name, ())
+
+
+def prevents_incoming_attack_damage(target, amount, fight) -> bool:
+    _discover()
+    return any(
+        prevent(holder, target, amount, fight)
+        for holder, prevent in _party_offers(fight, _incoming_attack_damage_preventions)
+    )
+
+
+def incoming_attack_damage_response(name: str, unmodelled: Iterable[str] = ()):
+    """Register a party response after an incoming attack's hit consequences."""
+    return _register_hook(_incoming_attack_damage_responses, name, unmodelled)
+
+
+def apply_incoming_attack_damage(attack, target, fight) -> None:
+    _discover()
+    for holder, respond in _party_offers(fight, _incoming_attack_damage_responses):
+        if holder.is_conscious and not fight.cannot_react(holder):
+            respond(holder, attack, target, fight)
+
+
+def incoming_attack_hp_response(name: str):
+    """Register a response for the PC who actually marks HP from an attack."""
+    return _register_hook(_incoming_attack_hp_responses, name, ())
+
+
+def apply_incoming_attack_hp(target, hp, fight) -> None:
+    if hp <= 0 or fight is None:
+        return
+    _discover()
+    for respond in _available_hooks(_incoming_attack_hp_responses, target, fight):
+        respond(target, hp, fight)
+
+
+def incoming_attack_halving(name: str):
+    """Register a party effect that halves a successful incoming attack."""
+    return _register_hook(_incoming_attack_halvings, name, ())
+
+
+def incoming_attack_halved(attacker, fight, *, preview=False) -> bool:
+    _discover()
+    return any(
+        halve(holder, attacker, fight, preview=preview)
+        for holder, halve in _party_offers(fight, _incoming_attack_halvings, shuffled=False)
+    )
+
+
+def magical_effect_interrupt(name: str, unmodelled: Iterable[str] = ()):
+    """Register a party reaction that can cancel a whole magical effect."""
+    return _register_hook(_magical_effect_interrupts, name, unmodelled)
+
+
+def interrupt_magical_effect(source, threats, fight) -> bool:
+    _discover()
+    tried = set()
+    for holder, interrupt in _party_offers(fight, _magical_effect_interrupts):
+        key = (id(holder), interrupt)
+        if key in tried or not holder.is_conscious:
+            continue
+        tried.add(key)
+        if interrupt(holder, source, threats, fight):
+            return True
+    return False
+
+
+def incoming_hit_prevention(name: str, unmodelled: Iterable[str] = ()):
+    """Register a target's defense that turns a hit into a miss."""
+    return _register_hook(_incoming_hit_preventions, name, unmodelled)
+
+
+def prevents_incoming_hit(target, amount, fight) -> bool:
+    if fight is None or amount <= 0:
+        return False
+    _discover()
+    return any(
+        prevent(target, amount, fight)
+        for prevent in _available_hooks(_incoming_hit_preventions, target, fight)
+    )
+
+
 _adversary_target_overrides: dict[str, Callable] = {}
 _help_bonuses: dict[str, Callable] = {}
 _damage_die_maximums: dict[str, Callable] = {}
@@ -2387,8 +2480,23 @@ def evasion_bonus(name: str, unmodelled: Iterable[str] = ()):
     return _register_hook(_evasion_bonuses, name, unmodelled)
 
 
+def incoming_attack_prevention(name: str):
+    """Register a target's defense before an incoming Attack Roll."""
+    return _register_hook(_incoming_attack_preventions, name, ())
+
+
+def prevents_incoming_attack(target, fight) -> bool:
+    _discover()
+    return any(
+        prevent(target, fight)
+        for name in target.named_features
+        if (prevent := _available_hook(_incoming_attack_preventions, name, target, fight))
+        is not None
+    )
+
+
 def ally_damage_reduction(
-    name: str, unmodelled: Iterable[str] = (), *, passive=False, first_packet_only=False,
+    name: str, unmodelled: Iterable[str] = (), *, passive=False,
 ):
     """Register party content that subtracts from the raw damage a PC is taking.
 
@@ -2420,7 +2528,6 @@ def ally_damage_reduction(
 
     def decorate(reduce):
         reduce.passive = passive
-        reduce.first_packet_only = first_packet_only
         return _register_hook(_ally_damage_reductions, name, unmodelled)(reduce)
 
     return decorate
@@ -4379,7 +4486,6 @@ def total_evasion_bonus(target, attacker, fight: Fight = None) -> int:
 
 def party_damage_reduction(
     target, amount: int, fight: Fight = None, damage_type=None, *, passive_only=False,
-    first_packet=True,
 ) -> int:
     """How much party content takes off the damage `target` is about to suffer.
 
@@ -4396,18 +4502,10 @@ def party_damage_reduction(
     if not passive_only:
         return sum(reduce(holder, target, amount, fight, damage_type) for holder, reduce in offers)
 
-    total = 0
-    previewed_once = set()
-    for holder, reduce in offers:
-        if not reduce.passive:
-            continue
-        if reduce.first_packet_only and (not first_packet or reduce in previewed_once):
-            continue
-        prevented = reduce(holder, target, amount, fight, damage_type, preview=True)
-        total += prevented
-        if prevented and reduce.first_packet_only:
-            previewed_once.add(reduce)
-    return total
+    return sum(
+        reduce(holder, target, amount, fight, damage_type, preview=True)
+        for holder, reduce in offers if reduce.passive
+    )
 
 
 def apply_ally_on_hit(attacker, target, result, fight: Fight = None, *, copies_only=False) -> None:

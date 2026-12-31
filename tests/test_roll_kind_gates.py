@@ -7,18 +7,19 @@ from combat.policy import take_pc_turn
 from combat.tag_team import try_tag_team
 from content.conditions import Condition, HIDDEN, INVISIBLE
 from content.damage_types import DamageType
+from content.incoming import DamageThreat
 from content.registry import apply_final_party_roll, apply_on_roll, offensive_spell_options, take_action
 from content.spellcast import spellcast, trait_action_roll
 from dice.common import AdvantageState
 from dice.damage import DiceGroup
-from domain_cards.arcana import counterspell, telekinesis
-from domain_cards.codex import fireball
+from domain_cards.arcana import COUNTERSPELL_VAULTED, counterspell, telekinesis
+from domain_cards.codex import REPUDIATE, fireball
 from domain_cards.dread import BLIGHTED
 from domain_cards.grace import encore
 from domain_cards.midnight import eclipse
 from domain_cards.sage import BARRIER_STANDING, FANE_TOKENS, vicious_entangle
 from domain_cards.splendor import invigoration
-from features.adversaries import HOBBLED, forest_control, hobbling_shot, scorched_earth
+from features.adversaries import HOBBLED, forest_control, hellfire, hobbling_shot, scorched_earth
 from features.ancestries import luckbender
 from features.classes import RANGERS_FOCUS, reroll_against_focus
 from test_reroll_features import _duality, _fight, _make_adversary, _make_pc
@@ -48,7 +49,7 @@ def test_failed_counterspell_cuts_once_without_paying_out_a_roll():
 
     with patch("dice.duality.random.randint", side_effect=[1, 2]), \
             patch("content.aoe.random.random", return_value=0.0):
-        assert counterspell(pc, pc, 6, fight, DamageType.MAGIC) == 0
+        assert not counterspell(pc, attacker, (DamageThreat.against(pc, 6, DamageType.MAGIC, fight),), fight)
 
     assert pc.hp_marked == 2  # two Skinners, one Major hit
     assert (pc.hope_marked, fight.fear, fight.spotlight) == (2, 0, before)
@@ -60,6 +61,53 @@ def test_failed_counterspell_cuts_once_without_paying_out_a_roll():
     assert roll.hope_die_sides == 20
     apply_on_roll(pc, roll, fight)
     assert pc.stress_marked == 0
+
+
+def test_counterspell_stops_hellfire_for_every_target_before_saves():
+    caster = _make_pc("Caster", spellcast_trait="agility", major_threshold=5,
+                      domain_cards_loadout=["Counterspell"])
+    ally = _make_pc("Ally", major_threshold=5)
+    demon = _make_adversary("Demon")
+    fight = _fight([caster, ally], [demon], fear=1)
+
+    # One shared Damage Roll and one Spellcast Reaction Roll, no defender saves.
+    with patch("random.randint", side_effect=[12, 10, 9]):
+        hellfire(demon, caster, fight)
+
+    assert (caster.hp_marked, ally.hp_marked) == (0, 0)
+    assert fight.fear == 0
+
+
+def test_repudiate_can_stop_the_same_spell_after_counterspell_fails():
+    wizard = _make_pc("Wizard", spellcast_trait="agility", major_threshold=5,
+                      domain_cards_loadout=["Counterspell"])
+    ally = _make_pc("Ally", spellcast_trait="agility", major_threshold=5,
+                    domain_cards_loadout=["Book of Exota"])
+    demon = _make_adversary("Demon")
+    fight = _fight([wizard, ally], [demon], fear=1)
+
+    with patch("random.shuffle"), patch("random.randint", side_effect=[12, 1, 2, 10, 9]):
+        hellfire(demon, wizard, fight)
+
+    assert (wizard.hp_marked, ally.hp_marked) == (0, 0)
+    assert fight.token_count(wizard, COUNTERSPELL_VAULTED) == 1
+    assert not fight.can_use_once_per_rest(ally, REPUDIATE)
+
+
+@pytest.mark.parametrize("magical", [False, True])
+def test_counterspell_uses_effect_classification_not_damage_type(magical):
+    caster = _make_pc("Caster", spellcast_trait="agility", major_threshold=5,
+                      domain_cards_loadout=["Counterspell"])
+    foe = _make_adversary("Enemy")
+    foe.damage_type = "magic"
+    foe.magical_standard_attack = magical
+    fight = _fight([caster], [foe])
+
+    with patch("random.randint", side_effect=[19, 10, 9] if magical else [19]):
+        hit = foe.attack(caster, fight=fight, damage_dice=[], damage_modifier=9)
+
+    assert hit.interrupted is magical
+    assert fight.token_count(caster, COUNTERSPELL_VAULTED) == int(magical)
 
 
 def test_fireballs_direct_pc_save_can_trigger_shallow_cuts():
@@ -100,7 +148,7 @@ def test_hidden_source_penalizes_a_reaction_but_not_a_fixed_hazard_save():
     fight.spotlighted = foe
     fight.apply_condition(foe, Condition(HIDDEN))
     with patch("random.randint", side_effect=[8, 6, 6]):
-        assert counterspell(pc, pc, 6, fight, DamageType.MAGIC) == 0
+        assert not counterspell(pc, foe, (DamageThreat.against(pc, 6, DamageType.MAGIC, fight),), fight)
     with patch("random.randint", side_effect=[8, 6]):
         forest_control(foe, pc, fight)
     assert pc.hp_marked == 0
@@ -185,21 +233,21 @@ def test_not_this_time_accounts_for_the_casters_existing_rejuvenation_barrier():
     assert pc.hope_marked == 3 and pc.hp_unmarked == 1
 
 
-def test_not_this_time_respects_blight_on_the_first_recipient_but_not_the_rest():
-    wizard = _make_pc("Wizard", character_class="Wizard", hope_marked=3,
+def test_not_this_time_respects_blight_on_every_recipient_of_a_sweep():
+    wizard = _make_pc("Wizard", character_class="Wizard", hope_marked=6,
                       domain_cards_loadout=["Blighting Strike"])
-    first = _make_pc("First", hp_marked=4)
-    second = _make_pc("Second", hp_marked=4)
+    first = _make_pc("First", hp_marked=4, major_threshold=6, severe_threshold=12)
+    second = _make_pc("Second", hp_marked=4, major_threshold=6, severe_threshold=12)
     foe = _make_adversary()
     fight = _fight([wizard, first, second, *(_make_pc(f"Ally {i}") for i in range(3))], [foe])
     fight.spotlighted = foe
     fight.set_token(foe, BLIGHTED, 1)
-    # Blight halves the first hit; the second recipient still faces lethal damage.
-    foe.hp_max = 3
-    with patch("content.aoe.random.random", return_value=0), \
-            patch("random.randint", side_effect=[3, 5, 1, 2, 1, 2, 1, 1]):
-        scorched_earth(foe, first, fight)
-    assert wizard.hope_marked == 0
+    # Full damage of 8 would mark the last 2 HP on either target.
+    with patch("random.randint", side_effect=[19, 19, 8]):
+        foe.area_attack(
+            [first, second], fight=fight, damage_dice=[DiceGroup(1, 8)], damage_modifier=0,
+        )
+    assert wizard.hope_marked == 3  # the attack was rerolled, but not the damage
     assert first.hp_unmarked == second.hp_unmarked == 1
     assert fight.token_count(foe, BLIGHTED) == 0
 
@@ -218,7 +266,8 @@ def test_hobble_affects_casts_and_reactions_until_the_pc_heals(spell_trait, disa
     with patch("random.randint", side_effect=faces):
         assert spellcast(pc, archer, fight).is_success is not disadvantaged
     with patch("random.randint", side_effect=faces):
-        assert counterspell(pc, pc, 8, fight, DamageType.MAGIC) == (0 if disadvantaged else 8)
+        threat = DamageThreat.against(pc, 8, DamageType.MAGIC, fight)
+        assert counterspell(pc, archer, (threat,), fight) is not disadvantaged
 
     pc.mark_hp(2)
     pc.clear_hp(1)

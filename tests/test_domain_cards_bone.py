@@ -31,7 +31,6 @@ from content import (
     Status,
     apply_on_hit,
     assess,
-    party_damage_reduction,
     soften_damage,
     total_ally_extra_damage,
     total_damage_bonus,
@@ -571,56 +570,63 @@ def test_opening_on_one_adversary_does_not_mark_another_as_opened():
 
 def test_three_hope_makes_a_solid_hit_fail():
     holder = _make_level_7_pc(domain_cards_loadout=[BONE_TOUCHED])
-    fight = _state([holder], [], rest=Rest.LONG)
+    attacker = _make_adversary()
+    fight = _state([holder], [attacker], rest=Rest.LONG)
 
-    # 12 is over the holder's Major threshold of 10, so the hit qualifies.
-    taken = party_damage_reduction(holder, 12, fight)
+    with patch("random.randint", return_value=19):
+        result = attacker.attack(holder, fight=fight, damage_dice=[], damage_modifier=12)
 
-    assert taken == 12
+    assert not result.hit
     assert holder.hope_marked == 3
 
 
 def test_the_negation_leaves_no_armor_slot_spent():
-    """The whole amount is returned, so `take_damage` floors before thresholds."""
     holder = _make_level_7_pc(domain_cards_loadout=[BONE_TOUCHED], armor_max=3)
-    fight = _state([holder], [], rest=Rest.LONG)
-
-    assert holder.take_damage(12, fight) == 0
+    attacker = _make_adversary()
+    fight = _state([holder], [attacker], rest=Rest.LONG)
+    with patch("random.randint", return_value=19):
+        assert attacker.attack(holder, fight=fight, damage_dice=[], damage_modifier=12).hp_marked == 0
     assert holder.armor_marked == 0
 
 
 def test_a_glancing_hit_is_not_worth_three_hope():
     holder = _make_level_7_pc(domain_cards_loadout=[BONE_TOUCHED])
-    fight = _state([holder], [], rest=Rest.LONG)
+    attacker = _make_adversary()
+    fight = _state([holder], [attacker], rest=Rest.LONG)
 
-    assert party_damage_reduction(holder, 4, fight) == 0
+    with patch("random.randint", return_value=19):
+        assert attacker.attack(holder, fight=fight, damage_dice=[], damage_modifier=4).hit
     assert holder.hope_marked == 6
 
 
 def test_any_hit_on_a_near_death_holder_is_worth_it():
     holder = _make_level_7_pc(domain_cards_loadout=[BONE_TOUCHED])
     holder.mark_hp(6)  # 2 unmarked of 8
-    fight = _state([holder], [], rest=Rest.LONG)
-
-    assert party_damage_reduction(holder, 4, fight) == 4
+    attacker = _make_adversary()
+    fight = _state([holder], [attacker], rest=Rest.LONG)
+    with patch("random.randint", return_value=19):
+        assert not attacker.attack(holder, fight=fight, damage_dice=[], damage_modifier=4).hit
 
 
 def test_bone_touched_never_reaches_an_ally():
     """The card says "an attack that succeeded against **you**"."""
     holder = _make_level_7_pc(name="Holder", domain_cards_loadout=[BONE_TOUCHED])
     ally = _make_level_7_pc(name="Ally")
-    fight = _state([holder, ally], [], rest=Rest.LONG)
+    attacker = _make_adversary()
+    fight = _state([holder, ally], [attacker], rest=Rest.LONG)
 
-    assert party_damage_reduction(ally, 12, fight) == 0
+    with patch("random.randint", return_value=19):
+        assert attacker.attack(ally, fight=fight, damage_dice=[], damage_modifier=12).hit
+    assert holder.hope_marked == 6
 
 
 def test_bone_touched_is_once_per_rest():
     holder = _make_level_7_pc(domain_cards_loadout=[BONE_TOUCHED])
-    fight = _state([holder], [], rest=Rest.LONG)
-
-    party_damage_reduction(holder, 12, fight)
-
-    assert party_damage_reduction(holder, 12, fight) == 0
+    attacker = _make_adversary()
+    fight = _state([holder], [attacker], rest=Rest.LONG)
+    with patch("random.randint", return_value=19):
+        assert not attacker.attack(holder, fight=fight, damage_dice=[], damage_modifier=12).hit
+        assert attacker.attack(holder, fight=fight, damage_dice=[], damage_modifier=12).hit
 
 
 # --- Cruel Precision ---------------------------------------------------------

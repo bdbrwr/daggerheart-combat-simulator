@@ -36,7 +36,9 @@ from content import (
 )
 from content.damage_types import damage_type_named, reduced
 from content.names import CONSUMABLE, qualified
-from content.registry import ArmorSlotPolicy, damage_defense
+from content.registry import (
+    ArmorSlotPolicy, apply_incoming_attack_hp, damage_defense, prevents_incoming_attack_damage,
+)
 from items.catalogue import Armor, Weapon
 from items.equipment import sheet_armor, sheet_weapon
 from items.registry import find_armor, find_weapon
@@ -598,14 +600,14 @@ class PlayerCharacter:
         return 1
 
     def passive_damage_severity(
-        self, amount: int, fight=None, damage_type=None, *, first_packet=True,
+        self, amount: int, fight=None, damage_type=None,
     ) -> int:
         """HP threatened by known defenses, before armor and optional responses."""
         kind = damage_type_named(damage_type)
         defense = damage_defense(self, kind, fight, party=True, preview=True)
         amount = reduced(amount, defense.resistance)
         amount -= party_damage_reduction(
-            self, amount, fight, kind, passive_only=True, first_packet=first_packet,
+            self, amount, fight, kind, passive_only=True,
         )
         if defense.immune or amount <= 0:
             return 0
@@ -616,6 +618,8 @@ class PlayerCharacter:
     def take_damage(
         self, amount: int, fight=None, direct: bool = False, damage_type=None,
         *, armor_for_hit: ArmorSlotPolicy | None = None,
+        incoming_attack=None,
+        defense_for_hit=None,
     ) -> int:
         """Mark HP per the SRD's Damage Thresholds rule; return the HP marked.
 
@@ -664,8 +668,14 @@ class PlayerCharacter:
         # Unstoppable). Parsing it twice would be two chances to disagree.
         kind = damage_type_named(damage_type)
 
-        defense = damage_defense(self, kind, fight, party=True)
+        defense = defense_for_hit if defense_for_hit is not None else damage_defense(
+            self, kind, fight, party=True,
+        )
         amount = reduced(amount, defense.resistance)
+        if incoming_attack is not None and not defense.immune and amount > 0 and (
+            prevents_incoming_attack_damage(self, amount, fight)
+        ):
+            return 0
 
         # Party content that subtracts from the number itself - Arcana's Rune
         # Ward takes 1d8 off. After the resistance, which the SRD fixes as the
@@ -744,7 +754,9 @@ class PlayerCharacter:
 
         hp_to_mark = harden_damage(self, amount, hp_to_mark, fight, kind)
 
-        self.mark_hp_and_check_death(hp_to_mark, fight)
+        self.mark_hp_and_check_death(hp_to_mark, fight, incoming_attack=incoming_attack)
+        if incoming_attack is not None:
+            incoming_attack.record_damage(self)
         apply_on_damaged(self, amount, hp_to_mark, fight, marked_armor, kind)
 
         # And content another PC carries that watches the *party* take damage,
@@ -763,7 +775,7 @@ class PlayerCharacter:
             apply_adversary_on_damaged(self, amount, hp_to_mark, fight)
         return hp_to_mark
 
-    def mark_hp_and_check_death(self, amount: int, fight=None) -> None:
+    def mark_hp_and_check_death(self, amount: int, fight=None, *, incoming_attack=None) -> None:
         """Mark HP and take the death move if that was the last of it.
 
         Public because HP gets marked by things that aren't damage: Stress that
@@ -782,14 +794,17 @@ class PlayerCharacter:
         """
         bearer = bearer_of_marked_hp(self, amount, fight)
         if bearer is not None and bearer is not self:
-            bearer.mark_hp_and_check_death(amount, fight)
+            bearer.mark_hp_and_check_death(amount, fight, incoming_attack=incoming_attack)
             return
 
+        before = self.hp_marked
         self.mark_hp(amount)
+        marked = min(self.hp_marked, self.hp_max) - min(before, self.hp_max)
         if self.hp_marked >= self.hp_max and not self.unconscious:
-            if death_move_prevented(self, fight):
-                return
-            self.avoid_death()
+            if not death_move_prevented(self, fight):
+                self.avoid_death()
+        if incoming_attack is not None:
+            apply_incoming_attack_hp(self, marked, fight)
 
     def avoid_death(self) -> bool:
         """Take the Avoid Death death move; return whether it left a scar.

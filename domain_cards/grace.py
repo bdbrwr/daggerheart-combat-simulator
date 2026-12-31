@@ -83,7 +83,7 @@ from content.registry import (
     damage_pool,
     free,
     no_combat_effect,
-    on_damaged,
+    incoming_attack_hp_response,
     out_of_combat_ability,
     stress_instead_of_hp,
 )
@@ -583,20 +583,11 @@ NEVER_UPSTAGED_TOKENS = "Never Upstaged tokens"
 NEVER_UPSTAGED_BONUS = 5
 
 
-@on_damaged(
-    NEVER_UPSTAGED,
-    unmodelled=[
-        "Token banking still reads incoming HP marked by damage, including sources "
-        "that were not attacks. Incoming attack identity is tracked separately in #65.",
-    ],
-)
+@incoming_attack_hp_response(NEVER_UPSTAGED)
 def never_upstaged(
     holder: Holder,
-    amount: int,
     hp_marked: int,
     fight: Fight,
-    marked_armor: bool = False,
-    damage_type=None,
 ) -> None:
     """Never Upstaged (Grace, level 6), first half. Bank the wound as tokens.
 

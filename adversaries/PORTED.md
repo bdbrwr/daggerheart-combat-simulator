@@ -164,7 +164,7 @@ for how they are displayed.
 | Masque Muerte | Solo | 15 | Libre, Heel Turn, Spectral Suplex, Unmasking Death, Tag Team *implemented* |
 | Mechanorb | Standard | 15 | Hive Mind, Adaptive Tactics *implemented* — the first **Pool** |
 | Mountain Troll | Solo | 15 | Relentless (3), Stolen Armor, Flail Swipe *implemented* — the first **Evolution** |
-| Enraged Mountain Troll | Solo | 15 | Relentless (3), Double Swipe *implemented* — an Evolution rather than a roster entry; never spawned directly |
+| Enraged Mountain Troll | Solo | 15 | Relentless (3), Double Swipe *implemented* — both swipes must hit for combined damage and Hope loss; an Evolution rather than a roster entry, never spawned directly |
 | Octopus | Skulk | 15 | Grapple, Squirt Ink *implemented* |
 | Panther | Skulk | 15 | Shadow Stalker, Pouncing Strike *implemented* |
 | Phantom | Standard | 16 | Incorporeal, Fear Aura, Lingering Haunt *implemented* |

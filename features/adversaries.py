@@ -39,7 +39,7 @@ from dataclasses import dataclass, replace
 
 from adversaries.catalogue import parse_dice
 from adversaries.registry import find_adversary
-from combat.results import AttackResult
+from combat.results import AreaMiss, AttackResult
 from content.aoe import (
     Range,
     band_named,
@@ -73,9 +73,13 @@ from content.conditions import (
     when_they_act,
 )
 from content.damage_types import BOTH, RESISTED, DamageType, includes
+from content.incoming import DamageThreat, IncomingAttack, MagicalEffect, finish_adversary_attack
 from content.spellcast import pc_reaction_roll, target_disadvantage
 from content.names import ADVERSARY, canonical, qualified
 from content.registry import (
+    apply_attack_missed,
+    incoming_attack_halved,
+    prevents_incoming_attack,
     movement_effect,
     Fight,
     action,
@@ -84,7 +88,6 @@ from content.registry import (
     adversary_on_spotlight,
     adversary_reaction,
     ally_damage_bonus,
-    apply_on_hit,
     attack_advantage,
     attack_advantage_against,
     attack_area,
@@ -129,6 +132,7 @@ from content.registry import (
     standard_damage_type,
     stress_refusal,
     total_attack_roll_bonus,
+    total_evasion_bonus,
     total_reaction_roll_bonus,
 )
 from dice.common import AdvantageState, combined
@@ -201,6 +205,56 @@ def _scaled_attack_damage(adversary, hits) -> tuple[list[DiceGroup], int]:
         ],
         adversary.damage_modifier * hits,
     )
+
+
+def _combined_contributions(pool, count):
+    """Partition a shared pool of identical formulas without rerolling dice."""
+    parts = [(pool.modifier + pool.critical_bonus) // count for _ in range(count)]
+    for group in pool.die_results:
+        width = len(group) // count
+        for index in range(count):
+            parts[index] += sum(group[index * width:(index + 1) * width])
+    return parts
+
+
+def _deal_combined_incoming_hits(hits, target, damage, fight, misses):
+    """Resolve one damage instance from several successful standard attacks."""
+    shooter = hits[0][0]
+    kind = shooter.type_of_damage()
+    preview_halved = [
+        incoming_attack_halved(attacker, fight, preview=True) for attacker, _ in hits
+    ]
+
+    def forecast(pool, _):
+        return sum(
+            part // 2 if halved else part
+            for part, halved in zip(_combined_contributions(pool, len(hits)), preview_halved)
+        )
+
+    damage = force_adversary_damage_reroll(
+        shooter, damage, [target], fight, kind, amount_for=forecast,
+    )
+    threat = DamageThreat.against(target, damage.total, kind, fight)
+    remaining = list(zip(hits, _combined_contributions(damage, len(hits))))
+    if shooter.attack_is_magical(None) and MagicalEffect(shooter).interrupted(fight, (threat,)):
+        return 0
+    if threat.prevents_hit(fight):
+        (attacker, roll), _ = remaining.pop(0)
+        misses.append((attacker, roll))
+
+    total = 0
+    if remaining:
+        attackers = tuple(attacker for (attacker, _), _ in remaining)
+        attack = IncomingAttack(attackers[0], (target,), other_attackers=attackers[1:])
+        total = sum(
+            part // 2 if incoming_attack_halved(attacker, fight) else part
+            for (attacker, _), part in remaining
+        )
+        threat.deal(attack, fight, amount=total, direct=deals_direct_damage(attackers[0], fight))
+        attack.finish(fight)
+    for attacker, roll in misses:
+        apply_attack_missed(target, attacker, roll, fight)
+    return total
 
 
 def _not_already_affected(condition, *, own=False):
@@ -506,7 +560,7 @@ def _release_held(adversary, fight, *names: str) -> None:
 # shared outcome lives here.
 
 
-def _burn_an_armor_slot(pc, fight: Fight | None) -> bool:
+def _burn_an_armor_slot(pc, fight: Fight | None, *, incoming_attack=None) -> bool:
     """Cost `pc` an Armor Slot with none of its benefit; an HP if they have none.
 
     "The target must mark an Armor Slot without receiving its benefits (they can
@@ -523,7 +577,7 @@ def _burn_an_armor_slot(pc, fight: Fight | None) -> bool:
     if pc.armor_unmarked > 0:
         pc.mark_armor_slot(1)
         return True
-    pc.mark_hp_and_check_death(1, fight)
+    pc.mark_hp_and_check_death(1, fight, incoming_attack=incoming_attack)
     return False
 
 
@@ -562,6 +616,10 @@ def _flames(adversary, fight, caught: list, dice, modifier: int, damage_type):
     spent, but nothing rolled to hit anybody.
     """
     damage = roll_damage(dice_groups=dice, modifier=modifier)
+    if MagicalEffect(adversary).interrupted(
+        fight, ((creature, damage.total) for creature in caught), damage_type,
+    ):
+        return AttackResult(None, None)
     saves = {
         id(creature): _reaction_roll(creature, "agility", adversary.difficulty, fight, source=adversary)
         for creature in caught
@@ -694,7 +752,7 @@ def spit_acid(adversary, target, fight: Fight):
         damage_type=DamageType.PHYSICAL,
     )
     for pc in result.area_pc_hits:
-        if _burn_an_armor_slot(pc, fight):
+        if _burn_an_armor_slot(pc, fight, incoming_attack=result.incoming_attack):
             fight.note(f"{pc.name}'s armor is eaten away (Spit Acid: an Armor Slot)")
             continue
         # The Fear is Spit Acid's own, not part of the shared clause - the Oozes'
@@ -1111,6 +1169,7 @@ def death_quake(
         damage_dice=[DiceGroup(count=1, sides=12)],
         damage_modifier=2,
         damage_type=DamageType.MAGIC,
+        magical=True,
     )
     for pc in struck:
         fight.note(f"{pc.name} is caught in the blast")
@@ -1471,7 +1530,7 @@ def bloodsucker(adversary, target, result, fight: Fight) -> None:
     if isinstance(target, AttackObject):
         target.mark_hp(1)
     else:
-        target.mark_hp_and_check_death(1, fight)
+        target.mark_hp_and_check_death(1, fight, incoming_attack=result.incoming_attack)
     fight.note(f"{adversary.name}'s hit on {target.name} costs an extra HP (Bloodsucker)")
 
 
@@ -1639,8 +1698,11 @@ def group_attack(adversary, target, fight: Fight):
     # shared roll is the stat block's attack multiplied by the swarm. The Giant
     # Rat has no dice at all - a flat 1 - which is why this has to scale both the
     # dice and the modifier rather than assuming either.
-    dice, modifier = _scaled_attack_damage(adversary, len(swarm))
-    result = adversary.attack(target, fight=fight, damage_dice=dice, damage_modifier=modifier)
+    attacker = next((member for member in swarm if member is adversary), swarm[0])
+    dice, modifier = _scaled_attack_damage(attacker, len(swarm))
+    result = attacker.attack(
+        target, fight=fight, damage_dice=dice, damage_modifier=modifier, action_actor=adversary,
+    )
 
     # The holder's own activation is the loop's to charge; the rest of the swarm
     # has been spotlighted by this feature and is done for the turn.
@@ -2014,7 +2076,9 @@ def fall_back(adversary, attacker, weapon, fight=None) -> None:
         uses_action_target=False,
     )
     if result.damage_roll is None:
-        fight.note(f"{adversary.name} misses {attacker.name} ({result.attack_roll})")
+        if not result.interrupted:
+            fight.note(f"{adversary.name} misses {attacker.name} ({result.attack_roll})")
+        finish_adversary_attack(adversary, attacker, result, fight)
         return
 
     fight.note(f"{adversary.name} catches {attacker.name} for {result.damage_roll.total}")
@@ -2022,7 +2086,7 @@ def fall_back(adversary, attacker, weapon, fight=None) -> None:
     # there to hand out the riders a landed attack triggers. Asked here instead,
     # generically - an adversary carrying Momentum should gain its Fear off this
     # attack exactly as off any other.
-    apply_on_hit(adversary, attacker, result, fight)
+    finish_adversary_attack(adversary, attacker, result, fight)
 
 
 # --- Archer Guard ------------------------------------------------------------
@@ -2339,14 +2403,18 @@ def on_my_signal_ticks(adversary, roller, roll, fight=None) -> None:
     )
 
     object_target = isinstance(target, AttackObject)
-    hits = len(firing) if object_target else 0
+    landed, misses = [], []
     critical = False
     for archer in (() if object_target else firing):
+        evasion = target.evasion + total_evasion_bonus(target, archer, fight)
+        if prevents_incoming_attack(target, fight):
+            misses.append((archer, None))
+            continue
 
         def swing(shooter=archer):
             return roll_d20(
                 modifier=shooter.attack_modifier,
-                evasion=target.evasion,
+                evasion=evasion,
                 advantage_state=combined(
                     AdvantageState.ADVANTAGE, target_disadvantage(target, fight, attack=True),
                 ),
@@ -2354,18 +2422,23 @@ def on_my_signal_ticks(adversary, roller, roll, fight=None) -> None:
 
         shot = force_adversary_reroll(archer, target, swing(), swing, fight)
         if shot.is_success:
-            hits += 1
+            landed.append((archer, shot))
             critical = critical or shot.is_critical
+        else:
+            misses.append((archer, shot))
 
+    hits = len(firing) if object_target else len(landed)
     if not hits:
         fight.note(f"{target.name} is missed by every arrow")
+        for archer, roll in misses:
+            apply_attack_missed(target, archer, roll, fight)
         return
 
     # Combined, so the volley is measured against the target's thresholds once.
     # Every Archer Guard shares a stat block, so multiplying one archer's printed
     # attack by the number that hit is exactly the sum of their damage - the same
     # arithmetic Group Attack uses to combine a swarm.
-    shooter = firing[0]
+    shooter = firing[0] if object_target else landed[0][0]
     damage = roll_damage(
         dice_groups=[
             DiceGroup(count=group.count * hits, sides=group.sides)
@@ -2378,19 +2451,15 @@ def on_my_signal_ticks(adversary, roller, roll, fight=None) -> None:
     # read off the shooter rather than off the Head Guard whose whistle called
     # it, and asked through `type_of_damage` so the fallback is spelled once.
     if object_target:
-        target.take_damage(damage.total)
+        dealt = sum(
+            part // 2 if incoming_attack_halved(archer, fight) else part
+            for archer, part in zip(firing, _combined_contributions(damage, hits))
+        )
+        target.take_damage(dealt)
     else:
-        damage = force_adversary_damage_reroll(
-            shooter, damage, [target], fight, shooter.type_of_damage(),
-        )
-        target.take_damage(
-            damage.total,
-            fight,
-            direct=deals_direct_damage(shooter, fight),
-            damage_type=shooter.type_of_damage(),
-        )
+        dealt = _deal_combined_incoming_hits(landed, target, damage, fight, misses)
     fight.note(
-        f"{hits} of the volley lands on {target.name} for {damage.total} combined"
+        f"The volley deals {dealt} combined damage to {target.name}"
     )
 
 
@@ -2428,6 +2497,8 @@ def curse(adversary, target, fight: Fight):
     if fight.has_condition(target, CURSED):
         return None
 
+    if MagicalEffect(adversary).interrupted(fight):
+        return AttackResult(None, None)
     fight.apply_condition(target, Condition(name=CURSED))
     fight.note(f"{adversary.name} lays a curse on {target.name}")
     # The spotlight is spent, but nothing rolled to hit anybody.
@@ -2518,6 +2589,7 @@ def chaotic_flux(adversary, target, fight: Fight):
         defer_miss_reactions=True,
         **_CHAOTIC_FLUX.damage,
         damage_type=DamageType.MAGIC,
+        magical=True,
     )
     return result
 
@@ -2603,10 +2675,8 @@ def hold_them_down(adversary, target, fight: Fight):
     USAGE POLICY - ruled. Nothing to pay, so nothing to gate: it joins the
     shuffled pool of options, the standing default.
     """
-    result = adversary.attack(
-        target, fight=fight, damage_dice=[], damage_modifier=0
-    )
-    if result.damage_roll is None:
+    result = adversary.attack(target, fight=fight, deals_damage=False)
+    if not result.hit:
         return result
 
     escape = _breaks_free(("strength",), adversary.difficulty, also_clear=(VULNERABLE,))
@@ -3021,6 +3091,10 @@ def remake_reality(adversary, target, fight: Fight):
     fight.note(f"{adversary.name} remakes the ground itself (GM spends a Fear)")
     damage = roll_damage(dice_groups=[DiceGroup(count=2, sides=6)], modifier=3)
     damage = force_adversary_damage_reroll(adversary, damage, caught, fight, DamageType.MAGIC)
+    if MagicalEffect(adversary).interrupted(
+        fight, ((pc, damage.total) for pc in caught), DamageType.MAGIC,
+    ):
+        return AttackResult(None, None)
     for pc in caught:
         pc.take_damage(damage.total, fight, direct=True, damage_type=DamageType.MAGIC)
         fight.note(f"{pc.name} is caught in the change for {damage.total}")
@@ -3194,6 +3268,7 @@ def explosion(adversary, target, fight: Fight):
         defer_miss_reactions=True,
         **_EXPLOSION.damage,
         damage_type=DamageType.MAGIC,
+        magical=True,
     )
     return result
 
@@ -3452,7 +3527,7 @@ def acidic_form(adversary, target, result, fight: Fight) -> None:
     if result is None or result.damage_roll is None:
         return
 
-    if _burn_an_armor_slot(target, fight):
+    if _burn_an_armor_slot(target, fight, incoming_attack=result.incoming_attack):
         fight.note(f"{target.name}'s armor sizzles (Acidic Form: an Armor Slot)")
         return
     fight.note(f"{target.name} has no armor left to burn (Acidic Form: an extra HP)")
@@ -3698,6 +3773,7 @@ def ignite(adversary, target, fight: Fight):
         fight=fight,
         **_IGNITE.damage,
         damage_type=DamageType.MAGIC,
+        magical=True,
     )
     if result.damage_roll is None or isinstance(target, AttackObject):
         return result
@@ -4317,12 +4393,14 @@ def dig_two_graves(
         uses_action_target=False,
     )
     if result.damage_roll is None:
-        fight.note(f"{adversary.name} misses {target.name} ({result.attack_roll})")
+        if not result.interrupted:
+            fight.note(f"{adversary.name} misses {target.name} ({result.attack_roll})")
+        finish_adversary_attack(adversary, target, result, fight)
         return
 
     if isinstance(target, AttackObject):
         fight.note(f"{adversary.name} hits {target.name} for {result.damage_roll.total}")
-        apply_on_hit(adversary, target, result, fight)
+        finish_adversary_attack(adversary, target, result, fight)
         return
 
     # `spend_hope` clamps, so a PC with less than the roll simply loses what they
@@ -4335,7 +4413,7 @@ def dig_two_graves(
     # there to hand out the riders a landed attack triggers - the Harrier's Fall
     # Back has the same problem and the same answer. Asked generically; it is
     # what carries the Knight's own Terrifying onto this swing.
-    apply_on_hit(adversary, target, result, fight)
+    finish_adversary_attack(adversary, target, result, fight)
 
 
 # --- Skeleton Warrior --------------------------------------------------------
@@ -4528,6 +4606,10 @@ def suppressing_blast(adversary, target, fight: Fight):
     # One roll shared by everyone caught, the way `_flames` does it - the page
     # describes a single blast rather than a roll per target.
     damage = roll_damage(dice_groups=[DiceGroup(count=1, sides=8)], modifier=2)
+    if MagicalEffect(adversary).interrupted(
+        fight, ((pc, damage.total) for pc in caught), DamageType.MAGIC,
+    ):
+        return AttackResult(None, None)
     exposed = []
     for pc in caught:
         roll = _reaction_roll(pc, "agility", adversary.difficulty, fight, source=adversary)
@@ -5927,7 +6009,9 @@ def overwhelm(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None) ->
     fight.note(f"{adversary.name} surges over {attacker.name} (Overwhelm)")
     result = adversary.attack(attacker, fight=fight, uses_action_target=False)
     if result.damage_roll is None:
-        fight.note(f"{adversary.name} misses {attacker.name} ({result.attack_roll})")
+        if not result.interrupted:
+            fight.note(f"{adversary.name} misses {attacker.name} ({result.attack_roll})")
+        finish_adversary_attack(adversary, attacker, result, fight)
         return
 
     fight.note(
@@ -5937,7 +6021,7 @@ def overwhelm(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None) ->
     # there to hand out the riders a landed attack triggers - the Harrier's Fall
     # Back and the Skeleton Knight's Dig Two Graves have the same problem and the
     # same answer. Asked generically.
-    apply_on_hit(adversary, attacker, result, fight)
+    finish_adversary_attack(adversary, attacker, result, fight)
 
 
 # --- Ahuizotl (SRD 2.0) ------------------------------------------------------
@@ -7392,6 +7476,10 @@ def dance_in_the_flames(adversary, target, fight: Fight):
         f"{adversary.name} throws a candle, and it blooms into fire "
         f"(Dance in the Flames: {lit - 1} candles left)"
     )
+    if MagicalEffect(adversary).interrupted(
+        fight, ((pc, damage.total) for pc in caught), DamageType.MAGIC,
+    ):
+        return AttackResult(None, None)
     shielded = {
         id(pc): _reaction_roll(pc, "agility", adversary.difficulty, fight, source=adversary).is_success
         for pc in caught
@@ -8170,7 +8258,7 @@ def heel_turn(adversary, target, fight: Fight):
     adversary.spend_stress(1)
     fight.note(f"{adversary.name} works the crowd against {target.name} (Heel Turn)")
     result = adversary.attack(target, fight=fight)
-    if not result.made_an_attack or not result.attack_roll.is_success:
+    if not result.hit:
         return result
 
     target.mark_stress(1, fight)
@@ -8220,6 +8308,10 @@ def spectral_suplex(adversary, target, fight: Fight):
         modifier=SUPLEX_MODIFIER,
     )
     damage = force_adversary_damage_reroll(adversary, damage, [target], fight, DamageType.MAGIC)
+    if MagicalEffect(adversary).interrupted(
+        fight, ((target, damage.total),), DamageType.MAGIC,
+    ):
+        return AttackResult(None, None)
     target.take_damage(damage.total, fight, damage_type=DamageType.MAGIC)
     fight.note(
         f"{adversary.name} hauls {target.name} off the ground for "
@@ -8305,7 +8397,7 @@ def tag_team(adversary, target, result, fight: Fight) -> None:
     and declines against a target already Pinned per the standing don't-re-apply
     rule - a second Pin would replace the first rather than stack.
     """
-    if fight is None or not result.made_an_attack:
+    if fight is None or result.incoming_attack is None or not result.incoming_attack.damaged(target):
         return
     if fight.has_condition(target, PINNED):
         return
@@ -8655,7 +8747,7 @@ def _preview_double_swipe(adversary, target, fight):
 
 @action(DOUBLE_SWIPE, attack_target="object_allowed", preview=_preview_double_swipe)
 def double_swipe(adversary, target, fight: Fight):
-    """Spend a Fear for two claw swipes, combined into one wound if both land.
+    """Spend a Fear for two claw swipes; both must hit to deal combined damage.
 
     SRD: "Spend a Fear to move up to Close range and make two standard attacks
     against a target within Melee range. If both attacks succeed, combine the
@@ -8680,47 +8772,77 @@ def double_swipe(adversary, target, fight: Fight):
 
     armor_for_hit = fight.take_intercepted_attack_armor(adversary, target)
 
-    def swing():
+    def swing(evasion):
         return roll_d20(
             modifier=adversary.attack_modifier,
-            evasion=target.evasion,
+            evasion=evasion,
             advantage_state=target_disadvantage(target, fight, attack=True),
         )
 
     object_target = isinstance(target, AttackObject)
-    hits = DOUBLE_SWIPE_ATTACKS if object_target else 0
-    critical = False
+    incoming = IncomingAttack(adversary, (target,))
+    kind = adversary.type_of_damage()
+    blows, misses = [], []
     for _ in range(0 if object_target else DOUBLE_SWIPE_ATTACKS):
-        blow = force_adversary_reroll(adversary, target, swing(), swing, fight)
-        if blow.is_success:
-            hits += 1
-            critical = critical or blow.is_critical
-
-    if not hits:
-        fight.note(f"{adversary.name} swipes twice at {target.name} and connects with neither")
-        return AttackResult(attack_roll=None, damage_roll=None)
-
-    dice, modifier = _scaled_attack_damage(adversary, hits)
-    damage = roll_damage(dice_groups=dice, modifier=modifier, is_critical=critical)
-    if not object_target:
-        damage = force_adversary_damage_reroll(
-            adversary, damage, [target], fight, adversary.type_of_damage(),
+        evasion = target.evasion + total_evasion_bonus(target, adversary, fight)
+        if prevents_incoming_attack(target, fight):
+            misses.append(AreaMiss(target, None, kind))
+            continue
+        blow = force_adversary_reroll(
+            adversary, target, swing(evasion), lambda: swing(evasion), fight,
         )
-    marked = target.take_damage(damage.total) if object_target else target.take_damage(
-        damage.total,
-        fight,
-        direct=deals_direct_damage(adversary, fight),
-        damage_type=adversary.type_of_damage(),
+        blows.append(blow)
+        if not blow.is_success:
+            misses.append(AreaMiss(target, blow, kind))
+
+    def failed():
+        return AttackResult(
+            blows[0] if blows else None, None, area_misses=tuple(misses),
+            incoming_hit=False, incoming_attack=incoming,
+        )
+
+    if misses:
+        fight.note(f"{adversary.name}'s Double Swipe fails against {target.name}")
+        return failed()
+
+    dice, modifier = _scaled_attack_damage(adversary, DOUBLE_SWIPE_ATTACKS)
+    damage = roll_damage(
+        dice_groups=dice, modifier=modifier, is_critical=any(blow.is_critical for blow in blows),
+    )
+
+    def blighted_amount(pool):
+        first, second = _combined_contributions(pool, DOUBLE_SWIPE_ATTACKS)
+        return first // 2 + second
+
+    if not object_target:
+        preview_blunted = incoming_attack_halved(adversary, fight, preview=True)
+        damage = force_adversary_damage_reroll(
+            adversary, damage, [target], fight, kind,
+            amount_for=lambda pool, _: blighted_amount(pool) if preview_blunted else pool.total,
+        )
+        threat = DamageThreat.against(target, damage.total, kind, fight)
+        if adversary.attack_is_magical(None) and MagicalEffect(adversary).interrupted(fight, (threat,)):
+            return AttackResult(blows[0], None, interrupted=True)
+        if threat.prevents_hit(fight):
+            misses.append(AreaMiss(target, blows[0], kind))
+            return failed()
+
+    dealt = blighted_amount(damage) if incoming_attack_halved(adversary, fight) else damage.total
+    marked = target.take_damage(dealt) if object_target else threat.deal(
+        incoming, fight, amount=dealt, direct=deals_direct_damage(adversary, fight),
         armor_for_hit=armor_for_hit,
     )
     fight.note(
-        f"{hits} of the double swipe lands on {target.name} for {damage.total}"
+        f"Both swipes land on {target.name} for {dealt}"
     )
 
-    if not object_target and hits == DOUBLE_SWIPE_ATTACKS and target.can_spend_hope(1):
+    if not object_target and target.can_spend_hope(1):
         target.spend_hope(1)
         fight.note(f"{target.name} is rattled and loses a Hope")
-    return AttackResult(None, damage, marked, automatic_hit=object_target)
+    return AttackResult(
+        blows[0] if blows else None, damage, marked, automatic_hit=object_target,
+        area_misses=(), incoming_hit=True, incoming_attack=incoming,
+    )
 
 
 GRAPPLE = qualified(ADVERSARY, "Grapple")
@@ -9517,7 +9639,7 @@ def ka_chomp(adversary, target, fight: Fight):
     if not result.hit or isinstance(target, AttackObject):
         return result
 
-    _burn_an_armor_slot(target, fight)
+    _burn_an_armor_slot(target, fight, incoming_attack=result.incoming_attack)
     return result
 
 
@@ -9605,17 +9727,22 @@ def feeding_frenzy(adversary, target, amount: int, hp_marked: int, fight=None) -
     # the same split `Adversary.attack` and `area_attack` keep, and the reason
     # this feature needs it at all is that its target can be either. Worked out
     # once, outside the closure, like every other pre-roll decision.
-    beat = getattr(target, "evasion", None)
-    if beat is None:
-        beat = target.difficulty
+    pc_target = hasattr(target, "evasion")
 
-    hits = 0
+    landed, misses = [], []
     critical = False
     fight.add_to_pool(FRENZY_UNDERWAY, 1)
     try:
         for fish in biting:
             fight.consume_activation(fish)
 
+            if pc_target:
+                beat = target.evasion + total_evasion_bonus(target, fish, fight)
+                if prevents_incoming_attack(target, fight):
+                    misses.append((fish, None))
+                    continue
+            else:
+                beat = target.difficulty
             modifier = fish.attack_modifier + total_attack_roll_bonus(fish, target, fight)
             advantage = target_disadvantage(target, fight, attack=True)
 
@@ -9628,14 +9755,20 @@ def feeding_frenzy(adversary, target, amount: int, hp_marked: int, fight=None) -
 
             bite = force_adversary_reroll(fish, target, swing(), swing, fight)
             if bite.is_success:
-                hits += 1
+                landed.append((fish, bite))
                 critical = critical or bite.is_critical
+            else:
+                misses.append((fish, bite))
 
+        hits = len(landed)
         if not hits:
             fight.note(f"{target.name} thrashes clear of every one of them")
+            if pc_target:
+                for fish, roll in misses:
+                    apply_attack_missed(target, fish, roll, fight)
             return
 
-        biter = biting[0]
+        biter = landed[0][0]
         damage = roll_damage(
             dice_groups=[
                 DiceGroup(count=group.count * hits, sides=group.sides)
@@ -9644,15 +9777,13 @@ def feeding_frenzy(adversary, target, amount: int, hp_marked: int, fight=None) -
             modifier=biter.damage_modifier * hits,
             is_critical=critical,
         )
-        damage = force_adversary_damage_reroll(biter, damage, [target], fight, biter.type_of_damage())
-        target.take_damage(
-            damage.total,
-            fight,
-            direct=deals_direct_damage(biter, fight),
-            damage_type=biter.type_of_damage(),
-        )
+        if pc_target:
+            dealt = _deal_combined_incoming_hits(landed, target, damage, fight, misses)
+        else:
+            dealt = damage.total
+            target.take_damage(dealt, fight, damage_type=biter.type_of_damage())
         fight.note(
-            f"{hits} of the school land on {target.name} for {damage.total} combined"
+            f"The school deals {dealt} combined damage to {target.name}"
         )
     finally:
         fight.clear_pool(FRENZY_UNDERWAY)
@@ -9742,6 +9873,10 @@ def broken_magic(adversary, target, fight: Fight, *, aim_attack=None, aim_effect
             modifier=0,
         )
         damage = force_adversary_damage_reroll(adversary, damage, [target], fight, DamageType.MAGIC)
+        if MagicalEffect(adversary).interrupted(
+            fight, ((target, damage.total),), DamageType.MAGIC,
+        ):
+            return AttackResult(None, None)
         target.take_damage(
             damage.total, fight, direct=True, damage_type=DamageType.MAGIC
         )
@@ -9753,6 +9888,8 @@ def broken_magic(adversary, target, fight: Fight, *, aim_attack=None, aim_effect
 
     if rolled <= 4:
         caught = party[: targets_reached(Range.FAR, len(party))]
+        if MagicalEffect(adversary).interrupted(fight):
+            return AttackResult(None, None)
         for pc in caught:
             if fight.has_condition(pc, SLOWED):
                 continue
@@ -9775,6 +9912,7 @@ def broken_magic(adversary, target, fight: Fight, *, aim_attack=None, aim_effect
         damage_modifier=0,
         direct=True,
         damage_type=DamageType.MAGIC,
+        magical=True,
     )
     return result
 
@@ -9841,6 +9979,10 @@ def feel_my_pain(
         modifier=0,
     )
     damage = force_adversary_damage_reroll(adversary, damage, caught, fight, DamageType.MAGIC)
+    if MagicalEffect(adversary).interrupted(
+        fight, ((pc, damage.total) for pc in caught), DamageType.MAGIC,
+    ):
+        return
     fight.note(
         f"{adversary.name} shares the pain with {len(caught)} for {damage.total}"
     )
