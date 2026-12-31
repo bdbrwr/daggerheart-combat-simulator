@@ -92,13 +92,14 @@ from content.conditions import (
     Condition,
     when_the_gm_pays,
 )
-from content.damage_types import DamageType, types_in
+from content.damage_types import IMMUNE, DamageType, types_in
 from content.registry import (
     movement_effect,
     Fight,
     Holder,
     action,
     ally_damage_reduction,
+    ally_damage_resistance,
     ally_on_damaged,
     ally_on_hit,
     ally_on_spotlight,
@@ -218,7 +219,7 @@ def blighting_strike(caster: Holder, target, fight: Fight) -> AttackResult | Non
     damage_roll = attack.damage(
         attack_roll, proficiency_die=sides, modifier=BLIGHTING_MODIFIER,
     )
-    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
 
     if not target.is_defeated:
         fight.set_token(target, BLIGHTED, 1)
@@ -624,7 +625,7 @@ def siphon_essence(caster: Holder, target, fight: Fight) -> AttackResult | None:
         attack_roll, proficiency_die=SIPHON_DIE, modifier=SIPHON_MODIFIER,
         extra_proficiency=int(attack_roll.outcome is DualityOutcome.FEAR),
     )
-    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
     caster.clear_hp(marked)
     fight.note(
         f"{caster.name} siphons {target.name} for {damage_roll.total}, "
@@ -1200,28 +1201,13 @@ def spectral_mist(holder: Holder, fight: Fight) -> bool:
     return True
 
 
-@ally_damage_reduction(SPECTRAL_MIST, passive=True)
+@ally_damage_resistance(SPECTRAL_MIST)
 def spectral_mist_passes_through(
-    holder: Holder, target, amount: int, fight: Fight, damage_type=None, *, preview=False,
-) -> int:
-    """Physical damage passing straight through whoever the mist still covers.
-
-    Registered on the same name as the free ability above. Returns the **whole**
-    amount, so the hit resolves to nothing - `take_damage` floors at zero before the
-    thresholds, which also means no Armor Slot is spent on it. Magic passes through
-    the mist rather than the other way round, as the card says.
-
-    Read off the condition rather than off a list of who was covered, so a PC whose
-    mist has already lifted is correctly unprotected.
-    """
-    if fight is None or not fight.has_condition(target, INCORPOREAL):
-        return 0
-    if DamageType.PHYSICAL not in types_in(damage_type):
-        return 0
-
-    if not preview:
-        fight.note(f"The blow passes straight through {target.name}")
-    return amount
+    holder: Holder, target, kind: DamageType, fight: Fight, *, preview=False,
+) -> float | None:
+    """Grant physical immunity while the mist covers the target."""
+    if kind is DamageType.PHYSICAL and fight.has_condition(target, INCORPOREAL):
+        return IMMUNE
 
 
 # --- Darkfire --------------------------------------------------------------------
@@ -1746,7 +1732,7 @@ def damnation(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage_roll = attack.damage(
         attack_roll, dice_groups=[DiceGroup(count=dice, sides=DAMNATION_DIE)],
     )
-    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
     fight.note(
         f"{caster.name} damns {target.name} with {dice} d20s for {damage_roll.total}"
     )

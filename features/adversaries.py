@@ -4475,13 +4475,8 @@ def arcane_steel(adversary):
     physical and magic." The page prints the same thing beside the attack itself
     - `1d8+4 phy/mag`.
 
-    RULED. **A hit that is both is resisted if the target resists *either*.** So
-    the Skeleton Warrior's `Only Bones` halves a Spellblade's swing exactly as the
-    Minor Chaos Elemental's `Arcane Form` would, and a physical-only restriction
-    like the Construct's `Weak Structure` fires on it too. The other reading -
-    resisted only by something resistant to both, which would have made this an
-    upgrade rather than a liability against a resistant target - was offered and
-    declined.
+    A target must defend against both types to reduce the hit. It still
+    satisfies a physical-only trigger such as the Construct's Weak Structure.
 
     Only the **standard** attack, which is what the page says and what
     `Adversary.type_of_damage` enforces: a feature that states its own type is

@@ -30,7 +30,7 @@ import random
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
-from combat.results import AreaMiss, AttackResult
+from combat.results import AreaMiss, AttackResult, DamageImpact
 from content.names import ADVERSARY, qualified
 from content.aoe import Range, band_named
 from content.attack_preview import AttackPreview
@@ -952,9 +952,14 @@ class Adversary:
 
     def take_damage(
         self, amount: int, fight=None, direct: bool = False, damage_type=None,
-        *, require_all_types: bool = False,
     ) -> int:
-        """Mark HP per the SRD's Damage Thresholds rule; return the HP marked.
+        """Resolve the hit and return only the HP marked."""
+        return self.resolve_damage(amount, fight, direct, damage_type).hp_marked
+
+    def resolve_damage(
+        self, amount: int, fight=None, direct: bool = False, damage_type=None,
+    ) -> DamageImpact:
+        """Resolve one damage instance, tracking mitigation separately from HP.
 
         Same rule, and same threshold-to-HP-marked math, as
         PlayerCharacter.take_damage - dice/damage.py's own docstring notes
@@ -975,11 +980,8 @@ class Adversary:
         be marked against it, and adversaries have no Armor Slots to begin with.
         It's in the signature so both sides satisfy one Target protocol.
 
-        `damage_type` is consulted first and works exactly as it does for a PC -
-        halved for a resistance, gone for an immunity, and before the thresholds
-        either way. This is the side that currently has content for it: the Minor
-        Chaos Elemental's `Arcane Form` is resistant to magic damage, so what a
-        party's spellcasters are carrying starts to matter.
+        Type defenses apply before thresholds, as for PCs, but odd halved
+        damage rounds up here in the PCs' favor.
         """
         # Resolved once and carried, exactly as `PlayerCharacter.take_damage`
         # does: the type answers the resistance and is then handed to the two
@@ -993,9 +995,7 @@ class Adversary:
         # attacked after `is_defeated` first goes true.
         was_defeated = self.is_defeated
 
-        amount = reduced(amount, resistance_to(
-            self, kind, fight, require_all_types=require_all_types,
-        ))
+        amount = reduced(amount, resistance_to(self, kind, fight), round_up=True)
         if amount <= 0:
             hp_to_mark = 0
         elif amount >= self.severe_threshold:
@@ -1007,6 +1007,7 @@ class Adversary:
 
         hp_to_mark = soften_damage(self, amount, hp_to_mark, fight, kind)
         hp_to_mark = harden_damage(self, amount, hp_to_mark, fight, kind)
+        got_through = hp_to_mark > 0
 
         # Party content that turns HP this adversary would mark into Stress -
         # Grace's Grace-Touched. Asked after both severity hooks, so it sees what
@@ -1060,4 +1061,4 @@ class Adversary:
             # knows what answers.
             if not was_defeated:
                 apply_ally_defeated(self, fight)
-        return hp_to_mark
+        return DamageImpact(hp_to_mark, got_through)

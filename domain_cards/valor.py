@@ -82,7 +82,7 @@ from content.conditions import (
     when_the_gm_pays,
     when_they_act,
 )
-from content.damage_types import DamageType
+from content.damage_types import DamageType, rolled_damage_type
 from content.registry import (
     character_sheet_effect,
     insignificant_combat_effect,
@@ -1118,13 +1118,14 @@ def ground_pound(holder: Holder, target, fight: Fight) -> AttackResult | None:
         modifier=GROUND_POUND_MODIFIER,
     )
 
+    damage_type = rolled_damage_type(DamageType.PHYSICAL, damage_roll)
     damage = AreaDamage()
     for adversary in caught:
         # A flat d20 against the printed Difficulty; see `dice/d20.py` for why the
         # number is passed as `evasion`.
         saved = roll_d20(evasion=GROUND_POUND_DIFFICULTY).is_success
         dealt = attack.damage_against(adversary, damage_roll).total
-        attack.deal_now(adversary, dealt // 2 if saved else dealt, DamageType.PHYSICAL, tally=damage)
+        attack.deal_now(adversary, dealt // 2 if saved else dealt, damage_type, tally=damage)
 
     fight.note(
         f"{holder.name} pounds the ground, catching {len(caught)} for "

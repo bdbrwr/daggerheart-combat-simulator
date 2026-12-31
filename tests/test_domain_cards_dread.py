@@ -982,7 +982,7 @@ def test_the_mist_costs_two_hope_and_turns_physical_damage_aside():
 
     assert holder.hope_marked == 6 - SPECTRAL_MIST_HOPE
     assert fight.has_condition(allies[0], INCORPOREAL) is True
-    assert party_damage_reduction(allies[0], 9, fight, DamageType.PHYSICAL) == 9
+    assert allies[0].take_damage(9, fight, direct=True, damage_type=DamageType.PHYSICAL) == 0
 
 
 def test_magic_still_finds_them():

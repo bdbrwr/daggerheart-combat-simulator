@@ -33,7 +33,6 @@ from domain_cards.codex import (
     TRANSCENDENT_UNION_HOPE,
     UNION_STANDING,
     magic_immunity,
-    magic_immunity_holds,
     transcendent_union,
     transcendent_union_bears,
     CODEX_TOUCHED,
@@ -395,27 +394,28 @@ def test_immunity_declines_without_the_five_hope():
     assert magic_immunity(caster, fight) is False
 
 
-def test_the_whole_magic_hit_is_returned():
+def test_the_whole_magic_hit_is_negated():
     """Immunity rather than resistance, so nothing of it lands."""
     caster, _, fight = _immunising("magic")
     magic_immunity(caster, fight)
 
-    assert magic_immunity_holds(caster, caster, 12, fight, DamageType.MAGIC) == 12
+    assert caster.take_damage(12, fight, direct=True, damage_type=DamageType.MAGIC) == 0
 
 
 def test_physical_damage_still_lands_on_an_immune_caster():
     caster, _, fight = _immunising("magic")
     magic_immunity(caster, fight)
 
-    assert magic_immunity_holds(caster, caster, 12, fight, DamageType.PHYSICAL) == 0
+    assert caster.take_damage(12, fight, direct=True, damage_type=DamageType.PHYSICAL) > 0
 
 
 def test_the_immunity_never_answers_for_an_ally():
     caster, _, fight = _immunising("magic")
     ally = _make_level_7_pc(level=10, name="Ally")
+    fight.party.append(ally)
     magic_immunity(caster, fight)
 
-    assert magic_immunity_holds(caster, ally, 12, fight, DamageType.MAGIC) == 0
+    assert ally.take_damage(12, fight, direct=True, damage_type=DamageType.MAGIC) > 0
 
 
 # --- Transcendent Union ------------------------------------------------------

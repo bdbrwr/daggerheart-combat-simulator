@@ -37,9 +37,8 @@ that state at one level.
 Level 8 turns the domain outward. **Forest Sprites** gives every one of its
 benefits to somebody else, twice over, and needed two party-wide hooks that had no
 twin before - a flat bonus on an ally's roll, and a second Armor Slot for an
-ally's hit. **Rejuvenation Barrier** is the first party-wide *resistance*, and it
-is expressed as a reduction rather than a real one, since resistance is
-holder-scoped and this barrier belongs to whoever cast it.
+ally's hit. **Rejuvenation Barrier** grants ordinary physical resistance to
+covered allies through the party-wide resistance hook.
 
 Level 9's **Fane of the Wilds** is the first thing anywhere to ask which *domain*
 a card belongs to - nothing records it as data, and the nine *X*-Touched cards
@@ -72,7 +71,7 @@ from content.conditions import (
     Condition,
     when_the_gm_pays,
 )
-from content.damage_types import DamageType, types_in
+from content.damage_types import RESISTED, DamageType
 from content.grimoire import Grimoire
 from content.registry import (
     DamageTrigger,
@@ -84,6 +83,7 @@ from content.registry import (
     action,
     adversary_attack_disadvantage,
     ally_damage_reduction,
+    ally_damage_resistance,
     ally_extra_armor_slot,
     ally_roll_bonus,
     assess,
@@ -593,8 +593,8 @@ def vicious_entangle(caster: Holder, target, fight: Fight) -> AttackResult | Non
     damage_roll = attack.damage(
         attack_roll, dice_groups=[DiceGroup(count=1, sides=8)], modifier=1,
     )
-    marked = yield from attack.deal(
-        target, damage_roll.total, DamageType.PHYSICAL, use_fight=False,
+    marked = yield from attack.deal_rolled(
+        target, damage_roll, DamageType.PHYSICAL, use_fight=False,
     )
     fight.spend_fear(1)
     fight.note(
@@ -914,7 +914,7 @@ def corrosive_projectile(caster: Holder, target, fight: Fight) -> AttackResult |
     damage_roll = attack.damage(
         attack_roll, proficiency_die=CORROSIVE_DIE, modifier=CORROSIVE_MODIFIER,
     )
-    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
     fight.note(
         f"{caster.name} hits {target.name} with a corrosive projectile "
         f"for {damage_roll.total}"
@@ -1842,7 +1842,7 @@ BARRIER_STANDING = "Rejuvenation Barrier standing"
     unmodelled=[
         "'from **outside** the barrier' - the resistance is printed to apply only "
         "to damage crossing it, and nothing records where an attack came from. So "
-        "every physical hit is halved, which errs generous",
+        "physical resistance can apply regardless of the attack's origin",
         "'when you move, the barrier follows you' - no positions are tracked, so "
         "the barrier is never anywhere in particular and never has to keep up",
     ],
@@ -1908,50 +1908,27 @@ def rejuvenation_barrier(caster: Holder, target, fight: Fight) -> AttackResult |
     return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
 
-@ally_damage_reduction(
-    REJUVENATION_BARRIER,
-    passive=True,
-    unmodelled=[
-        "The halving is expressed as a **reduction** rather than as a true "
-        "resistance, because `damage_resistance` is holder-scoped and this barrier "
-        "belongs to somebody else. Two consequences, both declared rather than "
-        "hidden: it sums with other reductions instead of following the SRD's "
-        "'strongest single resistance' rule, and it lands after any real resistance "
-        "the target carries rather than being reconciled with it",
-    ],
-)
+@ally_damage_resistance(REJUVENATION_BARRIER)
 def rejuvenation_barrier_holds(
-    holder: Holder, target, amount: int, fight: Fight, damage_type=None, *, preview=False,
-) -> int:
-    """Half of a physical hit, taken off anybody standing inside the barrier.
-
-    Registered on the same name as the action above. Physical only, as the card
-    says; magic passes straight through.
-
-    Returned as the **difference** rather than the half, so what survives is
-    `amount // 2` - the same figure `reduced` produces for a real resistance, since
-    both round the surviving half down.
+    holder: Holder, target, kind: DamageType, fight: Fight, *, preview=False,
+) -> float | None:
+    """Grant physical resistance to anyone inside the barrier.
 
     Membership is rolled per hit, which is Zone of Protection's ruling: the barrier
     is a place rather than a list of occupants, so the same PC can be inside it for
     one blow and outside for the next. The caster is inside always - it is centred
     on them.
     """
-    if fight is None or not fight.token_count(holder, BARRIER_STANDING):
-        return 0
-    if DamageType.PHYSICAL not in types_in(damage_type):
-        return 0
+    if kind is not DamageType.PHYSICAL or not fight.token_count(holder, BARRIER_STANDING):
+        return None
 
     if target is not holder:
         others = len(fight.conscious_party) - 1
         reach = chance_within(Range.VERY_CLOSE, others)
         if (reach < 1 if preview else random.random() >= reach):
-            return 0
+            return None
 
-    sheltered = amount - amount // 2
-    if not preview:
-        fight.note(f"{target.name} is inside the barrier, and it takes {sheltered}")
-    return sheltered
+    return RESISTED
 
 
 # Dismissals are the user's call, not the assistant's.

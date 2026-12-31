@@ -30,7 +30,7 @@ from enum import Enum
 from typing import Callable, Iterable, Literal, NamedTuple, Protocol
 
 from content.attack_targets import AttackObject
-from content.damage_types import UNREDUCED, strongest, types_in
+from content.damage_types import IMMUNE, DamageDefense, strongest, types_in
 from content.names import base_name, canonical, parameter
 from content.rolls import is_tag_team_roll
 from content.attack_preview import AttackPreview
@@ -363,6 +363,7 @@ _attack_advantages: dict[str, Callable] = {}
 _attack_advantages_against: dict[str, Callable] = {}
 _damage_multipliers: dict[str, Callable] = {}
 _damage_resistances: dict[str, Callable] = {}
+_ally_damage_resistances: dict[str, Callable] = {}
 _damage_die_rerolls: dict[str, Callable] = {}
 _condition_refusals: dict[str, Callable] = {}
 _ally_on_hits: dict[str, Callable] = {}
@@ -1922,6 +1923,15 @@ def damage_resistance(name: str, unmodelled: Iterable[str] = ()):
     return _register_hook(_damage_resistances, name, unmodelled)
 
 
+def ally_damage_resistance(name: str):
+    """Register a party effect granting one type's resistance or immunity.
+
+    The hook receives (holder, target, kind, fight, preview=...) and returns
+    RESISTED, IMMUNE or None. Preview must not roll dice or change fight state.
+    """
+    return _register_hook(_ally_damage_resistances, name, ())
+
+
 def party_attack_disadvantage(name: str, unmodelled: Iterable[str] = ()):
     """Register GM-side content that hobbles a PC's attack on *somebody else*.
 
@@ -2294,7 +2304,9 @@ def on_hit(name: str, unmodelled: Iterable[str] = (), *, accepts_objects: bool =
     return decorate
 
 
-def ally_on_hit(name: str, unmodelled: Iterable[str] = ()):
+def ally_on_hit(
+    name: str, unmodelled: Iterable[str] = (), *, copies_attack=False,
+):
     """Register content that responds to *any* party member's landed attack.
 
     Signature: `(holder, attacker, target, result, fight) -> None`. Scanned across
@@ -2315,9 +2327,18 @@ def ally_on_hit(name: str, unmodelled: Iterable[str] = ()):
     Content is expected to check for itself that the attack belongs to it -
     usually by a token placed on the attacker when the spell was cast. Every
     registrant is asked about every party attack.
-    """
 
-    return _register_hook(_ally_on_hits, name, unmodelled)
+    Copy effects also opt into individual hits that resolve before the
+    spotlight's returned attack, such as a Beastbound companion's bite.
+    """
+    register = _register_hook(_ally_on_hits, name, unmodelled)
+
+    def decorate(handler):
+        if copies_attack:
+            handler.copies_attack = True
+        return register(handler)
+
+    return decorate
 
 
 def adversary_target_override(name: str, unmodelled: Iterable[str] = ()):
@@ -3734,37 +3755,21 @@ def incoming_damage_multiplier(target, attacker, fight: Fight = None) -> float:
     return multiplier
 
 
-def resistance_to(
-    target, damage_type=None, fight: Fight = None, *, require_all_types: bool = False,
-) -> float:
-    """How much of a hit of this type reaches `target`, as a factor.
+def damage_defense(
+    target, damage_type=None, fight: Fight = None, *, party=False, preview=False,
+) -> DamageDefense:
+    """Resolve the strongest defense for each type, then use the weakest of them.
 
-    `UNREDUCED` unless something the target carries says otherwise; a half for a
-    resistance, nothing at all for an immunity. Where several answer, the
-    strongest single one applies rather than the product - resistances do not
-    stack in Daggerheart.
-
-    **Untyped damage is never reduced**, the same rule the severity hooks follow:
-    a hit that arrives with no type matches nothing, so it resolves in full
-    rather than raising. See `content/damage_types.py`.
-
-    Asked of the target rather than of the field, unlike
-    `incoming_damage_multiplier`: a resistance is something the creature being
-    hit has, not something a third party imposes.
-
-    **A hit that is both physical and magic is offered as each in turn**, and the
-    strongest answer applies - so resisting either halves a Spellblade's swing,
-    which is the ruling `content/damage_types.py` records. Registrants therefore
-    never see the pair and can keep asking about one type at a time.
+    One undefended type leaves a whole damage instance unchanged. Every type
+    must be immune to negate it. Untyped damage is never defended. Include
+    party-granted defenses when the target is a PC.
     """
     kinds = types_in(damage_type)
     if not kinds:
-        return UNREDUCED
-    if require_all_types and len(kinds) > 1:
-        return max(resistance_to(target, kind, fight) for kind in kinds)
+        return DamageDefense()
 
     _discover()
-    factors = []
+    factors = {kind: [] for kind in kinds}
     for name in target.named_features:
         resist = _registered(_damage_resistances, name)
         if resist is None:
@@ -3772,8 +3777,28 @@ def resistance_to(
         for kind in kinds:
             answer = resist(target, kind, fight)
             if answer is not None:
-                factors.append(answer)
-    return strongest(factors)
+                factors[kind].append(answer)
+    if party:
+        for holder, resist in _party_offers(fight, _ally_damage_resistances, shuffled=False):
+            for kind in kinds:
+                answer = resist(holder, target, kind, fight, preview=preview)
+                if answer is not None:
+                    factors[kind].append(answer)
+    weakest = max(strongest(answers) for answers in factors.values())
+    if weakest == IMMUNE:
+        # PC reduction reactions still see the resisted hit before immunity
+        # negates it, as when immunity was itself a party reduction.
+        resistance = max(
+            strongest(answer for answer in answers if answer != IMMUNE)
+            for answers in factors.values()
+        )
+        return DamageDefense(resistance, immune=True)
+    return DamageDefense(weakest)
+
+
+def resistance_to(target, damage_type=None, fight: Fight = None) -> float:
+    """Return the final type-defense multiplier for the target's own defenses."""
+    return damage_defense(target, damage_type, fight).factor
 
 
 def party_attack_is_hobbled(attacker, target, weapon, fight: Fight = None) -> bool:
@@ -4385,7 +4410,7 @@ def party_damage_reduction(
     return total
 
 
-def apply_ally_on_hit(attacker, target, result, fight: Fight = None) -> None:
+def apply_ally_on_hit(attacker, target, result, fight: Fight = None, *, copies_only=False) -> None:
     """Let party content respond to a landed attack made by *anyone* in the party.
 
     The party-wide counterpart of `apply_on_hit`, called from the same place and
@@ -4397,7 +4422,12 @@ def apply_ally_on_hit(attacker, target, result, fight: Fight = None) -> None:
     being a rule anyone wrote, and it is the sensible reading of a held spell.
     """
     _discover()
-    for holder, respond in _party_offers(fight, _ally_on_hits):
+    offers = _party_offers(fight, _ally_on_hits, shuffled=not copies_only)
+    if copies_only:
+        offers = [(holder, respond) for holder, respond in offers if getattr(respond, "copies_attack", False)]
+        if len(offers) > 1:
+            random.shuffle(offers)
+    for holder, respond in offers:
         respond(holder, attacker, target, result, fight)
 
 

@@ -72,7 +72,6 @@ from domain_cards.midnight import (
     eclipse,
     eclipse_breaks,
     eclipse_smothers,
-    specter_holds,
     specter_of_the_dark,
     SPELLCHARGE,
     SPELLCHARGE_DIE,
@@ -497,7 +496,7 @@ def _swing(loadout, roll, **overrides):
     target = _make_printed_adversary()
     fight = _state([holder], [target])
 
-    with patch("items.weapons.roll_damage", return_value=Mock(total=5)) as rolled:
+    with patch("items.weapons.roll_damage", return_value=Mock(total=5, dice_groups=[])) as rolled:
         with patch("items.weapons.roll_duality", return_value=roll):
             attack_with(holder, find_weapon("Broadsword"), target, fight=fight)
 
@@ -1048,14 +1047,14 @@ def test_physical_damage_passes_straight_through():
     holder, attacker, fight = _spectral("physical")
     specter_of_the_dark(holder, fight)
 
-    assert specter_holds(holder, holder, 25, fight, DamageType.PHYSICAL) == 25
+    assert holder.take_damage(25, fight, direct=True, damage_type=DamageType.PHYSICAL) == 0
 
 
 def test_magic_damage_still_lands_on_a_spectral_holder():
     holder, attacker, fight = _spectral("physical")
     specter_of_the_dark(holder, fight)
 
-    assert specter_holds(holder, holder, 25, fight, DamageType.MAGIC) == 0
+    assert holder.take_damage(25, fight, direct=True, damage_type=DamageType.MAGIC) > 0
 
 
 def test_the_form_ends_on_the_holders_next_action_roll():

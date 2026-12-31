@@ -1,14 +1,16 @@
 """An offensive action can pause after its roll and before damage is applied."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from collections import Counter
 from functools import lru_cache, wraps
 from typing import Callable
 
+from combat.results import AttackDamage, AttackResult, DamageImpact
 from dice.common import AdvantageState, combined
 from dice.damage import DiceGroup, mean_damage
 
 from .aoe import targets_in_area
+from .damage_types import damage_type_named
 from .registry import projected_roll_bonus
 from .rolls import is_tag_team_participant
 from .spellcast import target_disadvantage, trait_disadvantage
@@ -41,21 +43,56 @@ class DamageOffer:
     amount: int
     damage_type: object
     use_fight: bool = True
+    single_target_attack: bool = False
 
     def apply(self, fight) -> int:
         if not self.use_fight:
             return self.target.take_damage(self.amount, damage_type=self.damage_type)
         return self.target.take_damage(self.amount, fight, damage_type=self.damage_type)
 
+    def resolve(self, fight) -> DamageImpact:
+        """Read a target's mitigation outcome without reapplying damage."""
+        resolve_damage = getattr(self.target, "resolve_damage", None)
+        if resolve_damage is not None:
+            return resolve_damage(
+                self.amount, fight if self.use_fight else None, damage_type=self.damage_type,
+            )
+        marked = self.apply(fight)
+        return DamageImpact(marked, bool(marked))
+
+    def attack_damage(self, roll, impact: DamageImpact) -> AttackDamage:
+        return AttackDamage(
+            roll, self.amount, damage_type_named(self.damage_type), impact.got_through,
+        )
+
+    def resolve_hit(self, roll, damage, fight, *, action_roll=None) -> AttackResult:
+        """Resolve a non-staged single-target attack, optionally after a cast gate."""
+        impact = self.resolve(fight)
+        hit = self.attack_damage(roll, impact)
+        return AttackResult(
+            action_roll or roll, damage, impact.hp_marked, hit.damage_type,
+            attack_damage=hit,
+        )
+
 
 def finish_attack(attack, rolled, fight):
     """Resolve one staged attack normally, using its own roll and damage."""
+    hit = None
     try:
         damage = attack.send(rolled)
         while True:
-            damage = attack.send(damage.apply(fight))
+            if damage.single_target_attack:
+                impact = damage.resolve(fight)
+                hit = damage.attack_damage(rolled, impact)
+                marked = impact.hp_marked
+            else:
+                marked = damage.apply(fight)
+            damage = attack.send(marked)
     except StopIteration as finished:
-        return finished.value
+        result = finished.value
+        if hit is not None and result is not None:
+            return replace(result, attack_damage=hit)
+        return result
 
 
 def play_attack(attack, fight):

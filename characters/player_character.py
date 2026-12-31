@@ -32,12 +32,11 @@ from content import (
     harden_damage,
     marks_armor_instead_of_stress,
     party_damage_reduction,
-    resistance_to,
     soften_damage,
 )
 from content.damage_types import damage_type_named, reduced
 from content.names import CONSUMABLE, qualified
-from content.registry import ArmorSlotPolicy
+from content.registry import ArmorSlotPolicy, damage_defense
 from items.catalogue import Armor, Weapon
 from items.equipment import sheet_armor, sheet_weapon
 from items.registry import find_armor, find_weapon
@@ -603,11 +602,12 @@ class PlayerCharacter:
     ) -> int:
         """HP threatened by known defenses, before armor and optional responses."""
         kind = damage_type_named(damage_type)
-        amount = reduced(amount, resistance_to(self, kind, fight))
+        defense = damage_defense(self, kind, fight, party=True, preview=True)
+        amount = reduced(amount, defense.resistance)
         amount -= party_damage_reduction(
             self, amount, fight, kind, passive_only=True, first_packet=first_packet,
         )
-        if amount <= 0:
+        if defense.immune or amount <= 0:
             return 0
         return soften_damage(
             self, amount, self.severity_of(amount), fight, kind, passive_only=True,
@@ -664,7 +664,8 @@ class PlayerCharacter:
         # Unstoppable). Parsing it twice would be two chances to disagree.
         kind = damage_type_named(damage_type)
 
-        amount = reduced(amount, resistance_to(self, kind, fight))
+        defense = damage_defense(self, kind, fight, party=True)
+        amount = reduced(amount, defense.resistance)
 
         # Party content that subtracts from the number itself - Arcana's Rune
         # Ward takes 1d8 off. After the resistance, which the SRD fixes as the
@@ -673,7 +674,7 @@ class PlayerCharacter:
         # generically; nothing here knows what a ward is.
         amount = max(amount - party_damage_reduction(self, amount, fight, kind), 0)
 
-        if amount <= 0:
+        if defense.immune or amount <= 0:
             return 0
 
         hp_to_mark = self.severity_of(amount)

@@ -221,7 +221,7 @@ def test_untyped_damage_is_never_reduced():
 def test_a_resistance_changes_the_hp_marked_not_just_the_number():
     """The whole point of halving before thresholds.
 
-    Thirteen magic damage against thresholds of 7 and 14 is Major and marks 2
+    Eleven magic damage against thresholds of 7 and 14 is Major and marks 2
     HP. Halved to 6 it falls below Major and marks 1. If the halving were
     applied after the bands were read, both would mark 2 and the feature would
     be worth nothing at all.
@@ -229,8 +229,23 @@ def test_a_resistance_changes_the_hp_marked_not_just_the_number():
     resistant = _elemental()
     unresistant = _elemental(features=[])
 
-    assert resistant.take_damage(13, damage_type=MAGIC) == 1
-    assert unresistant.take_damage(13, damage_type=MAGIC) == 2
+    assert resistant.take_damage(11, damage_type=MAGIC) == 1
+    assert unresistant.take_damage(11, damage_type=MAGIC) == 2
+
+
+def test_odd_damage_rounds_up_against_a_resistant_adversary():
+    assert _elemental(major_threshold=6).take_damage(11, damage_type=MAGIC) == 2
+
+
+@pytest.mark.parametrize(("features", "marked"), [
+    (["Only Bones"], 3),
+    (["Arcane Form"], 3),
+    (["Only Bones", "Arcane Form"], 2),
+])
+def test_mixed_damage_is_defended_as_a_single_instance(features, marked):
+    enemy = _elemental(features=features, major_threshold=6, severe_threshold=11)
+
+    assert enemy.take_damage(11, damage_type="phy/mag") == marked
 
 
 def test_the_same_hit_dealt_as_physical_is_not_softened():

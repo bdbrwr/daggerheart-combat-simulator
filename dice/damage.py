@@ -9,6 +9,10 @@ On a critical success you make the damage roll as usual and then add the maximum
 
 from dataclasses import dataclass
 import random
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from content.damage_types import DamageType
 
 
 @dataclass(frozen=True)
@@ -23,11 +27,15 @@ class DiceGroup:
     for the weapon, and the weapon's feature is what the discard belongs to. They
     still join the same roll and the same total, so the damage is checked against
     the target's thresholds once.
+
+    `damage_type`, when set, adds a type to the instance without replacing
+    the attack's base type.
     """
 
     count: int
     sides: int
     discardable: bool = True
+    damage_type: "DamageType | None" = None
 
 
 def mean_damage(dice_groups, modifier: int = 0) -> float:

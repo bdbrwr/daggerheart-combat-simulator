@@ -44,9 +44,11 @@ from combat.results import AttackResult
 from content.aoe import Range, targets_in_area
 from content.conditions import VULNERABLE, Condition, when_the_gm_pays
 from content.damage_types import DamageType, includes
+from content.offense import DamageOffer
 from content.grimoire import FeatureSet
 from content.party import in_trouble
 from content.registry import (
+    apply_ally_on_hit,
     apply_attack_missed,
     apply_final_spellcast,
     Fight,
@@ -478,14 +480,12 @@ def companion(ranger: Holder, target, fight: Fight) -> AttackResult | None:
     # sheet says "physical or magic as the player chose" and no choice has been
     # ruled. Declared in BEASTBOUND_GAPS. `fight` is passed either way, so the
     # target's own damage responses can see it.
-    marked = target.take_damage(damage_roll.total, fight)
+    commanded = DamageOffer(target, damage_roll.total, None).resolve_hit(
+        attack_roll, damage_roll, fight,
+    )
     fight.note(
         f"{ranger.name}'s companion mauls {target.name} for {damage_roll.total}"
     )
-    commanded = AttackResult(
-        attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
-    )
-
     if attack_roll.outcome is not DualityOutcome.HOPE:
         return commanded
     return _press_the_advantage(ranger, target, fight, commanded)
@@ -521,6 +521,7 @@ def _press_the_advantage(
     if swung is None:
         return commanded
 
+    apply_ally_on_hit(ranger, target, commanded, fight, copies_only=True)
     fight.note(f"{ranger.name} presses the companion's advantage")
     return attack_with_holder_preparation(
         ranger,
@@ -539,16 +540,7 @@ def _press_the_advantage(
 FACE_YOUR_FEAR_DICE = 1
 FACE_YOUR_FEAR_DIE = 10
 
-SCHOOL_OF_WAR_GAPS = [
-    "Face Your Fear: the extra die is magic where the weapon it rides on may "
-    "not be. Damage types are tracked now, but this die joins the weapon's own "
-    "damage roll so that it is measured against thresholds once - and one roll "
-    "carries one type, which is the weapon's. Against a magic-resistant target "
-    "the 1d10 is therefore unresisted where the SRD would halve it",
-]
-
-
-@extra_damage("School of War", unmodelled=SCHOOL_OF_WAR_GAPS)
+@extra_damage("School of War")
 def face_your_fear(wizard: Holder, target, roll, fight=None) -> list[DiceGroup]:
     """School of War's *Face Your Fear*.
 
@@ -579,7 +571,8 @@ def face_your_fear(wizard: Holder, target, roll, fight=None) -> list[DiceGroup]:
         return []
     return [
         DiceGroup(
-            count=FACE_YOUR_FEAR_DICE, sides=FACE_YOUR_FEAR_DIE, discardable=False
+            count=FACE_YOUR_FEAR_DICE, sides=FACE_YOUR_FEAR_DIE, discardable=False,
+            damage_type=DamageType.MAGIC,
         )
     ]
 

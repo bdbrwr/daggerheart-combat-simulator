@@ -272,6 +272,22 @@ def test_the_ward_ignores_a_hit_it_could_not_move():
     assert ally.hope_marked == 6
 
 
+def test_magic_immunity_does_not_change_rune_wards_existing_trigger():
+    from domain_cards.codex import MAGIC_IMMUNE
+
+    caster = _make_level_2_pc(name="Ward caster", domain_cards_loadout=[RUNE_WARD])
+    ally = _make_level_2_pc(name="Immune ally", domain_cards_loadout=["Book of Yarrow"])
+    fight = _state([caster, ally], [])
+    fight.set_token(ally, MAGIC_IMMUNE, 1)
+    hope = ally.hope_marked
+
+    with patch("domain_cards.arcana.random.randint", return_value=3):
+        marked = ally.take_damage(5, fight, direct=True, damage_type=DamageType.MAGIC)
+
+    assert marked == 0
+    assert ally.hope_marked == hope - 1
+
+
 def test_the_ward_fires_on_a_hit_it_could_take_away_entirely():
     """Under 8 damage, any Ward Die big enough leaves nothing to mark."""
     caster = _make_level_2_pc(name="Wizard", domain_cards_loadout=[RUNE_WARD])

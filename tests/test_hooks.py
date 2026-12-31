@@ -282,9 +282,9 @@ def test_a_spotlight_with_nothing_to_attack_allows_two():
 
 
 @pytest.mark.parametrize(("has_card", "stress", "last_die", "hp_marked", "stress_after"), [
-    (False, 0, 4, 1, 0),
-    (True, 6, 4, 1, 6),
-    (True, 5, 4, 1, 5),
+    (False, 0, 4, 2, 0),
+    (True, 6, 4, 2, 6),
+    (True, 5, 4, 2, 5),
     (True, 0, 10, 2, 1),
 ])
 def test_standard_turn_uses_equipment_overrides(
@@ -324,7 +324,7 @@ def test_standard_turn_uses_equipment_overrides(
     assert result.damage_roll.dice_groups == [DiceGroup(count=3, sides=10)]
     assert result.damage_roll.die_results == [[7, last_die, 5]]
     assert result.damage_roll.modifier == 2
-    assert target.hp_marked == hp_marked  # Arcane Form resists the new damage type.
+    assert target.hp_marked == hp_marked  # Arcane Form cannot resist both types.
     assert pc.stress_marked == stress_after
 
 

@@ -86,13 +86,14 @@ from content.conditions import (
     when_the_gm_pays,
     when_they_attack,
 )
-from content.damage_types import DamageType, damage_type_named, includes, types_in
+from content.damage_types import IMMUNE, DamageType, damage_type_named, includes, types_in
 from content.registry import (
     DamagePool,
     Fight,
     Holder,
     action,
     ally_damage_reduction,
+    ally_damage_resistance,
     ally_extra_damage,
     ally_on_hit,
     attack_advantage,
@@ -284,7 +285,7 @@ def midnight_spirit(caster: Holder, target, fight: Fight) -> AttackResult | None
     damage_roll = attack.damage(
         attack_roll, dice_groups=[DiceGroup(count=dice, sides=SPIRIT_DIE)],
     )
-    marked = yield from attack.deal(target, damage_roll.total, DamageType.MAGIC)
+    marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
     fight.note(
         f"{caster.name}'s spirit strikes {target.name} for {damage_roll.total}"
     )
@@ -1570,29 +1571,13 @@ def specter_of_the_dark(holder: Holder, fight: Fight) -> bool:
     return True
 
 
-@ally_damage_reduction(SPECTER_OF_THE_DARK, passive=True)
+@ally_damage_resistance(SPECTER_OF_THE_DARK)
 def specter_holds(
-    holder: Holder, target, amount: int, fight: Fight, damage_type=None, *, preview=False,
-) -> int:
-    """The physical damage a Spectral holder simply does not take.
-
-    Registered on the party-wide hook and scoped back to its own holder with
-    `holder is target`, exactly as Scramble and Bone-Touched are - it is the one
-    hook that can return the **whole** amount, which is what immunity means.
-
-    Untyped damage matches no restriction, so a hit that arrives with no type
-    lands: the standing rule wherever a type gates an effect.
-    """
-    if fight is None or holder is not target:
-        return 0
-    if not fight.has_condition(holder, SPECTRAL):
-        return 0
-    if DamageType.PHYSICAL not in types_in(damage_type):
-        return 0
-
-    if not preview:
-        fight.note(f"The blow passes straight through {holder.name}")
-    return amount
+    holder: Holder, target, kind: DamageType, fight: Fight, *, preview=False,
+) -> float | None:
+    """Grant physical immunity to the Spectral holder."""
+    if holder is target and kind is DamageType.PHYSICAL and fight.has_condition(holder, SPECTRAL):
+        return IMMUNE
 
 
 # --- Assessed and dismissed --------------------------------------------------
