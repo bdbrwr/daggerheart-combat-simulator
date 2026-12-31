@@ -137,6 +137,14 @@ def test_an_adversary_is_found_however_an_encounter_capitalised_it():
     assert find_adversary("jagged knife bandit") is find_adversary("Jagged Knife Bandit")
 
 
+def test_atototl_uses_the_srd_spelling_without_an_alias():
+    from adversaries.registry import find_adversary
+
+    assert find_adversary("  ATOTOTL  ").name == "Atototl"
+    with pytest.raises(KeyError):
+        find_adversary("Atotoll")
+
+
 def test_an_experiment_is_found_however_it_was_typed_at_the_command_line():
     from encounters.registry import all_experiments, find_experiment
 

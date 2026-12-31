@@ -340,6 +340,8 @@ _standard_damage: dict[str, Callable] = {}
 _standard_damage_types: dict[str, Callable] = {}
 _on_attacked: dict[str, Callable] = {}
 _before_attacked: dict[str, Callable] = {}
+_weapon_attack_attempts: dict[str, Callable] = {}
+_weapon_hit_deflections: dict[str, Callable] = {}
 _on_spotlight: dict[str, Callable] = {}
 _ally_on_spotlights: dict[str, Callable] = {}
 _adversary_on_spotlights: dict[str, Callable] = {}
@@ -1364,6 +1366,7 @@ def _with_preview(register, preview):
 class DamageTrigger(Enum):
     BEFORE_ATTACK = "before attack"
     SUCCESS = "successful attack or Spellcast Roll"
+    WEAPON_HIT = "successful weapon attack"
     DAMAGE_ROLL = "damage roll"
 
 
@@ -1379,8 +1382,8 @@ def damage_bonus(
     checks_advantage)` and returns `(expected_bonus, stress_cost)` without
     rolling or spending. `checks_advantage` means the action consults the
     Advantage hook before resolving, which can prepare a bonus on a hit.
-    Explicitly staged PC actions select a trigger; existing weapon and adversary
-    dispatch still asks its own damage bonuses together.
+    Explicitly staged PC actions select a trigger. Ordinary weapon attacks
+    defer success and weapon-hit bonuses until after any deflection.
     """
 
     register = _with_projection(_register_hook(_damage_bonuses, name, unmodelled), projection)
@@ -1740,6 +1743,21 @@ def before_attacked(name: str, unmodelled: Iterable[str] = ()):
     """
 
     return _register_hook(_before_attacked, name, unmodelled)
+
+
+def deflects_weapon_hit(name: str):
+    """Register `(holder, attacker, weapon, fight) -> counter | None`.
+
+    Offer a counter on an ordinary weapon attack before its hit-only bonuses.
+    Its `counter(damage)` callback resolves the reaction and returns True if it
+    redirects the weapon damage, replacing the hit with a miss.
+    """
+    return _register_hook(_weapon_hit_deflections, name, ())
+
+
+def on_weapon_attack_attempt(name: str):
+    """Register `(holder, attacker, weapon, fight)` on a committed weapon swing."""
+    return _register_hook(_weapon_attack_attempts, name, ())
 
 
 def death_move_ward(name: str, unmodelled: Iterable[str] = ()):
@@ -4171,12 +4189,16 @@ def can_preview_area_comparisons(adversary, pcs, fight: Fight, *, checks_advanta
 
 def total_damage_bonus(
     holder: Holder, target, fight: Fight, *, trigger: DamageTrigger | None = None,
+    exclude_triggers: tuple[DamageTrigger, ...] = (),
 ) -> int:
     """Everything in the loadout that adds to this attack's damage, summed."""
     _discover()
     total = 0
     for contribute in _available_hooks(_damage_bonuses, holder, fight):
-        if trigger is None or getattr(contribute, "damage_trigger", None) == trigger:
+        applies_on = getattr(contribute, "damage_trigger", None)
+        if applies_on in exclude_triggers:
+            continue
+        if trigger is None or applies_on == trigger:
             total += contribute(holder, target, fight)
     return total
 
@@ -4278,7 +4300,7 @@ def total_ally_extra_damage(attacker: Holder, target, roll, fight=None) -> list:
     return groups
 
 
-def reroll_damage_dice(holder, roll, fight=None):
+def reroll_damage_dice(holder, roll, fight=None, *, first_group_already_offered=0):
     """Let content re-throw individual dice of a damage roll that has just landed.
 
     Returns the roll to carry on with - a copy with the new results if anything
@@ -4294,6 +4316,7 @@ def reroll_damage_dice(holder, roll, fight=None):
     Called wherever a *PC* rolls damage. `roll_damage` itself doesn't ask,
     deliberately: dice/ knows nothing about content, and a `reroll_below=`
     parameter existing because of one card is the coupling this registry is for.
+    Faces reused from the counter preview have already been offered once.
     """
     _discover()
     responders = [
@@ -4306,8 +4329,10 @@ def reroll_damage_dice(holder, roll, fight=None):
 
     results = [list(group_results) for group_results in roll.die_results]
     rerolled = False
-    for group, group_results in zip(roll.dice_groups, results):
-        for index, value in enumerate(group_results):
+    for group_index, (group, group_results) in enumerate(zip(roll.dice_groups, results)):
+        start = first_group_already_offered if group_index == 0 else 0
+        for index in range(start, len(group_results)):
+            value = group_results[index]
             # Listed, not generated: every responder is asked about every die.
             answers = [again(holder, group.sides, value, fight) for again in responders]
             if any(answers):
@@ -4956,6 +4981,22 @@ def apply_before_attacked(holder, attacker, weapon, fight=None) -> None:
     for name in holder.named_features:
         respond = _available_hook(_before_attacked, name, holder, fight)
         if respond is not None:
+            respond(holder, attacker, weapon, fight)
+
+
+def weapon_hit_counters(holder, attacker, weapon, fight):
+    if fight is None:
+        return
+    _discover()
+    for offer in _available_hooks(_weapon_hit_deflections, holder, fight):
+        if (counter := offer(holder, attacker, weapon, fight)) is not None:
+            yield counter
+
+
+def apply_weapon_attack_attempt(holder, attacker, weapon, fight):
+    if fight is not None:
+        _discover()
+        for respond in _available_hooks(_weapon_attack_attempts, holder, fight):
             respond(holder, attacker, weapon, fight)
 
 

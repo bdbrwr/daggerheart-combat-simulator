@@ -17,6 +17,7 @@ from content.registry import (
     apply_ally_on_hit,
     apply_attack_missed,
     apply_before_attacked,
+    apply_weapon_attack_attempt,
     apply_on_attacked,
     apply_on_hit,
     DamagePool,
@@ -217,6 +218,7 @@ def _resolve(initiator, partner, pair, target, fight):
         key=lambda entry: entry[1].range != "Melee", default=None,
     )
     if armed is not None:
+        apply_weapon_attack_attempt(target, *armed, fight)
         apply_before_attacked(target, *armed, fight)
     attacks = []
     rolled = []

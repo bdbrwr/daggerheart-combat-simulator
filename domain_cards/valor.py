@@ -84,6 +84,7 @@ from content.conditions import (
 )
 from content.damage_types import DamageType, rolled_damage_type
 from content.registry import (
+    DamageTrigger,
     character_sheet_effect,
     insignificant_combat_effect,
     movement_effect,
@@ -148,6 +149,7 @@ insignificant_combat_effect(
 @damage_bonus(
     "Body Basher",
     projection=True,
+    trigger=DamageTrigger.WEAPON_HIT,
     unmodelled=[
         "The Melee-only restriction - weapon range bands aren't recorded "
         "anywhere, so this applies to any weapon the holder is carrying",
@@ -247,14 +249,12 @@ def forceful_push(attacker: Holder, target, fight: Fight) -> AttackResult | None
     dealing it afterwards would be a second hit through the bands. See
     `forceful_push_momentum`.
 
-    Never declines. It is a weapon attack with an upside attached, so there is no
-    state in which making it is a wasted roll - which means it is simply one more
-    option in the spotlight's shuffle alongside the plain swing.
+    Offered alongside the plain swing whenever the weapon can be used.
     """
     from items.weapons import attack_with_holder_preparation
 
     weapon = getattr(attacker, "equipped_primary_weapon", None)
-    if weapon is None:
+    if weapon is None or fight.cannot_swing(attacker):
         return None
 
     # Set around the swing and cleared afterwards, so the extra die can tell this

@@ -19,7 +19,6 @@ Issues opened: [between-fight effects #61](https://github.com/bdbrwr/daggerheart
 [attack identity #65](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/65),
 [non-weapon hooks #67](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/67),
 [secondary weapons #68](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/68),
-[adversary corrections #69](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/69),
 [player roster #70](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/70),
 [player card corrections #71](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/71), and
 [items #72](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/72).
@@ -31,7 +30,7 @@ Issues opened: [between-fight effects #61](https://github.com/bdbrwr/daggerheart
 | Model permanent companion choices and companion targeting | Beastbound damage is untyped; the player's physical/magic choice has no input. Companion targeting, Stress and the corresponding removal, Companion Experiences, and advancement choices are absent. Natural Familiar's pre-fight setup and damage rider run, but its attack-triggered expiry cannot because it is not targetable. See [Beastbound](../features/subclasses.py) and [Natural Familiar](../domain_cards/sage.py). |
 | Support equipped secondary-weapon effects | The secondary weapon loads without contributing mechanics. Paired does not add damage to a primary swing or to Rapid Riposte. Keep any decision about actively attacking with it separate from passive bonuses. See [equipment loading](../characters/player_character.py) and [weapon resolution](../items/weapons.py). |
 | Model authored transitions between fights | A Soldier's Bond, Mending Touch, Inspirational Words, Soothing Speech, Recovery, Forager, Safe Haven, Armorer downtime repair, Conjured Steeds conjuring, and Stone of Omens do not currently run. Overwhelming Aura, Full Surge, Magic Immunity, Thorn Skin, Darkfang Envenomation, and session-level tokens also need carry-over where their durations require it. See [sequenced combat](ROADMAP.md#sequenced-combat). |
-| Correct bounded content mismatches | Body Basher applies to non-Melee weapons; Frenzy's armor ban does not reach Grace-Touched and its threshold change does not reach all readers; Premonition does not restore prior state for a rescinded move. Archer's Bane misses Close range and reflects after damage; Aquatic Attacker does not give Tail Swat Advantage; Detain lacks the successful-attack escape; Splutch! is only checked on a hit. See [Valor](../domain_cards/valor.py), [Blade](../domain_cards/blade.py), [Arcana](../domain_cards/arcana.py), and [adversary features](../features/adversaries.py). |
+| Correct bounded content mismatches | Body Basher applies to non-Melee weapons; Frenzy's armor ban does not reach Grace-Touched and its threshold change does not reach all readers; Premonition does not restore prior state for a rescinded move. See [Valor](../domain_cards/valor.py), [Blade](../domain_cards/blade.py), and [Arcana](../domain_cards/arcana.py). |
 | Expand the supported content roster | Only a subset of classes, subclasses, ancestry/community features, gear, and consumables run. Examples with real combat mechanics include Beastform, Marked for Death, Thick Skin, Brave Face, Resilient, Shifting, Impenetrable, Painful, Hopeful, Burning, and weapon venoms. The Minor Health Potion title also differs from the simulator's Minor Healing Potion. This is separate from effects missing on already catalogued content. See the [item catalogue](../items/srd.json), [consumables](../items/consumables.py), and [porting scope](ROADMAP.md#srd-coverage). |
 
 ## Checked distinctions
@@ -52,6 +51,12 @@ Issues opened: [between-fight effects #61](https://github.com/bdbrwr/daggerheart
   Organs resolve per target. Proximity-dependent adversary effects still lack a
   non-weapon range proxy, and Archer's Bane and Splutch! still require a weapon.
   See [ordinary PC attack and damage hooks](../SIMULATION-RULES.md#ordinary-pc-attack-and-damage-hooks).
+- **[#69](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/69):**
+  Archer's Bane covers Close range and turns the original shot into a miss on a
+  successful counter before damage. Tag Team Rolls are excluded. Tail Swat gains
+  Aquatic Attacker's Advantage, and Splutch! checks both hits and misses. Detain
+  is omitted as Movement. The SRD catalogue spells the stat block Atototl.
+  See [scoped adversary attack triggers](../SIMULATION-RULES.md#scoped-adversary-attack-triggers).
 - All 210 SRD 2.0 domain card titles match declarations in the simulator.
   Seven currently have only a between-fight effect that does not run; they are
   listed in [#61](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/61),

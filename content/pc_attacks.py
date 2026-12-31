@@ -33,8 +33,11 @@ from .rolls import is_tag_team_roll
 from .spellcast import prepared_action_roll, spellcast, target_disadvantage
 
 
-def finish_damage_dice(actor, damage, fight):
-    return maximise_damage_dice(actor, reroll_damage_dice(actor, damage, fight), fight)
+def finish_damage_dice(actor, damage, fight, *, first_group_already_offered=0):
+    rerolled = reroll_damage_dice(
+        actor, damage, fight, first_group_already_offered=first_group_already_offered,
+    )
+    return maximise_damage_dice(actor, rerolled, fight)
 
 
 def pc_damage_roll(

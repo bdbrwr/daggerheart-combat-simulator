@@ -111,7 +111,6 @@ from features.adversaries import (
     come_back_worse_steadies,
     aquatic_attacker,
     aquatic_attacker_bites_deeper,
-    archers_bane,
     backbreaker,
     bite,
     bolt_when_stressed,
@@ -193,7 +192,6 @@ from features.adversaries import (
     swooping_attack,
     tag_team,
     tag_team_grinds_them_down,
-    tail_swat,
     tireless,
     torchbearer,
     toxic_aura,
@@ -2354,29 +2352,22 @@ def _bladed_guard(**overrides) -> Adversary:
     return _adversary("Bladed Guard", **defaults)
 
 
-def test_detain_deals_the_adversarys_standard_damage():
-    from features.adversaries import detain
+def test_detain_is_omitted_but_the_guard_still_makes_its_standard_attack():
+    from combat.policy import take_adversary_turn
 
     guard = _bladed_guard()
     fight = _fight(party=_party(armor_max=0), adversaries=[guard])
 
-    with patch("adversaries.adversary.roll_d20", return_value=_d20(19)):
-        result = detain(guard, fight.party[0], fight)
+    with (
+        patch("combat.policy.random.shuffle"),
+        patch("adversaries.adversary.roll_d20", return_value=_d20(19)),
+    ):
+        result = take_adversary_turn(guard, fight)
 
-    assert result.damage_roll.total >= 11
-    assert guard.stress_marked == 1
-
-
-def test_detain_keeps_its_stress_on_a_miss():
-    from features.adversaries import detain
-
-    guard = _bladed_guard()
-    fight = _fight(adversaries=[guard])
-
-    with patch("adversaries.adversary.roll_d20", return_value=_d20(1)):
-        detain(guard, fight.party[0], fight)
-
+    assert 11 <= result.damage_roll.total <= 14
     assert guard.stress_marked == 0
+    assert not fight.has_condition(fight.party[0], RESTRAINED)
+    assert assess("adversary:Detain").status is Status.MOVEMENT
 
 
 def test_shield_wall_is_declared_as_having_no_combat_effect():
@@ -6902,27 +6893,22 @@ def test_the_water_adds_a_die_to_every_attack():
 
 
 def test_tail_swat_costs_a_stress_and_swings_bigger_than_the_bite():
-    """Also pins that Aquatic Attacker's die reaches an Action's own attack.
+    from combat.policy import take_adversary_turn
 
-    The Advantage half does not - `attack_advantage` is only asked of the standard
-    attack - but `damage_bonus` is asked wherever this adversary rolls damage, so
-    Tail Swat carries the d6 too. That asymmetry is declared on the feature, and
-    this is the case that would notice if it changed.
-    """
     adversary = _ahuizotl()
     target = _make_pc("Target")
-    fight = _fight(adversaries=[adversary])
+    fight = _fight(party=[target], adversaries=[adversary])
 
     with (
-        patch("adversaries.adversary.roll_d20", return_value=_d20(18)),
-        patch("features.adversaries.random.randint", return_value=3),
-        patch("adversaries.adversary.roll_damage") as rolled,
+        patch("combat.policy.random.shuffle"),
+        patch("random.randint", side_effect=[18, 3, 5, 3]) as dice,
     ):
-        tail_swat(adversary, target, fight)
+        result = take_adversary_turn(adversary, fight)
 
+    assert result.attack_roll.advantage_state is AdvantageState.ADVANTAGE
     assert adversary.stress_marked == 1
-    assert rolled.call_args.kwargs["dice_groups"] == [DiceGroup(count=1, sides=8)]
-    assert rolled.call_args.kwargs["modifier"] == 2 + 3
+    assert result.damage_roll.total == 10
+    assert sorted(call.args[1] for call in dice.call_args_list) == [6, 8, 20, 20]
 
 
 def test_drag_and_bag_spends_a_fear_and_holds_them_for_the_fight():
@@ -6972,10 +6958,10 @@ def test_drag_and_bag_declines_against_somebody_it_already_holds():
     assert fight.fear == 2
 
 
-# --- Atotoll (SRD 2.0) -------------------------------------------------------
+# --- Atototl (SRD 2.0) -------------------------------------------------------
 
 
-def _atotoll(name: str = "Atotoll", **overrides):
+def _atototl(name: str = "Atototl", **overrides):
     return _adversary(
         name,
         features=["Wind Lord", "Stone of Omens", "Archer's Bane"],
@@ -6984,8 +6970,8 @@ def _atotoll(name: str = "Atotoll", **overrides):
     )
 
 
-def test_wind_lord_hobbles_attacks_on_the_atotoll():
-    adversary = _atotoll()
+def test_wind_lord_hobbles_attacks_on_the_atototl():
+    adversary = _atototl()
     attacker = _make_pc("Archer")
     fight = _fight(adversaries=[adversary])
     bow = find_weapon("Shortbow")
@@ -6994,8 +6980,8 @@ def test_wind_lord_hobbles_attacks_on_the_atotoll():
 
 
 def test_wind_lord_does_not_hobble_attacks_on_anything_else():
-    """Without the scope check, one Atotoll would hobble the whole field."""
-    adversary = _atotoll()
+    """Without the scope check, one Atototl would hobble the whole field."""
+    adversary = _atototl()
     other = _adversary("Somebody Else")
     attacker = _make_pc("Archer")
     fight = _fight(adversaries=[adversary, other])
@@ -7004,53 +6990,226 @@ def test_wind_lord_does_not_hobble_attacks_on_anything_else():
     assert wind_lord(adversary, attacker, other, bow, fight) is False
 
 
-def test_archers_bane_reflects_a_ranged_attackers_own_damage():
-    adversary = _atotoll()
-    attacker = _make_pc("Archer", hp_max=6)
-    fight = _fight(adversaries=[adversary], fear=3)
-    bow = find_weapon("Shortbow")
+@pytest.mark.parametrize(
+    ("band", "counter_die", "damage_bonus", "fear_spent", "reflected"),
+    [
+        ("Close", 18, 30, 1, True),
+        ("Far", 18, 30, 1, True),
+        ("Very Far", 18, 30, 1, True),
+        ("Close", 2, 30, 1, False),
+        ("Melee", 18, 30, 0, False),
+        ("Very Close", 18, 30, 0, False),
+        ("Close", 18, -30, 0, False),
+    ],
+)
+def test_archers_bane_counters_only_eligible_weapon_damage(
+    band, counter_die, damage_bonus, fear_spent, reflected,
+):
+    from dataclasses import replace
 
-    with patch("features.adversaries.roll_d20", return_value=_d20(18)):
-        archers_bane(adversary, attacker, bow, damage=7, hp_marked=1, fight=fight)
+    from items.weapons import attack_with
 
-    assert fight.fear == 2
-    assert attacker.hp_marked > 0
+    adversary = _atototl(hp_marked=4)
+    attacker = _make_pc("Archer", armor_max=0)
+    fight = _fight(party=[attacker], adversaries=[adversary], fear=3)
+    weapon = replace(find_weapon("Shortbow"), range=band)
+
+    with (
+        patch("items.weapons.roll_duality", return_value=_with_hope()),
+        patch("random.randint", side_effect=lambda low, high: counter_die if high == 20 else 3),
+    ):
+        result = attack_with(attacker, weapon, adversary, damage_bonus=damage_bonus, fight=fight)
+
+    assert fight.fear == 3 - fear_spent
+    assert result.hit is not reflected
+    assert result.attack_roll.outcome is _with_hope().outcome
+    assert adversary.is_defeated is (damage_bonus > 0 and not reflected)
+    assert attacker.hp_marked == (3 if reflected else 0)
 
 
-def test_archers_bane_ignores_a_melee_attacker():
-    adversary = _atotoll()
-    attacker = _make_pc("Swordhand")
-    fight = _fight(adversaries=[adversary], fear=3)
-    blade = find_weapon("Broadsword")
+def test_archers_bane_counts_as_a_miss_even_if_the_pc_blocks_the_rebound():
+    from combat.policy import take_pc_turn
 
-    archers_bane(adversary, attacker, blade, damage=7, hp_marked=1, fight=fight)
+    adversary = _atototl()
+    adversary.features.append("Terrifying (Miss)")
+    attacker = _make_pc(
+        "Archer", armor_max=0, hope_marked=2,
+        domain_cards_loadout=["Book of Grynn", "Ferocity"],
+    )
+    fight = _fight(party=[attacker], adversaries=[adversary], fear=3)
 
+    with (
+        patch("combat.policy.random.shuffle", side_effect=lambda options: options.reverse()),
+        patch("items.weapons.roll_duality", return_value=_with_hope()),
+        patch("random.randint", side_effect=lambda low, high: 18 if high == 20 else high),
+    ):
+        result = take_pc_turn(attacker, fight)
+
+    assert not result.hit
+    assert not result.attack_roll.successful_targets
+    assert result.damage_roll is None
+    assert adversary.hp_marked == attacker.hp_marked == 0
+    assert attacker.hope_marked == 1  # Arcane Deflection, not Ferocity.
+    assert fight.fear_spent == 1
+    assert fight.fear == 3  # Terrifying refunded the Fear on the original miss.
+
+
+def test_a_missed_archers_bane_counter_can_trigger_a_pc_miss_reaction():
+    from combat.policy import take_pc_turn
+
+    adversary = _atototl()
+    attacker = _make_pc("Archer", stress_marked=1, domain_cards_loadout=["Swift Step"])
+    fight = _fight(party=[attacker], adversaries=[adversary], fear=1)
+
+    with (
+        patch("items.weapons.roll_duality", return_value=_with_hope()),
+        patch("random.randint", return_value=2),
+    ):
+        result = take_pc_turn(attacker, fight)
+
+    assert result.hit
+    assert adversary.hp_marked == 1
+    assert attacker.stress_marked == 0
+    assert fight.fear == 0
+
+
+@pytest.mark.parametrize("counter_die", [2, 18])
+@pytest.mark.parametrize("rerolled_face", [1, 4])
+def test_archers_bane_uses_rerolled_weapon_dice_exactly_once(counter_die, rerolled_face):
+    from combat.policy import take_pc_turn
+
+    adversary = _atototl()
+    attacker = _make_pc(
+        "Archer", armor_max=0, major_threshold=7,
+        domain_cards_loadout=["Not Good Enough"],
+    )
+    fight = _fight(party=[attacker], adversaries=[adversary], fear=1)
+    damage_faces = iter([2, rerolled_face])
+    with (
+        patch("items.weapons.roll_duality", return_value=_with_hope()),
+        patch("random.randint", side_effect=lambda low, high: (
+            counter_die if high == 20 else next(damage_faces)
+        )),
+    ):
+        result = take_pc_turn(attacker, fight)
+
+    if counter_die == 18:
+        assert not result.hit
+        assert attacker.hp_marked == (2 if rerolled_face == 4 else 1)
+    else:
+        assert result.damage_roll.total == rerolled_face + 3
+        assert attacker.hp_marked == 0
+
+
+def test_archers_bane_keeps_the_weapons_type_and_exact_damage_on_a_critical_counter():
+    from dataclasses import replace
+
+    from domain_cards.midnight import SPELLCHARGE_TOKENS
+    from items.weapons import attack_with
+
+    adversary = _atototl()
+    attacker = _make_pc(
+        "Archer", armor_max=0, major_threshold=7, severe_threshold=8,
+        spellcast_trait="knowledge", domain_cards_loadout=["Spellcharge"],
+    )
+    fight = _fight(party=[attacker], adversaries=[adversary], fear=1)
+    weapon = replace(find_weapon("Shortbow"), damage_type="magic")
+
+    with (
+        patch("items.weapons.roll_duality", return_value=_with_hope()),
+        patch("random.randint", side_effect=[4, 20]),
+    ):
+        result = attack_with(attacker, weapon, adversary, fight=fight)
+
+    assert not result.hit
+    assert attacker.hp_marked == 2  # 4 + 3 from the Shortbow, no counter damage dice.
+    assert fight.token_count(attacker, SPELLCHARGE_TOKENS) == 1
+
+
+@pytest.mark.parametrize("counter_die", [2, 18])
+def test_archers_bane_applies_hit_only_bonuses_only_if_the_original_hit_stands(counter_die):
+    from combat.policy import take_pc_turn
+    from domain_cards.blade import DEADLY_FOCUS
+    from domain_cards.midnight import SPELLCHARGE_TOKENS
+
+    adversary = _atototl()
+    attacker = _make_pc(
+        "Archer", armor_max=0, major_threshold=7, severe_threshold=8,
+        domain_cards_loadout=[
+            "Deadly Focus", "Midnight-Touched", "Spellcharge", "Cruel Precision", "Body Basher",
+        ],
+    )
+    fight = _fight(party=[attacker], adversaries=[adversary], fear=1)
+    fight.set_token(attacker, SPELLCHARGE_TOKENS, 1)
+    damage_faces = iter([4, 5, 2] if counter_die == 2 else [4])
+
+    def die(low, high):
+        return counter_die if high == 20 else next(damage_faces)
+
+    with (
+        patch("items.weapons.roll_duality", return_value=_with_hope()),
+        patch("random.randint", side_effect=die),
+    ):
+        result = take_pc_turn(attacker, fight)
+
+    if counter_die == 18:
+        assert not result.hit
+        assert attacker.hp_marked == 2  # 4 + 3; no bonuses for hitting the Atototl.
+        assert attacker.stress_marked == 0
+        assert fight.token_count(attacker, SPELLCHARGE_TOKENS) == 1
+        assert fight.can_use_once_per_rest(attacker, DEADLY_FOCUS)
+    else:
+        assert result.hit
+        assert result.damage_roll.total == 20  # 4 + 3, plus 5, 2, the Fear Die's 4, and two +1s.
+        assert attacker.hp_marked == 0
+        assert attacker.stress_marked == 1
+        assert fight.token_count(attacker, SPELLCHARGE_TOKENS) == 0
+        assert not fight.can_use_once_per_rest(attacker, DEADLY_FOCUS)
+
+
+def test_archers_bane_does_not_intercept_a_ranged_tag_team_hit():
+    from combat.policy import take_pc_turn
+
+    adversary = _atototl()
+    initiator = _make_pc("Leader", hope_marked=3)
+    partner = _make_pc("Partner")
+    fight = _fight(party=[initiator, partner], adversaries=[adversary], fear=3)
+
+    with (
+        patch("combat.policy.random.shuffle", side_effect=lambda options: options.reverse()),
+        patch("items.weapons.roll_duality", return_value=_with_hope()),
+        patch("random.randint", return_value=4),
+    ):
+        result = take_pc_turn(initiator, fight)
+
+    assert result.tag_team_rolls and result.hit
+    assert adversary.hp_marked > 0
+    assert initiator.hp_marked == partner.hp_marked == 0
     assert fight.fear == 3
-    assert attacker.hp_marked == 0
 
 
-def test_a_failed_reflection_still_costs_the_fear():
-    adversary = _atotoll()
-    attacker = _make_pc("Archer")
-    fight = _fight(adversaries=[adversary], fear=3)
-    bow = find_weapon("Shortbow")
+@pytest.mark.parametrize(
+    ("feature", "weapon"), [("Archer's Bane", "Shortbow"), ("Splutch!", "Broadsword")],
+)
+def test_weapon_only_reactions_ignore_a_successful_spell_attack(feature, weapon):
+    from combat.policy import take_pc_turn
 
-    with patch("features.adversaries.roll_d20", return_value=_d20(2)):
-        archers_bane(adversary, attacker, bow, damage=7, hp_marked=1, fight=fight)
+    adversary = _adversary(features=[feature], difficulty=8)
+    caster = _make_pc(
+        "Caster", primary_weapon=weapon, spellcast_trait="knowledge",
+        hope_marked=1, domain_cards_loadout=["Bolt Beacon", "Cruel Precision", "Body Basher"],
+    )
+    fight = _fight(party=[caster], adversaries=[adversary], fear=3)
 
-    assert fight.fear == 2
-    assert attacker.hp_marked == 0
+    with patch("combat.policy.random.shuffle"), patch("random.randint", return_value=5):
+        result = take_pc_turn(caster, fight)
 
-
-def test_a_hit_that_dealt_nothing_reflects_nothing():
-    adversary = _atotoll()
-    attacker = _make_pc("Archer")
-    fight = _fight(adversaries=[adversary], fear=3)
-    bow = find_weapon("Shortbow")
-
-    archers_bane(adversary, attacker, bow, damage=0, hp_marked=0, fight=fight)
-
+    assert result.hit and result.attack_roll.is_spellcast
+    assert result.damage_roll.total == 15
+    assert adversary.hp_marked > 0
+    assert caster.hp_marked == 0
     assert fight.fear == 3
+    assert not fight.cannot_swing(caster)
 
 
 def test_stone_of_omens_is_out_of_combat_rather_than_dismissed():
@@ -10238,28 +10397,65 @@ def test_wax_ball_restrains_on_a_hit():
     assert waxwork.stress_marked == 1
 
 
-def test_splutch_takes_the_weapon_and_not_the_turn():
+@pytest.mark.parametrize("succeeds", [True, False])
+def test_splutch_takes_the_weapon_on_a_hit_or_miss_without_stopping_the_swing(succeeds):
+    from items.weapons import attack_with
+
     waxwork = _waxwork()
     pc = _make_pc("Swinger")
     fight = _fight(party=[pc], adversaries=[waxwork])
 
-    with patch("features.adversaries.random.randint", return_value=6):
-        splutch(waxwork, pc, _swung("Melee"), damage=5, hp_marked=1, fight=fight)
+    with (
+        patch("items.weapons.roll_duality", return_value=_duality(succeeds=succeeds)),
+        patch("features.adversaries.random.randint", return_value=5),
+    ):
+        result = attack_with(pc, find_weapon("Broadsword"), waxwork, fight=fight)
 
+    assert result.hit is succeeds
+    assert (waxwork.hp_marked > 0) is succeeds
     assert fight.has_condition(pc, WEAPON_STUCK)
     assert fight.cannot_swing(pc)
     assert not fight.cannot_act(pc)
 
 
 def test_splutch_never_catches_a_ranged_attacker():
+    from items.weapons import attack_with
+
     waxwork = _waxwork()
     pc = _make_pc("Archer")
     fight = _fight(party=[pc], adversaries=[waxwork])
 
-    with patch("features.adversaries.random.randint", return_value=6):
-        splutch(waxwork, pc, _swung("Far"), damage=5, hp_marked=1, fight=fight)
+    with (
+        patch("items.weapons.roll_duality", return_value=_with_hope()),
+        patch("random.randint", return_value=6),
+    ):
+        result = attack_with(pc, find_weapon("Shortbow"), waxwork, fight=fight)
 
+    assert result.hit
     assert not fight.has_condition(pc, WEAPON_STUCK)
+
+
+@pytest.mark.parametrize("succeeds", [True, False])
+def test_splutch_checks_once_for_the_melee_weapon_in_a_tag_team(succeeds):
+    from combat.policy import take_pc_turn
+
+    waxwork = _waxwork()
+    leader = _make_pc("Leader", hope_marked=3, primary_weapon="Shortbow")
+    partner = _make_pc("Partner", primary_weapon="Broadsword")
+    fight = _fight(party=[leader, partner], adversaries=[waxwork])
+
+    with (
+        patch("combat.policy.random.shuffle", side_effect=lambda options: options.reverse()),
+        patch("items.weapons.roll_duality", return_value=_duality(succeeds=succeeds)),
+        patch("random.randint", return_value=5) as dice,
+    ):
+        result = take_pc_turn(leader, fight)
+
+    assert result.tag_team_rolls and result.hit is succeeds
+    assert not fight.cannot_swing(leader)
+    assert fight.cannot_swing(partner)
+    # The Shortbow contributes a d6 on a hit; the other d6 belongs to Splutch!.
+    assert sum(call.args == (1, 6) for call in dice.call_args_list) == 1 + succeeds
 
 
 def test_splutch_lets_go_on_a_low_die():
@@ -10268,7 +10464,7 @@ def test_splutch_lets_go_on_a_low_die():
     fight = _fight(party=[pc], adversaries=[waxwork])
 
     with patch("features.adversaries.random.randint", return_value=4):
-        splutch(waxwork, pc, _swung("Melee"), damage=5, hp_marked=1, fight=fight)
+        splutch(waxwork, pc, _swung("Melee"), fight=fight)
 
     assert not fight.has_condition(pc, WEAPON_STUCK)
 
@@ -10278,7 +10474,7 @@ def test_a_stuck_weapon_comes_free_on_a_strength_roll():
     pc = _make_pc("Swinger")
     fight = _fight(party=[pc], adversaries=[waxwork])
     with patch("features.adversaries.random.randint", return_value=6):
-        splutch(waxwork, pc, _swung("Melee"), damage=5, hp_marked=1, fight=fight)
+        splutch(waxwork, pc, _swung("Melee"), fight=fight)
 
     with patch(
         "features.adversaries.roll_duality", return_value=_duality(succeeds=True)
@@ -10286,6 +10482,59 @@ def test_a_stuck_weapon_comes_free_on_a_strength_roll():
         list(fight.expire_conditions(pc, WHEN_THEY_ACT))
 
     assert not fight.cannot_swing(pc)
+
+
+def test_splutch_prevents_later_weapon_card_attacks_but_not_spells():
+    from combat.policy import take_pc_turn
+    from items.weapons import attack_with
+
+    waxwork = _waxwork(difficulty=9)
+    pc = _make_pc(
+        "Caster", primary_weapon="Broadsword", spellcast_trait="knowledge",
+        hope_marked=1, domain_cards_loadout=["Forceful Push", "Bolt Beacon"],
+    )
+    fight = _fight(party=[pc], adversaries=[waxwork])
+
+    with (
+        patch("items.weapons.roll_duality", return_value=_duality(succeeds=False)),
+        patch("random.randint", return_value=5),
+    ):
+        attack_with(pc, pc.equipped_primary_weapon, waxwork, fight=fight)
+
+    assert fight.cannot_swing(pc)
+    with patch("combat.policy.random.shuffle"), patch("random.randint", return_value=5):
+        result = take_pc_turn(pc, fight)
+
+    assert result.attack_roll.is_spellcast
+    assert result.hit
+
+
+@pytest.mark.parametrize(
+    "card", ["Deathrun", "Splintering Strike", "Reaper's Strike", "Battle Monster"],
+)
+@pytest.mark.parametrize("succeeds", [False, True])
+def test_splutch_applies_to_a_shared_weapon_sweep_and_prevents_later_sweeps(card, succeeds):
+    from combat.policy import take_pc_turn
+
+    waxwork = _waxwork(difficulty=9)
+    pc = _make_pc(
+        "Warrior", primary_weapon="Broadsword", hp_max=9, hp_marked=4,
+        hope_marked=6, domain_cards_loadout=[card],
+    )
+    fight = _fight(party=[pc], adversaries=[waxwork])
+    faces = iter([11, 4] if succeeds else [2, 1])
+
+    with (
+        patch("combat.policy.random.shuffle"),
+        patch("random.randint", side_effect=lambda low, high: next(faces) if high == 12 else 5),
+    ):
+        result = take_pc_turn(pc, fight)
+        assert result.attack_roll.is_success is succeeds
+        assert fight.cannot_swing(pc)
+        resources = pc.hope_marked, pc.stress_marked
+
+        assert take_pc_turn(pc, fight) is None
+        assert (pc.hope_marked, pc.stress_marked) == resources
 
 
 def test_smothering_grapple_traps_and_restrains():

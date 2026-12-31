@@ -76,7 +76,7 @@ from content.registry import (
 from content.spellcast import target_disadvantage
 from dice.common import AdvantageState, combined
 from dice.d20 import d20_success_chance, roll_d20
-from dice.damage import DiceGroup, mean_damage, roll_damage
+from dice.damage import DamageRollResult, DiceGroup, mean_damage, roll_damage
 
 
 class Target(Protocol):
@@ -687,6 +687,7 @@ class Adversary:
         magical: bool | None = None,
         deals_damage: bool = True,
         action_actor=None,
+        fixed_damage: int | None = None,
     ) -> AttackResult:
         """Standard attack: d20 + attack_modifier against the target's Evasion.
 
@@ -716,12 +717,18 @@ class Adversary:
 
         A reaction choosing its own target passes `uses_action_target=False`,
         so it cannot claim a pending substitution from the spotlight action.
+        `fixed_damage` supplies an already determined amount, with no damage
+        dice, bonuses to the pool, or critical dice bonus.
         """
+        def attack_damage(roll):
+            if fixed_damage is not None:
+                return DamageRollResult([], [], fixed_damage)
+            return self._damage_for(damage_dice, damage_modifier, roll, target, fight)
 
         if isinstance(target, AttackObject):
             if not target.intact:
                 return AttackResult(None, None)
-            damage = self._damage_for(damage_dice, damage_modifier, None, target, fight)
+            damage = attack_damage(None)
             divisor = 2 if incoming_attack_halved(self, fight) else 1
             marked = target.take_damage(self._dealt(damage, target, fight) // divisor)
             return AttackResult(
@@ -788,9 +795,7 @@ class Adversary:
             incoming_attack_halved(self, fight)  # A successful condition-only attack spends it.
             return AttackResult(attack_roll, None, incoming_hit=True, incoming_attack=incoming)
 
-        damage_roll = self._damage_for(
-            damage_dice, damage_modifier, attack_roll, target, fight
-        )
+        damage_roll = attack_damage(attack_roll)
         # Whether this attack is direct - no Armor Slot may be marked against it -
         # is a question for the attacker's features, asked generically. Nothing
         # here knows that the Cave Ogre's Bone Breaker is what answers it.
@@ -803,11 +808,12 @@ class Adversary:
             direct = deals_direct_damage(self, fight)
         kind = self.type_of_damage(damage_type)
         multiplier = incoming_damage_multiplier(target, self, fight)
-        preview_divisor = 2 if incoming_attack_halved(self, fight, preview=True) else 1
-        damage_roll = force_adversary_damage_reroll(
-            self, damage_roll, [target], fight, kind,
-            amount_for=lambda roll, _: int(roll.total * multiplier) // preview_divisor,
-        )
+        if fixed_damage is None:
+            preview_divisor = 2 if incoming_attack_halved(self, fight, preview=True) else 1
+            damage_roll = force_adversary_damage_reroll(
+                self, damage_roll, [target], fight, kind,
+                amount_for=lambda roll, _: int(roll.total * multiplier) // preview_divisor,
+            )
         amount = int(damage_roll.total * multiplier)
         threat = DamageThreat.against(target, amount, kind, fight)
         if self.attack_is_magical(magical, damage_type) and MagicalEffect(self).interrupted(

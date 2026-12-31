@@ -8,20 +8,30 @@ from .registry import (
     apply_on_effect_landed,
     apply_resolved_hit,
     apply_target_success,
+    apply_weapon_attack_attempt,
     denies_critical_bonus,
 )
 
 
-def begin_attack(source, targets, fight):
+def begin_attack(source, targets, fight, *, weapon=None):
     if fight is not None:
         for target in targets:
             apply_attack_attempt(source, target, fight)
+            if weapon is not None:
+                apply_weapon_attack_attempt(target, source, weapon, fight)
 
 
 def compared(roll, targets, successes, *, attack):
     return replace(
         roll, compared_targets=tuple(targets), successful_targets=tuple(successes),
         is_attack=attack,
+    )
+
+
+def deflected_attack(roll, target):
+    """Resolve a redirected single-target attack as a miss, keeping its dice."""
+    return replace(
+        roll, attack_deflected=True, successful_targets=(), missed_targets=(id(target),),
     )
 
 

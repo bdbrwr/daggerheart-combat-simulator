@@ -52,12 +52,13 @@ def trait_action_roll(
     difficulty: int | None = None,
     opponents=(),
     attack=False,
+    weapon=None,
 ):
     """Roll a named trait without Spellcast effects, even if the traits match."""
     return prepared_action_roll(
         actor, target, fight, trait, difficulty, is_spellcast=False,
         opposed=difficulty is None and not opponents,
-        opponents=opponents, attack=attack,
+        opponents=opponents, attack=attack, weapon=weapon,
     )
 
 
@@ -123,6 +124,7 @@ def pc_reaction_roll(
 def prepared_action_roll(
     actor, target, fight, trait, difficulty, *, is_spellcast, compare=None,
     secondary=False, domain=None, basic=False, opposed=False, attack=False, opponents=(),
+    weapon=None,
 ):
     """Prepare once; a comparison can resolve the dice against multiple targets."""
     if not trait or trait not in actor.traits:
@@ -158,7 +160,7 @@ def prepared_action_roll(
     # miss or offer an attack-specific reroll based on a discarded comparison.
     track_attack = attack and not is_tag_team_roll(actor)
     if track_attack:
-        begin_attack(actor, opponents or (target,), fight)
+        begin_attack(actor, opponents or (target,), fight, weapon=weapon)
 
     def roll():
         result = roll_duality(**inputs) if compare is None else compare(roll_duality, **inputs)
