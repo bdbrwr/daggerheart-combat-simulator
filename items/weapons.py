@@ -48,10 +48,11 @@ from content import (
 from content.damage_types import rolled_damage_type
 from content.help import help_with_roll
 from content.offense import DamageOffer, play_attack
-from content.pc_resolution import begin_attack, compared
+from content.pc_resolution import begin_attack, compared, deflected_attack
 from content.registry import total_instance_dice
 from content.pc_attacks import finish_damage_dice
 from content.registry import (
+    DamageTrigger,
     ally_granted_attack_advantage,
     apply_attack_failed,
     apply_before_attacked,
@@ -61,6 +62,8 @@ from content.registry import (
     granted_action_roll_advantage,
     granted_attack_advantage,
     party_attack_is_hobbled,
+    reroll_damage_dice,
+    weapon_hit_counters,
 )
 from dice.common import AdvantageState, combined
 from dice.damage import DiceGroup, roll_damage
@@ -98,6 +101,16 @@ class Target(Protocol):
     ) -> int: ...
 
 
+_LANDED_BONUS_TRIGGERS = (DamageTrigger.SUCCESS, DamageTrigger.WEAPON_HIT)
+
+
+def _base_weapon_pool(weapon, dice_count):
+    return DamagePool(
+        dice_groups=[DiceGroup(count=dice_count, sides=weapon.damage_die)],
+        modifier=weapon.damage_modifier,
+    )
+
+
 def prepare_weapon_damage_pool(
     attacker: Attacker,
     weapon: Weapon,
@@ -115,13 +128,8 @@ def prepare_weapon_damage_pool(
     like Voice of Reason's, is already part of the weapon pool when Massive
     or Powerful determines the discard.
     """
-    pool = DamagePool(
-        dice_groups=[DiceGroup(
-            count=dice_count + damage_proficiency_bonus(attacker, fight, hits=hits, legacy=tag_team),
-            sides=weapon.damage_die,
-        )],
-        drop_lowest=0,
-        modifier=weapon.damage_modifier,
+    pool = _base_weapon_pool(
+        weapon, dice_count + damage_proficiency_bonus(attacker, fight, hits=hits, legacy=tag_team),
     )
     pool = adjust_damage_pool(attacker, weapon, pool, fight, roll=attack_roll)
     return adjust_damage_pool(
@@ -141,8 +149,8 @@ def attack_with_holder_preparation(
     """Make a weapon attack with holder-wide roll, damage, and Hope Die hooks.
 
     Add the caller's flat `bonus` (such as an Experience) on top of the holder's
-    roll bonus. Asking the hooks can spend resources, so consult them once in
-    this order, before the target can react and even if the attack misses.
+    roll bonus. Pre-attack hooks commit their costs even on a miss. Hit-only
+    bonuses wait until the target's deflection opportunity has resolved.
     """
     return play_attack(staged_weapon_attack(
         attacker, weapon, target, advantage_state, fight=fight, bonus=bonus,
@@ -154,7 +162,9 @@ def staged_weapon_attack(
     fight, bonus=0, tag_team=False,
 ):
     bonus += total_roll_bonus(attacker, target, fight, trait=weapon.trait)
-    damage_bonus = total_damage_bonus(attacker, target, fight)
+    damage_bonus = total_damage_bonus(
+        attacker, target, fight, exclude_triggers=() if tag_team else _LANDED_BONUS_TRIGGERS,
+    )
     hope_die = hope_die_choice_for(attacker, fight)
     return _weapon_attack(
         attacker,
@@ -166,6 +176,7 @@ def staged_weapon_attack(
         hope_die=hope_die,
         fight=fight,
         tag_team=tag_team,
+        add_success_bonus=not tag_team,
     )
 
 
@@ -194,9 +205,16 @@ def attack_with(
     ), fight)
 
 
+def _weapon_miss(attacker, target, attack_roll, fight, *, tag_team=False):
+    if not tag_team:
+        apply_attack_failed(attacker, target, attack_roll, fight)
+        apply_attack_missed(target, attacker, attack_roll, fight)
+    return AttackResult(attack_roll=attack_roll, damage_roll=None)
+
+
 def _weapon_attack(
     attacker, weapon, target, advantage_state, bonus, damage_bonus, hope_die,
-    fight, *, tag_team=False,
+    fight, *, tag_team=False, add_success_bonus=False,
 ):
     # Content the *target* carries that interrupts an attack before it is rolled -
     # the Harrier's Fall Back, which counterattacks the moment somebody closes to
@@ -204,7 +222,7 @@ def _weapon_attack(
     # cannot stop what follows: the swing happens either way. Nothing here knows
     # what any of it is.
     if not tag_team:
-        begin_attack(attacker, (target,), fight)
+        begin_attack(attacker, (target,), fight, weapon=weapon)
         apply_before_attacked(target, attacker, weapon, fight)
 
     # Content the *attacker* carries that grants Advantage on the swing they're
@@ -348,11 +366,32 @@ def _weapon_attack(
         # table trigger it now, exactly as `on_hit` already fires from here and
         # from the GM turn. Dispatch scans the target's own features, so a PC's
         # Redirect and an adversary's Terrifying each fire only on their own side.
-        if not tag_team:
-            apply_attack_failed(attacker, target, attack_roll, fight)
-            apply_attack_missed(target, attacker, attack_roll, fight)
-        return AttackResult(attack_roll=attack_roll, damage_roll=None)
+        return _weapon_miss(attacker, target, attack_roll, fight, tag_team=tag_team)
 
+    # A counter must see what the shot carries before any effects of a Hit.
+    # If the shot gets through, reuse its already-rolled weapon dice and only
+    # then apply the landed-hit bonuses.
+    first_group_faces = ()
+    if not tag_team:
+        base_damage = None
+        for counter in weapon_hit_counters(target, attacker, weapon, fight):
+            if base_damage is None:
+                base_pool = _base_weapon_pool(weapon, attacker.proficiency)
+                base_damage = roll_damage(
+                    base_pool.dice_groups, damage_bonus + base_pool.modifier, attack_roll.is_critical,
+                )
+                base_damage = reroll_damage_dice(attacker, base_damage, fight)
+                first_group_faces = tuple(base_damage.die_results[0])
+            if base_damage.total <= 0:
+                break
+            if counter(base_damage.total):
+                return _weapon_miss(attacker, target, deflected_attack(attack_roll, target), fight)
+
+    if add_success_bonus:
+        damage_bonus += sum(
+            total_damage_bonus(attacker, target, fight, trigger=trigger)
+            for trigger in _LANDED_BONUS_TRIGGERS
+        )
     pool = prepare_weapon_damage_pool(
         attacker, weapon, fight, dice_count=attacker.proficiency, attack_roll=attack_roll,
         hits=(target,), tag_team=tag_team,
@@ -400,6 +439,7 @@ def _weapon_attack(
         # the number that actually landed. Asked generically; nothing here knows
         # what any of it is.
         multiplier=dealt_damage_scaling(attacker, target, fight),
+        first_group_faces=first_group_faces,
     )
 
     # Content that re-throws individual dice of the roll just made - the Blade
@@ -408,7 +448,9 @@ def _weapon_attack(
     # indistinguishable from having rolled that way, exactly as a remade attack
     # roll is. The discard, if the weapon has one, takes the lowest of whatever
     # this leaves - `dropped` is derived from the results rather than stored.
-    damage_roll = finish_damage_dice(attacker, damage_roll, fight)
+    damage_roll = finish_damage_dice(
+        attacker, damage_roll, fight, first_group_already_offered=len(first_group_faces),
+    )
     if target_dice:
         damage_roll = replace(damage_roll, target_only_groups=len(target_dice))
 

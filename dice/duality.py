@@ -84,6 +84,9 @@ class DualityRollResult:
     compared_targets: tuple[object, ...] = field(default=(), compare=False, repr=False)
     successful_targets: tuple[object, ...] = field(default=(), compare=False, repr=False)
     is_attack: bool = field(default=False, compare=False)
+    # A reaction can turn a successful attack comparison into a miss without
+    # changing the dice or the Hope/Fear outcome.
+    attack_deflected: bool = False
 
     @property
     def outcome(self) -> DualityOutcome:
@@ -128,6 +131,8 @@ class DualityRollResult:
 
         A Critical always succeeds regardless of difficulty.
         """
+        if self.attack_deflected:
+            return False
         if self.difficulty is None:
             return None
         if self.is_critical:

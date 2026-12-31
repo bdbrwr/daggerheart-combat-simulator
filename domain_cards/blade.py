@@ -1095,7 +1095,7 @@ def reapers_strike(holder: Holder, target, fight: Fight) -> AttackResult | None:
         return None
 
     weapon = getattr(holder, "equipped_primary_weapon", None)
-    if weapon is None:
+    if weapon is None or fight.cannot_swing(holder):
         return None
 
     if weapon.trait not in holder.traits:
@@ -1114,7 +1114,7 @@ def reapers_strike(holder: Holder, target, fight: Fight) -> AttackResult | None:
 
     attack_roll = trait_action_roll(
         holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area),
-        opponents=area, attack=True,
+        opponents=area, attack=True, weapon=weapon,
     )
     if attack_roll is None:
         return None
@@ -1212,7 +1212,7 @@ def battle_monster(holder: Holder, target, fight: Fight) -> AttackResult | None:
         return None
 
     weapon = getattr(holder, "equipped_primary_weapon", None)
-    if weapon is None:
+    if weapon is None or fight.cannot_swing(holder):
         return None
 
     if weapon.trait not in holder.traits:
@@ -1222,7 +1222,9 @@ def battle_monster(holder: Holder, target, fight: Fight) -> AttackResult | None:
     if not holder.will_spend_stress(BATTLE_MONSTER_STRESS):
         return None
 
-    attack_roll = trait_action_roll(holder, target, fight, trait=weapon.trait, attack=True)
+    attack_roll = trait_action_roll(
+        holder, target, fight, trait=weapon.trait, attack=True, weapon=weapon,
+    )
     if attack_roll is None:
         return None
     if not attack_roll.is_success:

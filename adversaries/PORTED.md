@@ -129,7 +129,7 @@ for how they are displayed.
 |---|---|---|---|
 | Acid Burrower | Solo | 1 | Relentless (3), Earth Eruption, Spit Acid, Acid Bath *implemented* |
 | Ahuizotl | Skulk | 11 | Aquatic Attacker, Tail Swat, Drag and Bag *implemented* |
-| Atotoll | Standard | 11 | Wind Lord, Archer's Bane *implemented* · Stone of Omens *out of combat* |
+| Atototl | Standard | 11 | Wind Lord, Archer's Bane *implemented* · Stone of Omens *out of combat* |
 | Bear | Bruiser | 1 | Momentum, Bite *implemented* · Overwhelming Force *no combat effect* |
 | Bugboar | Bruiser | 11 | Surprise!, Brutal, Warheart *implemented* |
 | Cave Ogre | Solo | 1 | Bone Breaker, Ramp Up, Hail of Boulders, Rampaging Fury *implemented* |
@@ -151,7 +151,7 @@ for how they are displayed.
 | Harpy | Skulk | 14 | Toxic Aura, Swooping Attack *implemented* |
 | Harrier | Standard | 3 | Fall Back *implemented* · Maintain Distance *no combat effect* |
 | Archer Guard | Ranged | 3 | Hobbling Shot *implemented* |
-| Bladed Guard | Standard | 3 | Detain *implemented* · Shield Wall *no combat effect* |
+| Bladed Guard | Standard | 3 | Detain and Shield Wall *Movement* |
 | Head Guard | Leader | 3 | Rally Guards, On My Signal (5), Momentum *implemented* |
 | Jagged Knife Bandit | Standard | earlier | Climber *no combat effect* · From Above *irrelevant* |
 | Jagged Knife Hexer | Support | 3 | Curse, Chaotic Flux *implemented* |
@@ -221,9 +221,9 @@ The index does not give types. Merchant was confirmed as the third Social on
 printed p. 104, and the final batch confirmed Yufo as the fourth on p. 112.
 Check the printed stat block before deciding whether to skip an adversary.
 
-Check unusual names against their stat blocks, too. Ahuizotl and Atotoll were
-confirmed on p. 97, and Bugboar on p. 98; the index's typeface makes the latter
-easy to misread as “Bugbear.”
+Check unusual names against their stat blocks, too. Ahuizotl and Atototl are on
+p. 97 (the index on p. 95 also spells it Atototl), and Bugboar is on p. 98;
+the index's typeface makes the latter easy to misread as “Bugbear.”
 
 Four of the forty-nine were spot-checked against SRD 2.0 while this file was being
 updated — Acid Burrower, Bear, Cave Ogre and Construct (2.0 pp. 97-98) — and every
@@ -296,8 +296,8 @@ read off each stat block because the book's index does not carry it.
 
 | Adversary | Type | What it needed |
 |---|---|---|
-| **Ahuizotl** | Skulk | Aquatic Attacker (always-on Advantage plus a d6), Tail Swat, Drag and Bag |
-| **Atotoll** | Standard | Wind Lord (Disadvantage on attacks against it), Archer's Bane; Stone of Omens filed *out of combat* |
+| **Ahuizotl** | Skulk | Aquatic Attacker (always in water, so Tail Swat and the standard attack get Advantage and a bonus d6), Tail Swat, Drag and Bag |
+| **Atototl** | Standard | Wind Lord (Disadvantage on attacks against it), Archer's Bane; Stone of Omens filed *out of combat* |
 | **Bugboar** | Bruiser | Surprise!, Brutal, Warheart — the first GM-side `condition_refusal` |
 | **Common Ruffian** | Standard | Survival Instinct; Group Attack needed **no new code at all** |
 
@@ -307,11 +307,10 @@ batch 10.
 
 Three things worth knowing before these are run:
 
-- **Archer's Bane deals somebody else's damage roll back.** Everything else that
-  answers an attack rolls its own dice; this carries the number just dealt, typed
-  as the attacker's weapon, so a big cast comes back exactly as big. "Beyond Close
-  range" is read off the attacker's weapon, the standing handle, which makes the
-  Atotoll a specific answer to ranged parties and free for a melee one.
+- **Archer's Bane deflects pending damage.** It counters ordinary weapon attacks
+  from beyond Very Close (Close, Far, or Very Far by weapon range). It does not
+  counter Tag Team Rolls. See
+  [scoped adversary attack triggers](../SIMULATION-RULES.md#scoped-adversary-attack-triggers).
 - **Warheart is the first GM-side condition refusal.** Bold Presence's mirror, and
   what it mostly buys is stopping the party handing themselves Advantage, since
   Vulnerable is the party's usual condition on an adversary and Restrained does
@@ -687,7 +686,8 @@ minus in it, and `_damage_spec` split on `+` alone, so the whole string reached
 Rulings worth carrying forward:
 
 - **A stuck weapon costs the swing, not the spotlight.** Losing the turn outright
-  and swinging at Disadvantage were both offered and declined.
+  and swinging at Disadvantage were both offered and declined. Splutch! can
+  stick the weapon on either a hit or a miss; the triggering swing still resolves.
 - **Kaleidoscopic is the Harpy's Toxic Aura with a different noun.** "All
   **targets**" rather than "all creatures", so it is the party only and the Wisps'
   own side is untouched — the distinction *Scorched Earth* and *Hellfire* made
@@ -897,7 +897,7 @@ reaches for it — and all four are now in `SIMULATION-RULES.md` §2.
 |---|---|---|
 | Fall Back (Harrier) | 1 Stress | rule 2 — a Reaction, so all three Stress ride the first three melee attackers, from full health |
 | Hobbling Shot (Archer Guard) | 1 Stress, paid on a success | rule 1, which never bites here: 3 HP against two Stress puts the Archer inside the line from full health |
-| Detain (Bladed Guard) | 1 Stress, paid on a success | rule 1 to gate, then rule 4. Rule 3 doesn't reach it — the Restrain isn't the point of the attack, it is a Stress spent on top of an ordinary swing |
+| Detain (Bladed Guard) | — | Movement. The standard attack remains available without the Stress cost or restraint. |
 | Chaotic Flux (Hexer) | 1 Stress | rule 1, capped at three targets at Very Close |
 | Curse — applying it (Hexer) | free | rule 4, with the one check that the target isn't Cursed already |
 | Curse — each conversion | 1 Stress | rule 2 — every Hope roll it can pay for |
@@ -958,8 +958,8 @@ standing decision.
 effect of its own is unchanged — but a condition nobody writes down is one
 nothing can key on, and `I've Got 'Em` keys on it. So a feature that Restrains
 applies the record, tagged with `Condition.source` so "Restrained **by the
-Kneebreaker**" can be read strictly, and Bite, Grab and Drag and Detain were
-retrofitted to do the same. The movement it stops is still declared as a gap.
+Kneebreaker**" can be read strictly. Bite and Grab and Drag also record their
+holds. Detain has no such rider and is omitted as Movement.
 
 **A printed escape roll is modelled.** Where the SRD ends a hold on a Strength
 Roll, the held PC attempts it at each announced moment, using the best of

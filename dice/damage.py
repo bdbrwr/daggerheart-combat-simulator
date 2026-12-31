@@ -176,6 +176,8 @@ def roll_damage(
     is_critical: bool = False,
     drop_lowest: int = 0,
     multiplier: float = 1.0,
+    *,
+    first_group_faces: tuple[int, ...] = (),
 ) -> DamageRollResult:
     """Roll one or more dice groups and resolve modifier/critical damage.
 
@@ -183,13 +185,15 @@ def roll_damage(
         dice_groups: The dice pools to roll, e.g. [DiceGroup(2, 8), DiceGroup(1, 4)] for "2d8 + 1d4". A group with count=0 rolls no dice for that group (e.g. a Spellcast trait of +0 or lower) but is still kept in the result for record-keeping.        modifier: Flat modifier added to the total, unaffected by dice counts.
         is_critical: Whether the preceding attack roll was a critical success - if True, the maximum possible dice result is added on top of the normal roll.
         drop_lowest: How many of the lowest individual dice to discard, for weapon features like Massive and Powerful. The caller is responsible for rolling the extra die (by raising a group's count); this only takes the lowest back off, and only from groups marked `discardable`. Every die rolled stays in the result for record-keeping.
+        first_group_faces: Faces already rolled for the start of the first group's dice, in order.
     Returns:
         A DamageRollResult with every raw die roll recorded.
     """
-    die_results = [
-        [random.randint(1, group.sides) for _ in range(group.count)]
-        for group in dice_groups
-    ]
+    die_results = []
+    for index, group in enumerate(dice_groups):
+        faces = list(first_group_faces[:group.count]) if index == 0 else []
+        faces.extend(random.randint(1, group.sides) for _ in range(group.count - len(faces)))
+        die_results.append(faces)
 
     return DamageRollResult(
         dice_groups=dice_groups,

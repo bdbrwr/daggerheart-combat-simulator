@@ -411,7 +411,7 @@ def boost(holder: Holder, target, fight: Fight) -> AttackResult | None:
     if fight is None:
         return None
 
-    if not getattr(holder, "primary_weapon", ""):
+    if not getattr(holder, "primary_weapon", "") or fight.cannot_swing(holder):
         return None
 
     allies = [pc for pc in fight.conscious_party if pc is not holder]
@@ -760,14 +760,7 @@ CRUEL_PRECISION = "Cruel Precision"
 @damage_bonus(
     CRUEL_PRECISION,
     projection=True,
-    unmodelled=[
-        "'with a **weapon**' - `damage_bonus` is holder-scoped and is asked "
-        "wherever a PC's damage bonus is worked out, which in practice is the "
-        "weapon swing and the two cards that swing through it. A card rolling its "
-        "own dice does not consult it, so the restriction happens to hold; it is "
-        "declared because nothing enforces it. Body Basher declares the same gap "
-        "for its Melee clause",
-    ],
+    trigger=DamageTrigger.WEAPON_HIT,
 )
 def cruel_precision(attacker: Holder, target, fight: Fight = None) -> int:
     """Cruel Precision (Bone, level 7).
@@ -982,7 +975,7 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
         return None
 
     weapon = getattr(holder, "equipped_primary_weapon", None)
-    if weapon is None:
+    if weapon is None or fight.cannot_swing(holder):
         return None
 
     if weapon.trait not in holder.traits:
@@ -999,7 +992,7 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
     holder.spend_hope(SPLINTERING_STRIKE_HOPE)
     attack_roll = trait_action_roll(
         holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area),
-        opponents=area, attack=True,
+        opponents=area, attack=True, weapon=weapon,
     )
     if attack_roll is None:
         return None
@@ -1204,7 +1197,7 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
         return None
 
     weapon = getattr(holder, "equipped_primary_weapon", None)
-    if weapon is None:
+    if weapon is None or fight.cannot_swing(holder):
         return None
 
     if weapon.trait not in holder.traits:
@@ -1219,7 +1212,7 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
     holder.spend_hope(DEATHRUN_HOPE)
     attack_roll = trait_action_roll(
         holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area),
-        opponents=area, attack=True,
+        opponents=area, attack=True, weapon=weapon,
     )
     if attack_roll is None:
         return None

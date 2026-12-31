@@ -104,6 +104,7 @@ from content.registry import (
     damage_bonus,
     damage_multiplier,
     damage_resistance,
+    deflects_weapon_hit,
     deals_direct_damage,
     difficulty_bonus,
     direct_damage,
@@ -123,6 +124,7 @@ from content.registry import (
     on_party_spotlight,
     on_spotlight,
     on_stress_marked,
+    on_weapon_attack_attempt,
     out_of_combat_ability,
     party_attack_disadvantage,
     reaction_roll_bonus,
@@ -2153,71 +2155,11 @@ def hobbling_shot(adversary, target, fight: Fight):
 DETAIN = qualified(ADVERSARY, "Detain")
 
 
-_DETAIN = _ObjectAttack(stress=1, stress_after_hit=True)
-
-
-@_DETAIN.action(
+movement_effect(
     DETAIN,
-    unmodelled=[
-        "Detain: what being Restrained stops - moving - which has no "
-        "representation here. The condition is recorded and the roll to break "
-        "free is rolled, so content that keys on being held can see it",
-        "Detain: breaking free with a successful *attack*, one of the three "
-        "routes the SRD offers. The two rolls are modelled and are the ones a "
-        "PC would reach for",
-    ],
+    "Detain only adds a movement restriction to the Guard's standard attack. "
+    "The Guard can still make that attack without spending Stress.",
 )
-def detain(adversary, target, fight: Fight):
-    """Attack for the printed damage, then mark a Stress to Restrain the target.
-
-    SRD: "Make an attack against a target within Very Close range. On a success,
-    mark a Stress to Restrain the target until they break free with a successful
-    attack, Finesse Roll, or Strength Roll."
-
-    SIMULATION RULE - interpretation, ruled. The feature prints no damage, and
-    the ruling is that an attack feature deals **whatever damage it states, and
-    otherwise the adversary's standard damage** - so this is an ordinary
-    Longsword swing with a Stress spent on top. The corroboration is on the page
-    two entries later: the Jagged Knife Kneebreaker's Hold Them Down has to say
-    "the target takes no damage", which is only worth printing if damage is what
-    happens by default.
-
-    Passing no dice is also what keeps that true mechanically: `dice is None` is
-    the discriminator for "the printed attack", so a standard-damage swap would
-    reach this exactly as it reaches an ordinary swing.
-
-    USAGE POLICY - ruled. An Action costing Stress, so the Stress-desperation
-    rule decides when it is on the table, and among the options that pass the
-    choice is random. Be clear about what that means here: being Restrained has
-    no effect of its own in this simulation, so a Detain that lands is the
-    Guard's own attack for the price of a Stress - unless something else on the
-    field keys on the hold, which is exactly what the Kneebreaker's `I've Got 'Em`
-    does. The condition is recorded for that reason; what stays unrepresented is
-    the movement it stops, declared above.
-    """
-    if not _DETAIN.affordable(adversary, fight):
-        return None
-
-    result = adversary.attack(target, fight=fight)
-    if result.damage_roll is None:
-        return result
-
-    adversary.spend_stress(_DETAIN.stress)
-    if isinstance(target, AttackObject):
-        return result
-    fight.apply_condition(
-        target,
-        Condition(
-            name=RESTRAINED,
-            # "A successful attack, Finesse Roll, or Strength Roll" - three ways
-            # out, and the PC rolls whichever of the two traits they are better
-            # at. The attack route isn't modelled and is declared above.
-            end=_breaks_free(("finesse", "strength"), adversary.difficulty),
-            source=adversary,
-        ),
-    )
-    fight.note(f"{adversary.name} detains {target.name}")
-    return result
 
 
 # --- Head Guard --------------------------------------------------------------
@@ -6005,18 +5947,9 @@ AQUATIC_ATTACKER = qualified(ADVERSARY, "Aquatic Attacker")
 AQUATIC_ATTACKER_DIE = 6
 
 
-@attack_advantage(
-    AQUATIC_ATTACKER,
-    unmodelled=[
-        "The Advantage reaches the **standard attack only**. `attack_advantage` is "
-        "asked once per activation in `combat/policy.py`, and an Action feature "
-        "that rolls its own attack passes no advantage - so the Ahuizotl's own "
-        "Tail Swat swings without it. The extra die below has no such limit, "
-        "because `damage_bonus` is asked wherever this adversary rolls damage",
-    ],
-)
+@attack_advantage(AQUATIC_ATTACKER)
 def aquatic_attacker(adversary, target, fight=None):
-    """Advantage on every standard attack, because it is always in the water.
+    """Advantage on its standard attack and Tail Swat, because it is in water.
 
     SRD: "When the Ahuizotl attacks from the water, it has advantage on the attack
     and deals an extra 1d6 damage."
@@ -6081,6 +6014,8 @@ def tail_swat(adversary, target, fight: Fight):
     Stress-desperation rule decides when it is on the table. The Ahuizotl has 4 HP
     against three Stress, so the first is available from the opening spotlight.
     """
+    from combat.policy import adversary_attack_advantage
+
     if not _TAIL_SWAT.affordable(adversary, fight):
         return None
 
@@ -6088,6 +6023,7 @@ def tail_swat(adversary, target, fight: Fight):
     fight.note(f"{adversary.name} lashes out with its tail (Tail Swat)")
     return adversary.attack(
         target,
+        adversary_attack_advantage(adversary, target, fight),
         fight=fight,
         **_TAIL_SWAT.damage,
         damage_type=DamageType.PHYSICAL,
@@ -6167,7 +6103,7 @@ def drag_and_bag_holds_them(adversary, target, fight=None):
     return AdvantageState.ADVANTAGE
 
 
-# --- Atotoll (SRD 2.0) -------------------------------------------------------
+# --- Atototl (SRD 2.0) -------------------------------------------------------
 
 WIND_LORD = qualified(ADVERSARY, "Wind Lord")
 
@@ -6176,7 +6112,7 @@ WIND_LORD = qualified(ADVERSARY, "Wind Lord")
 def wind_lord(adversary, attacker, target, weapon, fight=None) -> bool:
     """Attacks against this adversary are Disadvantaged, because it is airborne.
 
-    SRD: "While the Atotoll is flying, attacks against it are made with
+    SRD: "While the Atototl is flying, attacks against it are made with
     disadvantage."
 
     SIMULATION RULE - policy, ruled. **The "while flying" qualifier belongs to the
@@ -6192,7 +6128,7 @@ def wind_lord(adversary, attacker, target, weapon, fight=None) -> bool:
     or off per entry and nothing in between.
 
     `target is adversary` is load-bearing. Party-attack content is scanned across
-    every living adversary, so without it one Atotoll on the field would hobble
+    every living adversary, so without it one Atototl on the field would hobble
     every attack the party made at anything.
     """
     return target is adversary
@@ -6202,75 +6138,43 @@ ARCHERS_BANE = qualified(ADVERSARY, "Archer's Bane")
 
 ARCHERS_BANE_FEAR = 1
 
-# "Beyond Close range" read off the attacker's weapon, the handle
-# Armor-Shredding Shards, Fall Back and Overwhelm all already use.
-BEYOND_CLOSE = (Range.FAR, Range.VERY_FAR)
+_ARCHERS_BANE_RANGES = (Range.CLOSE, Range.FAR, Range.VERY_FAR)
 
 
-@on_attacked(
-    ARCHERS_BANE,
-    unmodelled=[
-        "'would deal damage' is read as **did** deal damage: `on_attacked` is "
-        "asked after the hit resolves, so the reflection answers a blow that "
-        "landed rather than heading one off. What is lost is that the Atotoll "
-        "still takes the damage it reflects",
-    ],
-)
+@deflects_weapon_hit(ARCHERS_BANE)
 @adversary_reaction
-def archers_bane(adversary, attacker, weapon, damage=0, hp_marked=0, fight=None) -> None:
-    """Spend a Fear to throw a distant attacker's own damage back at them.
+def archers_bane(adversary, attacker, weapon, fight):
+    """Spend a Fear to counter a damaging weapon attack from beyond Very Close.
 
-    SRD: "When a creature beyond Close range would deal damage to the Atotoll with
-    a weapon attack, you can spend a Fear to make an attack roll against them. On a
-    success, whirling winds reflect the attack and deal the attacker's damage back
-    to them."
-
-    **The first feature anywhere that deals somebody else's damage roll back.**
-    Everything else that answers an attack rolls its own dice; this one carries the
-    number that was just dealt, so a Wizard's big cast comes back exactly as big.
-
-    "Beyond Close range" is read off the **attacker's weapon**, which is the
-    standing handle for a range clause on this side of the table: everyone is
-    assumed to have attacked from the greatest range their weapon allows, so a bow
-    triggers it and a sword does not. That makes the Atotoll a specific answer to
-    ranged parties, which is the shape it has on the page.
-
-    The reflection is typed as the weapon's own, so a magic weapon's damage comes
-    back magic and anything resisting it resists the reflection too.
-
-    USAGE POLICY - ruled. A Reaction, so the standing rule applies - it fires on
-    every trigger the Fear can pay for, and the Stress-desperation rule that gates
-    Actions deliberately does not. Skipped on a hit that dealt nothing, per the
-    standing zero-benefit rule: there would be no damage to send back.
+    The weapon's range stands in for distance. A successful counter redirects
+    the pending damage as a new incoming Attack with the weapon's own type.
+    A defense against that damage doesn't send the original attack back again.
     """
-    if fight is None or weapon is None or damage <= 0:
-        return
-    if fight.attack_targeting_is_blocked(attacker):
-        return
-    if band_named(weapon.range) not in BEYOND_CLOSE:
-        return
-    if fight.fear < ARCHERS_BANE_FEAR:
-        return
-    if not fight.spend_fear(ARCHERS_BANE_FEAR):
-        return
+    if band_named(weapon.range) not in _ARCHERS_BANE_RANGES:
+        return None
+    if fight.attack_targeting_is_blocked(attacker) or fight.fear < ARCHERS_BANE_FEAR:
+        return None
 
-    roll = roll_d20(
-        modifier=adversary.attack_modifier, evasion=attacker.evasion,
-        advantage_state=target_disadvantage(attacker, fight, attack=True),
-    )
-    if not roll.is_success:
-        fight.note(
-            f"{adversary.name}'s winds scatter around {attacker.name} ({roll})"
+    def counter(damage):
+        from combat.policy import adversary_attack_advantage
+
+        if not fight.spend_fear(ARCHERS_BANE_FEAR):
+            return False
+        result = adversary.attack(
+            attacker, adversary_attack_advantage(adversary, attacker, fight), fight,
+            damage_type=weapon.damage_type, fixed_damage=damage, uses_action_target=False,
         )
-        return
+        redirected = result.attack_roll is not None and result.attack_roll.is_success
+        if redirected:
+            fight.note(f"{adversary.name} sends {attacker.name}'s shot back (Archer's Bane)")
+        else:
+            fight.note(
+                f"{adversary.name}'s winds scatter around {attacker.name} (Archer's Bane)"
+            )
+        finish_adversary_attack(adversary, attacker, result, fight)
+        return redirected
 
-    attacker.take_damage(
-        damage, fight, damage_type=getattr(weapon, "damage_type", None)
-    )
-    fight.note(
-        f"{adversary.name} turns {attacker.name}'s own shot back on them "
-        f"for {damage} (Archer's Bane: GM spends a Fear)"
-    )
+    return counter
 
 
 # --- Bugboar (SRD 2.0) -------------------------------------------------------
@@ -10150,9 +10054,9 @@ SPLUTCH_STICKS_ON = 5
 SPLUTCH_DIFFICULTY = 15
 
 
-@on_attacked(SPLUTCH)
+@on_weapon_attack_attempt(SPLUTCH)
 @adversary_reaction
-def splutch(adversary, attacker, weapon, damage, hp_marked, fight=None) -> None:
+def splutch(adversary, attacker, weapon, fight=None) -> None:
     """A weapon swung into the wax has a fair chance of staying there.
 
     SRD: "When a PC within Melee range of the Creation makes a weapon attack
@@ -10169,9 +10073,8 @@ def splutch(adversary, attacker, weapon, damage, hp_marked, fight=None) -> None:
     "Within Melee range" is read off the attacker's weapon, the standing handle -
     so a bow is never stuck in the wax and an archer is untouched by this entirely.
 
-    A one-in-three chance on every melee swing, with a Strength Roll (15) out at
-    each announced moment. Fires whether or not the attack hurt the Creation, which
-    is what the trigger says - the swing is what gets stuck.
+    A one-in-three chance on every melee swing, hit or miss. The swing already
+    committed still resolves; the stuck weapon prevents later swings.
     """
     if fight is None or weapon is None:
         return
@@ -10421,7 +10324,7 @@ no_combat_effect(
 
 out_of_combat_ability(
     qualified(ADVERSARY, "Stone of Omens"),
-    "Inside the Atotoll is a stone that foretells fortune, and a PC who searches "
+    "Inside the Atototl is a stone that foretells fortune, and a PC who searches "
     "its remains makes a fate roll: an even result hands the party Hope to "
     "distribute, an odd one hands the GM Fear. **Not a dismissal.** Hope and Fear "
     "are the two currencies this whole simulator is built around, so the effect is "
@@ -10431,7 +10334,7 @@ out_of_combat_ability(
     "one. The user ruled it here on that reading, so it joins the "
     "sequenced-encounter list with A Soldier's Bond and Armorer rather than being "
     "written as something that fires mid-fight. Modelling it as firing "
-    "automatically when the Atotoll is defeated was offered and declined - the "
+    "automatically when the Atototl is defeated was offered and declined - the "
     "page requires a PC to spend the effort.",
 )
 

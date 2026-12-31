@@ -514,6 +514,9 @@ def _press_the_advantage(
     """
     from items.weapons import attack_with_holder_preparation
 
+    if fight.cannot_swing(ranger):
+        return commanded
+
     apply_on_roll(ranger, commanded.attack_roll, fight)
     ranger.gain_hope(1)
 
