@@ -74,6 +74,8 @@ from content.conditions import (
 )
 from content.damage_types import BOTH, RESISTED, DamageType, includes
 from content.incoming import DamageThreat, IncomingAttack, MagicalEffect, finish_adversary_attack
+from content.offense import DamageOffer
+from content.party import is_party_pc
 from content.spellcast import pc_reaction_roll, target_disadvantage
 from content.names import ADVERSARY, canonical, qualified
 from content.registry import (
@@ -114,7 +116,9 @@ from content.registry import (
     on_ally_defeated,
     on_attacked,
     on_damaged,
+    on_defeated,
     on_hit,
+    on_resolved_damage_taken,
     on_party_attack_roll,
     on_party_spotlight,
     on_spotlight,
@@ -641,7 +645,7 @@ def _flames(adversary, fight, caught: list, dice, modifier: int, damage_type):
         if dealt <= 0:
             fight.note(f"{creature.name} is untouched by the flames ({roll})")
             continue
-        creature.take_damage(dealt, fight, damage_type=damage_type)
+        DamageOffer(creature, dealt, damage_type, source=adversary).apply(fight)
         shielded = "shields themselves for" if roll.is_success else "is caught for"
         fight.note(f"{creature.name} {shielded} {dealt}")
     return AttackResult(attack_roll=None, damage_roll=None)
@@ -813,7 +817,7 @@ def acid_bath(
         damage = force_adversary_damage_reroll(
             adversary, damage, [caught], fight, DamageType.PHYSICAL,
         )
-        caught.take_damage(damage.total, fight, damage_type=DamageType.PHYSICAL)
+        DamageOffer(caught, damage.total, DamageType.PHYSICAL, source=adversary).apply(fight)
         fight.note(f"{caught.name} is bathed in it for {damage.total}")
 
 
@@ -1129,11 +1133,9 @@ def overload(adversary, target, fight: Fight) -> int:
 DEATH_QUAKE = qualified(ADVERSARY, "Death Quake")
 
 
-@on_damaged(DEATH_QUAKE)
+@on_defeated(DEATH_QUAKE)
 @adversary_reaction
-def death_quake(
-    adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False, damage_type=None
-) -> None:
+def death_quake(adversary, defeat, fight) -> None:
     """When this adversary marks their last HP, explode for 1d12+2 at Very Close.
 
     SRD: "When the Construct marks their last HP, the magic powering them ruptures
@@ -1141,9 +1143,7 @@ def death_quake(
     within Very Close range. Targets the Construct succeeds against take 1d12+2
     magic damage."
 
-    Fires from `on_damaged`, which runs after the marking is settled - so
-    `is_defeated` is already true here, and the Construct is exploding as it dies
-    rather than needing to survive to do it.
+    Fires on the defeat, regardless of what marked the Construct's last HP.
 
     **Magic**, stated explicitly, and the clearest case in the catalogue for why
     a feature may override its stat block's type: the Construct's Fist Slam is
@@ -1154,9 +1154,6 @@ def death_quake(
     something, so a party that focuses it down takes the blast at exactly the
     moment they thought the fight was won.
     """
-    if fight is None or not adversary.is_defeated:
-        return
-
     caught = adversary_area_targets(Range.VERY_CLOSE, fight)
     if not caught:
         return
@@ -1539,20 +1536,16 @@ def bloodsucker(adversary, target, result, fight: Fight) -> None:
 MINION = qualified(ADVERSARY, "Minion")
 
 
-@on_damaged(
+@on_resolved_damage_taken(
     MINION,
     unmodelled=[
         "Minion (X): 'a Minion within range the attack would succeed against' - "
         "no range is tracked, so every other living Minion of the same stat block "
         "is eligible. The success half needs no check: they share a Difficulty, "
         "so an attack that beat one would beat all of them",
-        "Minion (X): the SRD counts damage a *PC* deals, and nothing records who "
-        "dealt it - so a splash from another adversary would spread the same way",
     ],
 )
-def minion(
-    adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False, damage_type=None
-) -> None:
+def minion(adversary, damage, fight) -> None:
     """For every X damage dealt to this Minion, another of them goes down too.
 
     SRD: "The Rat is defeated when they take any damage. For every 3 damage a PC
@@ -1572,7 +1565,7 @@ def minion(
 
     Parameterised, so `Minion (3)` and a `Minion (5)` elsewhere are one feature.
     """
-    if fight is None or amount <= 0:
+    if damage.target_already_defeated or not is_party_pc(damage.source, fight):
         return
 
     written = feature_parameter(adversary, MINION)
@@ -1585,7 +1578,7 @@ def minion(
     if per <= 0:
         return
 
-    extra = amount // per
+    extra = damage.amount // per
     if extra <= 0:
         return
 
@@ -1595,7 +1588,7 @@ def minion(
         if other is not adversary and canonical(other.name) == canonical(adversary.name)
     ]
     for other in swarm[:extra]:
-        other.mark_hp(other.hp_max)
+        other.mark_hp(other.hp_max, fight, source=damage.source)
         fight.note(f"{other.name} is cut down in the same blow (Minion {per})")
 
 
@@ -4326,7 +4319,7 @@ DIG_TWO_GRAVES = qualified(ADVERSARY, "Dig Two Graves")
 DIG_TWO_GRAVES_HOPE_DIE = 4
 
 
-@on_damaged(
+@on_defeated(
     DIG_TWO_GRAVES,
     unmodelled=[
         "Dig Two Graves: a PC the dying blow knocks unconscious still completes "
@@ -4336,30 +4329,15 @@ DIG_TWO_GRAVES_HOPE_DIE = 4
     ],
 )
 @adversary_reaction
-def dig_two_graves(
-    adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False, damage_type=None
-) -> None:
+def dig_two_graves(adversary, defeat, fight) -> None:
     """When this adversary is defeated, it swings once more for 1d4+8 and 1d4 Hope.
 
     SRD: "When the Knight is defeated, they make an attack against a target
     within Very Close range (prioritizing the creature who killed them). On a
     success, the target takes 1d4+8 physical damage and loses 1d4 Hope."
 
-    Fires from `on_damaged`, which runs after the marking is settled - so
-    `is_defeated` is already true here and the Knight is swinging as it dies,
-    the same window the Construct's Death Quake explodes in. Firing from there
-    rather than from `on_attacked` is what makes it reach **however the Knight
-    died**: a spell that rolled its own attack, an area effect, or another
-    adversary's splash all get the parting swing, where the attack-side hook only
-    sees a PC's weapon.
-
-    RULED. **"Prioritizing the creature who killed them" is modelled**, not
-    declared as a gap - and it needed one thing moving to be true. The standing
-    targeting rule already answers "whoever hit this adversary last", but the
-    memory behind it was written *after* an attack resolved, so at this moment it
-    still named whoever hit the Knight the time before. `combat/policy.py` now
-    records it before the attack instead, which nothing outside an attack can
-    tell apart, and this feature simply asks the standing rule.
+    The actual PC killer has priority after any legal forced target. If the
+    source isn't a legal PC target, fall back to ordinary targeting.
 
     1d4+8 averages 10.5 against the Knight's printed 1d10+2 at 7.5, so killing
     this stat block costs something - and the Hope hurts more than the damage
@@ -4371,15 +4349,11 @@ def dig_two_graves(
     USAGE POLICY - ruled. A Reaction: it fires whenever its trigger happens, and
     it costs nothing at all, so there is nothing to gate.
     """
-    if fight is None or not adversary.is_defeated:
-        return
-
-    # The standing targeting rule, which now names the killer - see above.
     # Imported here rather than at module level: combat/ reaches content/, which
     # discovers this package, so the two only meet at call time.
     from combat.policy import choose_adversary_target
 
-    target = choose_adversary_target(adversary, fight)
+    target = choose_adversary_target(adversary, fight, preferred=defeat.source)
     if target is None:
         return
 
@@ -4476,7 +4450,7 @@ def wont_stay_dead_waits(adversary, fight=None) -> bool:
     not among `living_adversaries`, which means a *lone* Warrior asks for
     nothing: the fight is already over by the time the loop would ask.
     """
-    return fight is not None and bool(fight.living_adversaries)
+    return fight is not None and not adversary.revival_forbidden and bool(fight.living_adversaries)
 
 
 @on_spotlight(WONT_STAY_DEAD)
@@ -4510,7 +4484,7 @@ def wont_stay_dead(adversary, fight=None) -> None:
     attack, a damage roll nor a duality roll, so nothing in dice/ has a shape
     for it.
     """
-    if fight is None or not adversary.is_defeated:
+    if fight is None or not adversary.is_defeated or adversary.revival_forbidden:
         return
     if not fight.living_adversaries:
         return
@@ -6508,7 +6482,7 @@ def survival_instinct(
 
     fight.set_token(adversary, SURVIVAL_ROLLED, 1)
     if random.randint(1, SURVIVAL_INSTINCT_DIE) >= SURVIVAL_INSTINCT_FLEES_AT:
-        adversary.mark_hp(adversary.hp_max)
+        adversary.mark_hp(adversary.hp_max, fight, source=adversary)
         fight.note(f"{adversary.name} breaks and runs (Survival Instinct)")
         return
 
@@ -8558,25 +8532,28 @@ def adaptive_tactics_resets(
     adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False,
     damage_type=None,
 ) -> None:
-    """A Severe hit on any of them, or a defeat, empties the pool.
+    """A Severe hit on any of them empties the pool.
 
     Read off the **damage** against this adversary's own Severe threshold rather
     than off the Hit Points it marked, which is how every other "takes Severe
     damage" trigger in the catalogue reads it - the Green Ooze's *Envelop* release
     and Blade's *Get Back Up* both measure the amount.
 
-    Registered on the same name as the two above; one printed feature, three
-    moments.
     """
-    if fight is None:
-        return
-    if amount < adversary.severe_threshold and not adversary.is_defeated:
-        return
-    if not fight.pool_count(_mechanorb_pool(adversary)):
-        return
+    if fight is not None and amount >= adversary.severe_threshold:
+        _clear_adaptive_tactics(adversary, fight)
 
-    fight.clear_pool(_mechanorb_pool(adversary))
-    fight.note(f"{adversary.name} is knocked out of formation (Adaptive Tactics cleared)")
+
+@on_defeated(ADAPTIVE_TACTICS)
+def adaptive_tactics_on_defeat(adversary, defeat, fight):
+    _clear_adaptive_tactics(adversary, fight)
+
+
+def _clear_adaptive_tactics(adversary, fight):
+    pool = _mechanorb_pool(adversary)
+    if fight.pool_count(pool):
+        fight.clear_pool(pool)
+        fight.note(f"{adversary.name} is knocked out of formation (Adaptive Tactics cleared)")
 
 
 STOLEN_ARMOR = qualified(ADVERSARY, "Stolen Armor")
@@ -9203,23 +9180,14 @@ LINGERING_HAUNT_COUNTDOWN = "Lingering Haunt countdown"
 LINGERING_HAUNT_SPENT = "Lingering Haunt spent"
 
 
-@on_damaged(LINGERING_HAUNT)
+@on_defeated(LINGERING_HAUNT)
 @adversary_reaction
-def lingering_haunt_arms(
-    adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False,
-    damage_type=None,
-) -> None:
+def lingering_haunt_arms(adversary, defeat, fight) -> None:
     """Spend a Fear as the Phantom goes down, and start the clock on its return.
 
     SRD: "*Countdown (1d6).* When the Phantom is defeated, you can spend a Fear to
     activate the countdown. It ticks down when a PC rolls with Fear. When it
     triggers, clear the Phantom's HP and immediately spotlight them."
-
-    Fired from `on_damaged`, which runs after the marking has settled - so
-    `is_defeated` is already true and the Phantom is arming this as it dies. That
-    is the Construct's *Death Quake* arrangement and the Skeleton Knight's *Dig
-    Two Graves*, and it is why no hook had to be added for "when this adversary is
-    defeated".
 
     Armed **once**: a second token records that the Fear has been spent, so a body
     hit again does not buy a second haunting.
@@ -9227,7 +9195,7 @@ def lingering_haunt_arms(
     USAGE POLICY - ruled. A Reaction, so it fires on the trigger whenever the Fear
     can be paid.
     """
-    if fight is None or not adversary.is_defeated:
+    if not defeat.allows_revival or not adversary.is_defeated:
         return
     if fight.token_count(adversary, LINGERING_HAUNT_SPENT):
         return
@@ -9305,12 +9273,9 @@ COME_BACK_WORSE_FEAR = 1
 COME_BACK_TIMES = "Come Back Worse uses"
 
 
-@on_damaged(COME_BACK_WORSE)
+@on_defeated(COME_BACK_WORSE)
 @adversary_reaction
-def come_back_worse(
-    adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False,
-    damage_type=None,
-) -> None:
+def come_back_worse(adversary, defeat, fight) -> None:
     """Spend a Fear to stand the Mawb back up, angrier each time.
 
     SRD: "When the Rabble Mawb is defeated, you can **spend a Fear** to bring it
@@ -9318,9 +9283,7 @@ def come_back_worse(
     rolls equal to the number of times this feature has been used by this Rabble
     Mawb."
 
-    Fired from `on_damaged` with `is_defeated` already true - the *Death Quake*
-    arrangement. Clearing the HP puts it back into `living_adversaries` on its own,
-    since that list is derived rather than stored, so nothing has to re-add it.
+    Clearing the HP puts it back into `living_adversaries`, which is derived.
 
     USAGE POLICY - ruled. **Uncapped**, which is the page read literally: the Fear
     pool is the only limit, and every revival is a Fear the GM did not spend on an
@@ -9333,7 +9296,7 @@ def come_back_worse(
     catalogue that can make a fight longer without limit, and `MAX_PC_ACTIONS` is
     the only backstop.
     """
-    if fight is None or not adversary.is_defeated:
+    if not defeat.allows_revival or not adversary.is_defeated:
         return
     if not fight.spend_fear(COME_BACK_WORSE_FEAR):
         return
@@ -9781,7 +9744,10 @@ def feeding_frenzy(adversary, target, amount: int, hp_marked: int, fight=None) -
             dealt = _deal_combined_incoming_hits(landed, target, damage, fight, misses)
         else:
             dealt = damage.total
-            target.take_damage(dealt, fight, damage_type=biter.type_of_damage())
+            target.take_damage(
+                dealt, fight, damage_type=biter.type_of_damage(), source=biter, attack=True,
+                critical=critical,
+            )
         fight.note(
             f"The school deals {dealt} combined damage to {target.name}"
         )
@@ -10020,21 +9986,16 @@ CLATTER_FEAR = 1
 CLATTER_CLEARS = 2
 
 
-@on_damaged(CLATTER_AND_RECOMBOBULATE)
+@on_defeated(CLATTER_AND_RECOMBOBULATE)
 @adversary_reaction
-def clatter_and_recombobulate(
-    adversary, amount: int, hp_marked: int, fight=None, marked_armor: bool = False,
-    damage_type=None,
-) -> None:
+def clatter_and_recombobulate(adversary, defeat, fight) -> None:
     """Once a scene, spend a Fear to put the Armor back together and act at once.
 
     SRD: "Once per scene when the Armor is defeated, you can spend a Fear to
     reactivate it. Clear 2 HP and immediately spotlight it."
 
-    Fired from `on_damaged` with `is_defeated` already true - the Construct's
-    *Death Quake* arrangement, and the same shape the Rabble Mawb's *Come Back
-    Worse* takes. Where that one is uncapped, this prints "once per scene" and gets
-    it, through the per-rest machinery scoped to this fight.
+    Unlike Come Back Worse, this prints "once per scene" and uses the
+    per-rest machinery scoped to this fight.
 
     It clears **2** Hit Points rather than all of them, so the Armor comes back at
     a third of its track and the party has done real work - which is what separates
@@ -10044,7 +10005,7 @@ def clatter_and_recombobulate(
     spot rather than waiting for the next GM turn, the reading *Lingering Haunt*
     already got. The Fear paid here is what buys that spotlight.
     """
-    if fight is None or not adversary.is_defeated:
+    if not defeat.allows_revival or not adversary.is_defeated:
         return
     if not fight.can_use_once_per_rest(adversary, CLATTER_AND_RECOMBOBULATE):
         return

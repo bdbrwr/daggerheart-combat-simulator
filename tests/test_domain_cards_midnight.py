@@ -30,6 +30,7 @@ import pytest
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
 from combat.fight import _apply_duality_outcome
+from combat.policy import take_pc_turn
 from combat.rest import Rest
 from combat.results import AttackResult
 from combat.state import FightState
@@ -865,6 +866,24 @@ def test_the_toll_reaches_the_hook_through_dispatch():
     assert fight.token_count(holder, TOLL_TOKENS) == 1
 
 
+def test_toll_banks_on_a_successful_action_then_boosts_fixed_damage():
+    holder, field, fight = _tolling(12, primary_weapon="")
+    holder.domain_cards_loadout.append("Voice of Dread")
+    target = field[0]
+    target.major_threshold = 6
+    target.severe_threshold = 12
+
+    with patch("content.spellcast.roll_duality", return_value=_roll(9, 4, difficulty=5)):
+        result = take_pc_turn(holder, fight)
+
+    assert result.damage_roll is None
+    assert target.hp_marked == 0
+    assert fight.token_count(holder, TOLL_TOKENS) == 1
+    with patch("dice.damage.random.randint", return_value=6):
+        assert target.take_damage(1, fight, source=holder) == 2
+    assert fight.token_count(holder, TOLL_TOKENS) == 0
+
+
 def test_the_whole_pool_falls_on_the_next_damage():
     holder, field, fight = _tolling(12)
     twilight_toll(holder, fight)
@@ -984,6 +1003,20 @@ def test_a_success_with_hope_costs_an_adversary_a_stress():
     eclipse_smothers(caster, ally, target, _a_landed_hit(9, 4), fight)
 
     assert target.stress_marked == 1
+
+
+def test_eclipse_triggers_on_a_success_with_hope_that_deals_no_damage():
+    caster, ally, target, fight = _eclipsing()
+    ally.primary_weapon = ""
+    ally.domain_cards_loadout = ["Voice of Dread"]
+    ally.hope_marked = 0
+    with _the_dark_takes():
+        eclipse(caster, target, fight)
+        result = take_pc_turn(ally, fight)
+
+    assert result.damage_roll is None
+    assert target.stress_marked == 2  # Voice of Dread and Eclipse.
+    assert target.hp_marked == 0
 
 
 def test_a_success_with_fear_costs_them_nothing():

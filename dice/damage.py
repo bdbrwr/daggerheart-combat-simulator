@@ -7,7 +7,7 @@ This module deliberately does not implement Proficiency or Spellcast traits, exp
 On a critical success you make the damage roll as usual and then add the maximum possible result of the damage dice to the total (the total isn't doubled, and the modifier isn't touched either).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import random
 from typing import TYPE_CHECKING
 
@@ -66,6 +66,17 @@ class DamageRollResult:
     # Splendor's *Smite* is the first user. Defaulted, so every existing
     # construction of this class is unchanged.
     multiplier: float = 1.0
+    target_only_groups: int = 0
+
+    @property
+    def shared_roll(self):
+        """The dice a reused attack carries to another target."""
+        if not self.target_only_groups:
+            return self
+        return replace(
+            self, dice_groups=self.dice_groups[:-self.target_only_groups],
+            die_results=self.die_results[:-self.target_only_groups], target_only_groups=0,
+        )
 
     @property
     def _discardable_dice(self) -> list[int]:

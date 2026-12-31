@@ -29,7 +29,6 @@ from combat.results import AttackResult
 from combat.state import FightState
 from content import (
     Status,
-    apply_on_hit,
     assess,
     soften_damage,
     total_ally_extra_damage,
@@ -667,31 +666,34 @@ def test_breaking_blow_marks_a_stress_and_leaves_the_target_charged():
     target = _make_adversary()
     fight = _rested_state([pc], [target])
 
-    apply_on_hit(pc, target, _landed_hit(), fight)
+    take_pc_turn(pc, fight)
 
     assert pc.stress_marked == 1
     assert fight.token_count(target, BREAKING_BLOW_CHARGE) == 1
 
 
 def test_breaking_blow_declines_against_a_target_already_charged():
-    pc = _make_level_8_pc(domain_cards_loadout=[BREAKING_BLOW])
+    pc = _make_level_8_pc(domain_cards_loadout=["Reaper's Strike", BREAKING_BLOW])
     target = _make_adversary()
     fight = _rested_state([pc], [target])
     fight.set_token(target, BREAKING_BLOW_CHARGE, 1)
 
-    apply_on_hit(pc, target, _landed_hit(), fight)
+    with patch("combat.policy.random.shuffle"):
+        result = take_pc_turn(pc, fight)
 
+    assert result.damage_roll is None
     assert pc.stress_marked == 0
+    assert fight.token_count(target, BREAKING_BLOW_CHARGE) == 1
 
 
 def test_breaking_blow_declines_against_a_target_the_hit_just_defeated():
     pc = _make_level_8_pc(domain_cards_loadout=[BREAKING_BLOW])
     target = _make_adversary(hp_max=1)
-    target.hp_marked = 1
     fight = _rested_state([pc], [target])
 
-    apply_on_hit(pc, target, _landed_hit(), fight)
+    take_pc_turn(pc, fight)
 
+    assert target.is_defeated
     assert pc.stress_marked == 0
 
 

@@ -27,7 +27,6 @@ Issues opened: [between-fight effects #61](https://github.com/bdbrwr/daggerheart
 | Follow-up | Effects observed in the audit |
 |---|---|
 | Tag Team content exceptions (#75–#77) | The shared Tag Team action and both Tactician clauses are modelled. Rings of Alliance, Camaraderie and Paranoia Glare remain separate follow-ups. |
-| Track resolved attacks, targets, damage sources, and defeats independently | Breaking Blow, Chokehold, Jump Scare, Twilight Toll, and Eclipse miss qualifying triggers that never pass through the PC turn's selected-target/damage-roll path. Champion's Edge, Critical Inspiration, Rousing Strike, and Lead by Example also rely on narrower trigger boundaries. Minion can spread damage from adversary splash; Dig Two Graves can use the remembered attacker instead of the actual killer; Stress overflow misses some self-defeat reactions. See [PC turn resolution](../combat/policy.py) and [adversary defeat paths](../adversaries/adversary.py). |
 | Preserve incoming attack identity and scope | [#65](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/65) distinguishes [incoming attacks and magical effects](../content/incoming.py), misses, and damage negation. Counterspell and Repudiate still require threatened HP damage by policy; Arcane Reflection's existing damage hook and spotlight proxy remain unchanged. See [incoming attack defense order](../SIMULATION-RULES.md#2-rules-interpretations). |
 | Model permanent companion choices and companion targeting | Beastbound damage is untyped; the player's physical/magic choice has no input. Companion targeting, Stress and the corresponding removal, Companion Experiences, and advancement choices are absent. Natural Familiar's pre-fight setup and damage rider run, but its attack-triggered expiry cannot because it is not targetable. See [Beastbound](../features/subclasses.py) and [Natural Familiar](../domain_cards/sage.py). |
 | Support equipped secondary-weapon effects | The secondary weapon loads without contributing mechanics. Paired does not add damage to a primary swing or to Rapid Riposte. Keep any decision about actively attacking with it separate from passive bonuses. See [equipment loading](../characters/player_character.py) and [weapon resolution](../items/weapons.py). |
@@ -36,6 +35,11 @@ Issues opened: [between-fight effects #61](https://github.com/bdbrwr/daggerheart
 | Expand the supported content roster | Only a subset of classes, subclasses, ancestry/community features, gear, and consumables run. Examples with real combat mechanics include Beastform, Marked for Death, Thick Skin, Brave Face, Resilient, Shifting, Impenetrable, Painful, Hopeful, Burning, and weapon venoms. The Minor Health Potion title also differs from the simulator's Minor Healing Potion. This is separate from effects missing on already catalogued content. See the [item catalogue](../items/srd.json), [consumables](../items/consumables.py), and [porting scope](ROADMAP.md#srd-coverage). |
 
 ## Checked distinctions
+
+- **#62:** Attack attempts, per-target successes, damage and defeat no longer
+  use the PC turn's selected target as a proxy. See
+  [Combat resolution effects](../SIMULATION-RULES.md#combat-resolution-effects)
+  for the named riders, Tag Team attribution, Minion and defeat reactions.
 
 - **#66:** Shallow Cuts, Hobbling Shot, Terrifying (Miss), Hidden, Signature
   Move, Fane of the Wilds, Luckbender, Ranger's Focus, and Not This Time now

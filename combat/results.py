@@ -34,6 +34,7 @@ class DamageImpact:
     hp_marked: int
     # Whether damage survived mitigation, before HP can be converted to Stress.
     got_through: bool
+    amount_before_defenses: int | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,8 @@ class AttackResult:
     incoming_hit: bool | None = None
     interrupted: bool = False
     incoming_attack: "IncomingAttack | None" = None
+    resolution_dispatched: bool = False
+    damage_roll_targets: tuple[object, ...] | None = None
 
     @property
     def copyable_hit(self) -> AttackDamage | None:
@@ -113,11 +116,7 @@ class AttackResult:
 
     @property
     def made_an_attack(self) -> bool:
-        """Whether this action attacked (possibly without rolling).
-
-        This distinguishes attacks from effects. Callers that need the roll
-        itself must still check `attack_roll`.
-        """
+        """Legacy reporting predicate for a rolled action or an automatic hit."""
         return self.incoming_hit is not None or self.attack_roll is not None or self.automatic_hit
 
     @property
@@ -139,10 +138,17 @@ class AreaDamage:
     adversary_hp_marked: int = 0
 
     def deal(
-        self, target, amount: int, fight=None, *, damage_type=None, friendly=False
+        self, target, amount: int, fight=None, *, damage_type=None, friendly=False,
+        source=None, attack=False, critical=False,
     ) -> None:
         unmarked = target.hp_unmarked
-        marked = target.take_damage(amount, fight, damage_type=damage_type)
+        if source is not None and not friendly:
+            marked = target.take_damage(
+                amount, fight, damage_type=damage_type, source=source,
+                attack=attack, critical=critical,
+            )
+        else:
+            marked = target.take_damage(amount, fight, damage_type=damage_type)
         self.record(marked, unmarked, friendly=friendly)
 
     def record(self, marked: int, unmarked: int, *, friendly=False) -> None:

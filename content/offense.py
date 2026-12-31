@@ -11,7 +11,8 @@ from dice.damage import DiceGroup, mean_damage
 
 from .aoe import targets_in_area
 from .damage_types import damage_type_named
-from .registry import projected_roll_bonus
+from .pc_resolution import finish_pc_action
+from .registry import apply_damage_dealt, projected_roll_bonus
 from .rolls import is_tag_team_participant
 from .spellcast import target_disadvantage, trait_disadvantage
 
@@ -30,9 +31,13 @@ def meets_area_floor(caster, area, minimum):
     return len(area) >= (1 if is_tag_team_participant(caster) else minimum)
 
 
-def area_damage(tally, target, amount, damage_type, *, friendly=False, use_fight=True):
+def area_damage(tally, target, amount, damage_type, *, source, attack=False,
+                friendly=False, critical=False):
     unmarked = target.hp_unmarked
-    marked = yield DamageOffer(target, amount, damage_type, use_fight)
+    marked = yield DamageOffer(
+        target, amount, damage_type, source=source, attack=attack,
+        critical=critical,
+    )
     tally.record(marked, unmarked, friendly=friendly)
     return marked
 
@@ -42,27 +47,40 @@ class DamageOffer:
     target: object
     amount: int
     damage_type: object
-    use_fight: bool = True
     single_target_attack: bool = False
+    source: object = None
+    attack: bool = False
+    critical: bool = False
+    bonuses_prepared: bool = False
 
-    def apply(self, fight) -> int:
-        if not self.use_fight:
-            return self.target.take_damage(self.amount, damage_type=self.damage_type)
-        return self.target.take_damage(self.amount, fight, damage_type=self.damage_type)
+    def apply(self, fight, *, damage_events=None) -> int:
+        return self.resolve(fight, damage_events=damage_events).hp_marked
 
-    def resolve(self, fight) -> DamageImpact:
+    def resolve(self, fight, *, damage_events=None) -> DamageImpact:
         """Read a target's mitigation outcome without reapplying damage."""
+        from adversaries.adversary import Adversary
+
+        if isinstance(self.target, Adversary):
+            return self.target.resolve_damage(
+                self.amount, fight, damage_type=self.damage_type,
+                source=self.source, attack=self.attack, critical=self.critical,
+                bonuses_prepared=self.bonuses_prepared,
+                damage_events=damage_events,
+            )
         resolve_damage = getattr(self.target, "resolve_damage", None)
         if resolve_damage is not None:
             return resolve_damage(
-                self.amount, fight if self.use_fight else None, damage_type=self.damage_type,
+                self.amount, fight, damage_type=self.damage_type,
             )
-        marked = self.apply(fight)
+        marked = self.target.take_damage(
+            self.amount, fight, damage_type=self.damage_type,
+        )
         return DamageImpact(marked, bool(marked))
 
     def attack_damage(self, roll, impact: DamageImpact) -> AttackDamage:
         return AttackDamage(
-            roll, self.amount, damage_type_named(self.damage_type), impact.got_through,
+            roll, self.amount if impact.amount_before_defenses is None else impact.amount_before_defenses,
+            damage_type_named(self.damage_type), impact.got_through,
         )
 
     def resolve_hit(self, roll, damage, fight, *, action_roll=None) -> AttackResult:
@@ -75,32 +93,39 @@ class DamageOffer:
         )
 
 
-def finish_attack(attack, rolled, fight):
+def finish_attack(attack, rolled, fight, *, damage_events=None):
     """Resolve one staged attack normally, using its own roll and damage."""
     hit = None
+    events = [] if damage_events is None else damage_events
     try:
         damage = attack.send(rolled)
         while True:
             if damage.single_target_attack:
-                impact = damage.resolve(fight)
+                impact = damage.resolve(fight, damage_events=events)
                 hit = damage.attack_damage(rolled, impact)
                 marked = impact.hp_marked
             else:
-                marked = damage.apply(fight)
+                marked = damage.apply(fight, damage_events=events)
             damage = attack.send(marked)
     except StopIteration as finished:
+        # Source-side reactions see the attack's own consequences (for example
+        # Bolt Beacon's Vulnerable). Target damage/defeat reactions are immediate.
+        if damage_events is None:
+            for event in events:
+                apply_damage_dealt(event, fight)
         result = finished.value
         if hit is not None and result is not None:
             return replace(result, attack_damage=hit)
         return result
 
 
-def play_attack(attack, fight):
+def play_attack(attack, fight, *, source=None, target=None):
     try:
         roll = next(attack)
     except StopIteration as declined:
         return declined.value
-    return finish_attack(attack, roll, fight)
+    result = finish_attack(attack, roll, fight)
+    return finish_pc_action(source, target, result, fight) if source is not None else result
 
 
 @dataclass(frozen=True)
@@ -205,7 +230,7 @@ def offensive_spell(profile):
     def decorate(stage):
         @wraps(stage)
         def action(caster, target, fight):
-            return play_attack(stage(caster, target, fight), fight)
+            return play_attack(stage(caster, target, fight), fight, source=caster, target=target)
 
         def plan(caster, target, fight, *, hope):
             if not caster.spellcast_trait or caster.spellcast_trait not in caster.traits:

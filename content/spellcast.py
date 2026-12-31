@@ -7,6 +7,7 @@ from dice.duality import roll_duality
 
 from .aoe import targets_beaten
 from .help import help_with_roll
+from .pc_resolution import begin_attack, compared
 from .rolls import is_tag_team_roll
 from .registry import (
     Fight,
@@ -156,6 +157,8 @@ def prepared_action_roll(
     # A Tag Team component prepares against its target but cannot announce a
     # miss or offer an attack-specific reroll based on a discarded comparison.
     track_attack = attack and not is_tag_team_roll(actor)
+    if track_attack:
+        begin_attack(actor, opponents or (target,), fight)
 
     def roll():
         result = roll_duality(**inputs) if compare is None else compare(roll_duality, **inputs)
@@ -188,4 +191,8 @@ def prepared_action_roll(
                 )
         elif final.is_success is False:
             apply_attack_missed(target, actor, final, fight)
+    if opponents:
+        return compared(final, opponents, targets_beaten(final, opponents), attack=attack)
+    if attack or opposed:
+        return compared(final, (target,), (target,) if final.is_success else (), attack=attack)
     return final

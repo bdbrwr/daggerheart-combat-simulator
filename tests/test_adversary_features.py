@@ -107,8 +107,6 @@ from features.adversaries import (
     broken_magic,
     broken_magic_time_resumes,
     child_of_night,
-    clatter_and_recombobulate,
-    come_back_worse,
     come_back_worse_sharpens,
     come_back_worse_steadies,
     aquatic_attacker,
@@ -126,7 +124,6 @@ from features.adversaries import (
     dance_in_the_flames,
     darkfang_envenomation,
     darkweave_venom,
-    death_quake,
     den_mother,
     dive_bomb,
     double_swipe,
@@ -160,7 +157,6 @@ from features.adversaries import (
     kneecapper,
     knife_thrower,
     libre,
-    lingering_haunt_arms,
     lingering_haunt_lingers,
     lingering_haunt_ticks,
     momentum,
@@ -1069,10 +1065,8 @@ def test_death_quake_fires_when_the_construct_is_down():
     # doesn't depend on the die.
     construct = _adversary("Construct", features=["Death Quake"], hp_max=1)
     fight = _fight(party=_party(armor_max=0), adversaries=[construct])
-    construct.mark_hp(1)
-
     with patch("adversaries.adversary.roll_d20", return_value=_d20(19)):
-        death_quake(construct, amount=9, hp_marked=1, fight=fight)
+        construct.mark_hp(1, fight)
 
     assert any(pc.hp_marked for pc in fight.party)
 
@@ -1080,10 +1074,8 @@ def test_death_quake_fires_when_the_construct_is_down():
 def test_death_quake_does_not_fire_while_the_construct_stands():
     construct = _adversary("Construct", features=["Death Quake"], hp_max=9)
     fight = _fight(party=_party(armor_max=0), adversaries=[construct])
-    construct.mark_hp(2)
-
     with patch("adversaries.adversary.roll_d20", return_value=_d20(19)):
-        death_quake(construct, amount=9, hp_marked=2, fight=fight)
+        construct.mark_hp(2, fight)
 
     assert not any(pc.hp_marked for pc in fight.party)
 
@@ -1530,38 +1522,33 @@ def test_bloodsucker_is_not_gated_on_how_hurt_the_swarm_is():
 
 
 def test_minion_overkill_takes_down_one_more_per_x_damage():
-    from features.adversaries import minion
-
     rats = [_rat() for _ in range(4)]
     fight = _fight(adversaries=rats)
 
-    minion(rats[0], amount=7, hp_marked=1, fight=fight)
+    rats[0].take_damage(7, fight, source=fight.party[0])
 
     # 7 // 3 = 2 additional Rats.
-    assert sum(1 for rat in rats if rat.is_defeated) == 2
+    assert sum(1 for rat in rats if rat.is_defeated) == 3
 
 
 def test_minion_overkill_does_not_cascade():
     """Taken down with mark_hp, so no defeated Minion spreads the damage onward."""
-    from features.adversaries import minion
-
     rats = [_rat() for _ in range(8)]
     fight = _fight(adversaries=rats)
 
-    minion(rats[0], amount=6, hp_marked=1, fight=fight)
+    rats[0].take_damage(6, fight, source=fight.party[0])
 
-    assert sum(1 for rat in rats if rat.is_defeated) == 2
+    assert sum(1 for rat in rats if rat.is_defeated) == 3
 
 
 def test_a_small_hit_takes_down_nobody_extra():
-    from features.adversaries import minion
-
     rats = [_rat() for _ in range(4)]
     fight = _fight(adversaries=rats)
 
-    minion(rats[0], amount=2, hp_marked=1, fight=fight)
+    rats[0].take_damage(2, fight, source=fight.party[0])
 
-    assert not any(rat.is_defeated for rat in rats)
+    assert rats[0].is_defeated
+    assert not any(rat.is_defeated for rat in rats[1:])
 
 
 def test_a_minion_is_defeated_by_any_damage_without_the_feature_saying_so():
@@ -1569,6 +1556,19 @@ def test_a_minion_is_defeated_by_any_damage_without_the_feature_saying_so():
     rat = _rat()
     rat.take_damage(1)
     assert rat.is_defeated
+
+
+def test_minion_spread_requires_damage_from_a_pc():
+    pc = _make_pc("Attacker")
+    enemy = _adversary("Other adversary")
+    rats = [_adversary("Rat", features=["Minion (3)"], hp_max=1) for _ in range(5)]
+    fight = _fight(party=[pc], adversaries=[enemy, *rats])
+
+    rats[0].take_damage(6, fight, source=enemy)
+    assert [rat.is_defeated for rat in rats] == [True, False, False, False, False]
+
+    rats[1].take_damage(6, fight, source=pc)
+    assert [rat.is_defeated for rat in rats] == [True, True, True, True, False]
 
 
 # --- Double Strike -----------------------------------------------------------
@@ -4927,32 +4927,24 @@ def test_cut_to_the_bone_holds_its_last_stress_until_the_knight_is_nearly_down()
 
 
 def test_dig_two_graves_says_nothing_while_the_knight_stands():
-    from features.adversaries import dig_two_graves
-
     knight = _skeleton_knight()
     fight = _fight(adversaries=[knight])
-    knight.mark_hp(4)
-
-    dig_two_graves(knight, amount=9, hp_marked=2, fight=fight)
+    knight.mark_hp(4, fight)
 
     assert all(pc.hp_marked == 0 for pc in fight.party)
 
 
 def test_dig_two_graves_swings_at_whoever_killed_the_skeleton_knight():
     """The ruling this batch: the priority is modelled, not declared a gap."""
-    from features.adversaries import dig_two_graves
-
     knight = _skeleton_knight(features=["Dig Two Graves"])
     party = _party(armor_max=0)
     for pc in party:
         pc.gain_hope(4)
     fight = _fight(party=party, adversaries=[knight])
-    knight.mark_hp(knight.hp_max)
-
-    fight.last_attacker_of[id(knight)] = party[2]
+    fight.last_attacker_of[id(knight)] = party[1]
 
     with patch("adversaries.adversary.roll_d20", return_value=_d20(19)):
-        dig_two_graves(knight, amount=9, hp_marked=1, fight=fight)
+        knight.mark_hp(knight.hp_max, fight, source=party[2])
 
     assert party[2].hope_marked < 4, "1d4 Hope off the creature that killed it"
     assert party[2].hp_marked > 0
@@ -4960,38 +4952,30 @@ def test_dig_two_graves_swings_at_whoever_killed_the_skeleton_knight():
 
 
 def test_dig_two_graves_takes_no_hope_on_a_miss():
-    from features.adversaries import dig_two_graves
-
     knight = _skeleton_knight(features=["Dig Two Graves"])
     party = _party()
     for pc in party:
         pc.gain_hope(4)
     fight = _fight(party=party, adversaries=[knight])
-    knight.mark_hp(knight.hp_max)
-
     with patch("adversaries.adversary.roll_d20", return_value=_d20(1)):
-        dig_two_graves(knight, amount=9, hp_marked=1, fight=fight)
+        knight.mark_hp(knight.hp_max, fight)
 
     assert all(pc.hope_marked == 4 for pc in party)
 
 
 def test_the_dying_blow_carries_the_knights_own_terrifying():
     """A Reaction's attack is outside the loop, so the riders are asked here."""
-    from features.adversaries import dig_two_graves
-
     knight = _skeleton_knight()
     party = _party(armor_max=0)
     fight = _fight(party=party, adversaries=[knight], fear=0)
-    knight.mark_hp(knight.hp_max)
-
     with patch("adversaries.adversary.roll_d20", return_value=_d20(19)):
-        dig_two_graves(knight, amount=9, hp_marked=1, fight=fight)
+        knight.mark_hp(knight.hp_max, fight)
 
     assert fight.fear == 1
 
 
 def test_a_pc_who_kills_a_knight_takes_the_parting_swing():
-    """End to end, and the reason the targeting memory had to move earlier."""
+    """The PC who deals lethal damage takes the dying swing."""
     from combat.policy import take_pc_turn
 
     knight = _skeleton_knight(features=["Dig Two Graves"])
@@ -5012,6 +4996,43 @@ def test_a_pc_who_kills_a_knight_takes_the_parting_swing():
     assert knight.is_defeated
     assert party[0].hope_marked < 4, "the killer, not whoever swung last time"
     assert party[3].hope_marked == 4
+
+
+def test_stress_overflow_swings_at_the_actual_pc_not_the_remembered_attacker():
+    knight = _skeleton_knight(features=["Dig Two Graves", "Minion (1)"])
+    witness = _skeleton_knight()
+    party = _party(armor_max=0)
+    for pc in party:
+        pc.gain_hope(4)
+    killer, remembered = party[:2]
+    fight = _fight(party=party, adversaries=[knight, witness])
+    fight.last_attacker_of[id(knight)] = remembered
+    knight.mark_hp(knight.hp_max - 1)
+    knight.mark_stress(knight.stress_max, fight)
+
+    with patch("adversaries.adversary.roll_d20", return_value=_d20(19)) as swing:
+        knight.mark_stress(1, fight, source=killer)
+        knight.mark_stress(1, fight, source=killer)
+
+    assert knight.is_defeated
+    assert not witness.is_defeated  # Minion would spread PC damage; overflow is not damage.
+    assert swing.call_count == 1
+    assert killer.hope_marked < 4
+    assert remembered.hope_marked == 4
+
+
+def test_dig_two_graves_falls_back_to_pcs_when_adversary_damage_kills_the_knight():
+    knight = _skeleton_knight(features=["Dig Two Graves"], hp_max=1)
+    source = _adversary("Other adversary")
+    pc = _make_pc("Fallback", armor_max=0)
+    fight = _fight(party=[pc], adversaries=[knight, source])
+
+    with patch("adversaries.adversary.roll_d20", return_value=_d20(19)):
+        knight.take_damage(5, fight, source=source)
+
+    assert knight.is_defeated
+    assert pc.hp_marked > 0
+    assert source.hp_marked == 0
 
 
 # --- Only Bones ---------------------------------------------------------------
@@ -9404,7 +9425,7 @@ def test_lingering_haunt_arms_only_on_the_phantoms_defeat():
     phantom = _phantom()
     fight = _fight(adversaries=[phantom])
 
-    lingering_haunt_arms(phantom, amount=3, hp_marked=1, fight=fight)
+    phantom.take_damage(3, fight)
 
     assert fight.fear == 0
     assert not fight.token_count(phantom, LINGERING_HAUNT_COUNTDOWN)
@@ -9413,10 +9434,8 @@ def test_lingering_haunt_arms_only_on_the_phantoms_defeat():
 def test_lingering_haunt_starts_a_countdown_as_the_phantom_dies():
     phantom = _phantom()
     fight = _fight(adversaries=[phantom], fear=2)
-    phantom.mark_hp(phantom.hp_max)
-
     with patch("features.adversaries.random.randint", return_value=3):
-        lingering_haunt_arms(phantom, amount=6, hp_marked=2, fight=fight)
+        phantom.mark_hp(phantom.hp_max, fight)
 
     assert fight.fear == 1
     assert fight.token_count(phantom, LINGERING_HAUNT_COUNTDOWN) == 3
@@ -9425,11 +9444,9 @@ def test_lingering_haunt_starts_a_countdown_as_the_phantom_dies():
 def test_a_body_hit_again_does_not_buy_a_second_haunting():
     phantom = _phantom()
     fight = _fight(adversaries=[phantom], fear=3)
-    phantom.mark_hp(phantom.hp_max)
-
     with patch("features.adversaries.random.randint", return_value=3):
-        lingering_haunt_arms(phantom, amount=6, hp_marked=2, fight=fight)
-        lingering_haunt_arms(phantom, amount=6, hp_marked=0, fight=fight)
+        phantom.mark_hp(phantom.hp_max, fight)
+        phantom.take_damage(6, fight)
 
     assert fight.fear == 2
 
@@ -9437,9 +9454,8 @@ def test_a_body_hit_again_does_not_buy_a_second_haunting():
 def test_the_countdown_ticks_only_on_a_roll_with_fear():
     phantom = _phantom()
     fight = _fight(adversaries=[phantom], fear=2)
-    phantom.mark_hp(phantom.hp_max)
     with patch("features.adversaries.random.randint", return_value=2):
-        lingering_haunt_arms(phantom, amount=6, hp_marked=2, fight=fight)
+        phantom.mark_hp(phantom.hp_max, fight)
 
     lingering_haunt_ticks(phantom, _make_pc("Roller"), _duality(succeeds=True), fight)
 
@@ -9449,9 +9465,8 @@ def test_the_countdown_ticks_only_on_a_roll_with_fear():
 def test_the_phantom_re_forms_when_the_countdown_runs_out():
     phantom = _phantom()
     fight = _fight(adversaries=[phantom], fear=2)
-    phantom.mark_hp(phantom.hp_max)
     with patch("features.adversaries.random.randint", return_value=1):
-        lingering_haunt_arms(phantom, amount=6, hp_marked=2, fight=fight)
+        phantom.mark_hp(phantom.hp_max, fight)
 
     lingering_haunt_ticks(phantom, _make_pc("Roller"), _with_fear(), fight)
 
@@ -9499,10 +9514,8 @@ def _mawb(name: str = "Rabble Mawb", **overrides) -> Adversary:
 def test_come_back_worse_stands_it_straight_back_up():
     mawb = _mawb()
     fight = _fight(adversaries=[mawb], fear=2)
-    mawb.mark_hp(mawb.hp_max)
     mawb.mark_stress(mawb.stress_max)
-
-    come_back_worse(mawb, amount=9, hp_marked=3, fight=fight)
+    mawb.mark_hp(mawb.hp_max, fight)
 
     assert not mawb.is_defeated
     assert mawb.hp_marked == 0
@@ -9514,7 +9527,7 @@ def test_come_back_worse_does_nothing_while_it_is_alive():
     mawb = _mawb()
     fight = _fight(adversaries=[mawb], fear=2)
 
-    come_back_worse(mawb, amount=3, hp_marked=1, fight=fight)
+    mawb.take_damage(3, fight)
 
     assert fight.fear == 2
 
@@ -9525,8 +9538,7 @@ def test_each_revival_sharpens_it_further():
     fight = _fight(party=[pc], adversaries=[mawb], fear=5)
 
     for _ in range(3):
-        mawb.mark_hp(mawb.hp_max)
-        come_back_worse(mawb, amount=9, hp_marked=3, fight=fight)
+        mawb.mark_hp(mawb.hp_max, fight)
 
     assert fight.token_count(mawb, COME_BACK_TIMES) == 3
     assert come_back_worse_sharpens(mawb, pc, fight) == 3
@@ -9535,11 +9547,38 @@ def test_each_revival_sharpens_it_further():
 def test_come_back_worse_stops_when_the_fear_runs_out():
     mawb = _mawb()
     fight = _fight(adversaries=[mawb], fear=0)
-    mawb.mark_hp(mawb.hp_max)
-
-    come_back_worse(mawb, amount=9, hp_marked=3, fight=fight)
+    mawb.mark_hp(mawb.hp_max, fight)
 
     assert mawb.is_defeated
+
+
+def test_stress_overflow_triggers_come_back_worse_once():
+    mawb = _mawb(hp_max=1, type="Leader")
+    warband = _warband()
+    fight = _fight(adversaries=[mawb, warband], fear=2)
+    mawb.mark_stress(mawb.stress_max, fight)
+
+    with patch("features.adversaries.random.randint", return_value=6) as cowardly:
+        mawb.mark_stress(1, fight)
+
+    assert fight.living_adversaries == [mawb, warband]
+    assert mawb.stress_marked == 0
+    assert fight.fear == 1
+    cowardly.assert_not_called()
+
+
+def test_defeat_that_forbids_revival_cannot_arm_a_later_revival():
+    from combat.policy import take_adversary_turn
+
+    mawb = _mawb(features=["Come Back Worse", "Won't Stay Dead"])
+    fight = _fight(adversaries=[mawb, _adversary("Other")], fear=1)
+
+    mawb.mark_hp(mawb.hp_max, fight, allows_revival=False)
+    with patch("features.adversaries.random.randint", return_value=6):
+        take_adversary_turn(mawb, fight)
+
+    assert mawb.is_defeated
+    assert fight.fear == 1
 
 
 # --- Rugaru ------------------------------------------------------------------
@@ -9873,9 +9912,8 @@ def test_a_haunting_phantom_is_still_on_the_field():
     """It has to be, or nothing would ever tick its countdown down."""
     phantom = _phantom()
     fight = _fight(adversaries=[phantom], fear=2)
-    phantom.mark_hp(phantom.hp_max)
     with patch("features.adversaries.random.randint", return_value=3):
-        lingering_haunt_arms(phantom, amount=6, hp_marked=2, fight=fight)
+        phantom.mark_hp(phantom.hp_max, fight)
 
     assert lingering_haunt_lingers(phantom, fight) is True
     assert spotlights_while_defeated(phantom, fight)
@@ -9884,8 +9922,7 @@ def test_a_haunting_phantom_is_still_on_the_field():
 def test_a_phantom_nobody_paid_for_stays_down():
     phantom = _phantom()
     fight = _fight(adversaries=[phantom], fear=0)
-    phantom.mark_hp(phantom.hp_max)
-    lingering_haunt_arms(phantom, amount=6, hp_marked=2, fight=fight)
+    phantom.mark_hp(phantom.hp_max, fight)
 
     assert not spotlights_while_defeated(phantom, fight)
 
@@ -9894,9 +9931,8 @@ def test_gm_side_dispatch_reaches_an_adversary_that_declares_it_is_still_in_play
     """The one-line widening `_gm_offers` needed; every other body stays excluded."""
     phantom = _phantom()
     fight = _fight(adversaries=[phantom], fear=2)
-    phantom.mark_hp(phantom.hp_max)
     with patch("features.adversaries.random.randint", return_value=2):
-        lingering_haunt_arms(phantom, amount=6, hp_marked=2, fight=fight)
+        phantom.mark_hp(phantom.hp_max, fight)
 
     apply_on_party_attack_roll(_make_pc("Roller"), _with_fear(), fight)
 
@@ -9916,8 +9952,7 @@ def test_come_back_worse_sharpens_reaction_rolls_too():
     mawb = _mawb()
     pc = _make_pc("Target")
     fight = _fight(party=[pc], adversaries=[mawb], fear=5)
-    mawb.mark_hp(mawb.hp_max)
-    come_back_worse(mawb, amount=9, hp_marked=3, fight=fight)
+    mawb.mark_hp(mawb.hp_max, fight)
 
     assert total_reaction_roll_bonus(mawb, fight) == 1
     assert total_attack_roll_bonus(mawb, pc, fight) == 1
@@ -10099,10 +10134,8 @@ def test_tireless_reaches_the_track_through_dispatch():
 def test_clatter_stands_the_armor_back_up_once():
     armor = _armor()
     fight = _fight(adversaries=[armor], fear=4)
-    armor.mark_hp(armor.hp_max)
-
     with patch("combat.policy.take_adversary_turn"):
-        clatter_and_recombobulate(armor, amount=20, hp_marked=3, fight=fight)
+        armor.mark_hp(armor.hp_max, fight)
 
     assert not armor.is_defeated
     assert armor.hp_marked == armor.hp_max - 2
@@ -10114,10 +10147,8 @@ def test_clatter_is_once_per_scene():
     fight = _fight(adversaries=[armor], fear=4)
 
     with patch("combat.policy.take_adversary_turn"):
-        armor.mark_hp(armor.hp_max)
-        clatter_and_recombobulate(armor, amount=20, hp_marked=3, fight=fight)
-        armor.mark_hp(armor.hp_max)
-        clatter_and_recombobulate(armor, amount=20, hp_marked=3, fight=fight)
+        armor.mark_hp(armor.hp_max, fight)
+        armor.mark_hp(armor.hp_max, fight)
 
     assert armor.is_defeated
     assert fight.fear == 3

@@ -81,6 +81,9 @@ class DualityRollResult:
     missed_targets: tuple[int, ...] = ()
     reroll_source: str = ""
     opposed_advantages: tuple[tuple[int, AdvantageState], ...] = ()
+    compared_targets: tuple[object, ...] = field(default=(), compare=False, repr=False)
+    successful_targets: tuple[object, ...] = field(default=(), compare=False, repr=False)
+    is_attack: bool = field(default=False, compare=False)
 
     @property
     def outcome(self) -> DualityOutcome:

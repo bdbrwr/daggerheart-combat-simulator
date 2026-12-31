@@ -37,12 +37,17 @@ from content.attack_preview import AttackPreview
 from content.attack_targets import AttackObject, object_area_pc_outcomes
 from content.damage_types import damage_type_named, reduced
 from content.incoming import DamageThreat, IncomingAttack, MagicalEffect
+from content.resolution import AdversaryDefeat, DamageDealt
 from content.registry import (
     ArmorSlotPolicy,
+    apply_adversary_damage_reactions,
     apply_adversary_on_damaged,
     apply_ally_defeated,
     apply_attack_failed,
     apply_attack_missed,
+    apply_caused_defeat,
+    apply_damage_dealt,
+    apply_defeated,
     apply_on_damaged,
     apply_stress_marked,
     can_preview_area_comparisons,
@@ -66,6 +71,7 @@ from content.registry import (
     total_damage_bonus,
     total_difficulty_bonus,
     total_evasion_bonus,
+    total_instance_dice,
 )
 from content.spellcast import target_disadvantage
 from dice.common import AdvantageState, combined
@@ -191,6 +197,8 @@ class Adversary:
     # Not loaded from a catalogue: a stat block describes an adversary walking into
     # a fight, and nothing has been granted yet.
     difficulty_bonuses: int = 0
+    revival_forbidden: bool = field(default=False, init=False)
+    _pending_defeat: AdversaryDefeat | None = field(default=None, init=False, repr=False, compare=False)
 
     @property
     def named_features(self) -> list[str]:
@@ -852,13 +860,37 @@ class Adversary:
         self.difficulty_bonuses += granted
         return granted
 
-    def mark_hp(self, amount: int) -> None:
+    def mark_hp(self, amount: int, fight=None, *, source=None, attack=False,
+                allows_revival=True) -> None:
+        was_defeated = self.is_defeated
         self.hp_marked = min(self.hp_marked + amount, self.hp_max)
+        if fight is not None and not was_defeated and self.is_defeated:
+            self.revival_forbidden = not allows_revival
+            defeat = self._defeat(source, attack, allows_revival)
+            apply_defeated(defeat, fight)
+            self._finish_defeat(defeat, fight)
+
+    def _finish_defeat(self, defeat, fight) -> None:
+        apply_caused_defeat(defeat, fight)
+        if self.is_defeated and self._pending_defeat is defeat:
+            self._pending_defeat = None
+            fight.release_conditions_from(self)
+            apply_ally_defeated(self, fight)
+
+    def _defeat(self, source, attack=False, allows_revival=True):
+        defeat = AdversaryDefeat(
+            self, source, attack, allows_revival, self.stress_unmarked == 0,
+        )
+        self._pending_defeat = defeat
+        return defeat
 
     def clear_hp(self, amount: int) -> None:
-        self.hp_marked = max(self.hp_marked - amount, 0)
+        if not self.revival_forbidden:
+            self.hp_marked = max(self.hp_marked - amount, 0)
+            if not self.is_defeated:
+                self._pending_defeat = None
 
-    def mark_stress(self, amount: int, fight=None) -> None:
+    def mark_stress(self, amount: int, fight=None, *, source=None, attack=False) -> None:
         """Mark Stress this adversary is being *forced* to take.
 
         Per the SRD: "When a character must mark 1 or more Stress but can't, they
@@ -904,13 +936,10 @@ class Adversary:
         if fight is not None:
             apply_stress_marked(self, amount, fight)
 
-            # Stress that would not fit is the one route to defeat that does not
-            # pass through `take_damage`, so the defeat announcements are made here
-            # too rather than left as the one case nothing hears about. Same
-            # transition guard, so a body stressed again announces nothing.
             if self.is_defeated and not was_defeated:
-                fight.release_conditions_from(self)
-                apply_ally_defeated(self, fight)
+                defeat = self._defeat(source, attack)
+                apply_defeated(defeat, fight)
+                self._finish_defeat(defeat, fight)
 
     def clear_stress(self, amount: int) -> None:
         self.stress_marked = max(self.stress_marked - amount, 0)
@@ -1013,12 +1042,20 @@ class Adversary:
 
     def take_damage(
         self, amount: int, fight=None, direct: bool = False, damage_type=None,
+        *, source=None, attack=False, critical=False, bonuses_prepared=False,
+        damage_events: list[DamageDealt] | None = None,
     ) -> int:
         """Resolve the hit and return only the HP marked."""
-        return self.resolve_damage(amount, fight, direct, damage_type).hp_marked
+        return self.resolve_damage(
+            amount, fight, direct, damage_type, source=source, attack=attack,
+            critical=critical, bonuses_prepared=bonuses_prepared,
+            damage_events=damage_events,
+        ).hp_marked
 
     def resolve_damage(
         self, amount: int, fight=None, direct: bool = False, damage_type=None,
+        *, source=None, attack=False, critical=False, bonuses_prepared=False,
+        damage_events: list[DamageDealt] | None = None,
     ) -> DamageImpact:
         """Resolve one damage instance, tracking mitigation separately from HP.
 
@@ -1056,6 +1093,11 @@ class Adversary:
         # attacked after `is_defeated` first goes true.
         was_defeated = self.is_defeated
 
+        if fight is not None and amount > 0 and not bonuses_prepared:
+            dice = total_instance_dice(source, self, fight, attack=attack)
+            if dice:
+                amount += roll_damage(dice, is_critical=critical).total
+        rolled_amount = amount
         amount = reduced(amount, resistance_to(self, kind, fight), round_up=True)
         if amount <= 0:
             hp_to_mark = 0
@@ -1087,13 +1129,8 @@ class Adversary:
 
         self.mark_hp(hp_to_mark)
 
-        # Fired last, with the marking settled, so content keyed on "marks their
-        # last HP" sees an adversary that is already down - which is what the
-        # Construct's Death Quake needs to be true.
-        # `marked_armor` is permanently False here - adversaries have no Armor
-        # Slots - and the type is the one resolved at the top of this method, so
-        # this hook and the two severity hooks above always read the same hit.
-        apply_on_damaged(self, amount, hp_to_mark, fight, False, kind)
+        defeat = (self._defeat(source, attack)
+                  if not was_defeated and self.is_defeated else None)
 
         # And the rest of the GM's own side, which the holder-scoped hook above
         # cannot reach - the Sawtoothed Gillbeast's Feeding Frenzy turns on
@@ -1101,25 +1138,15 @@ class Adversary:
         # party's `ally_on_damaged`, announced from both places a combatant can be
         # wounded; see `adversary_on_damaged`.
         if fight is not None:
+            damage = DamageDealt(self, source, amount, kind, attack, rolled_amount, was_defeated)
+            apply_adversary_damage_reactions(damage, hp_to_mark, defeat, fight)
             apply_adversary_on_damaged(self, amount, hp_to_mark, fight)
-
-        # An adversary that has just died takes its holds with it. A condition
-        # whose only printed way out is something happening to *this* adversary -
-        # the Green Ooze's Envelop ends when the Ooze takes Severe damage - can
-        # never end once it is off the field, and the Ooze's own thresholds mean
-        # two Major hits kill it without a Severe one ever landing. Asked
-        # generically; nothing here knows which conditions those are, or that any
-        # exist. See `FightState.release_conditions_from` for what is spared.
-        if fight is not None and self.is_defeated:
-            fight.release_conditions_from(self)
-
-            # And the rest of the field is told, once, on the way down - the
-            # Grimmling Warband breaks when an allied Leader falls. Only on the
-            # transition, so a body being hit again announces nothing. The routes
-            # to defeat that don't pass through here announce nothing either;
-            # that gap is declared where the content registers, and damage is how
-            # essentially everything in the catalogue is defeated. Nothing here
-            # knows what answers.
-            if not was_defeated:
-                apply_ally_defeated(self, fight)
-        return DamageImpact(hp_to_mark, got_through)
+            if defeat is not None:
+                self._finish_defeat(defeat, fight)
+            if damage_events is None:
+                apply_damage_dealt(damage, fight)
+            else:
+                damage_events.append(damage)
+        else:
+            apply_on_damaged(self, amount, hp_to_mark, fight, False, kind)
+        return DamageImpact(hp_to_mark, got_through, rolled_amount)

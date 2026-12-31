@@ -73,7 +73,8 @@ from content.registry import (
     spellcast_bonus,
     total_extra_damage,
 )
-from content.offense import DamageOffer, area_damage, meets_area_floor, offensive_area, offensive_spell
+from content.offense import area_damage, meets_area_floor, offensive_area, offensive_spell
+from content.pc_resolution import finish_pc_action
 from content.rolls import is_tag_team_roll
 from content.spellcast import pc_reaction_roll, spellcast
 from content.pc_attacks import PCAttack, pc_damage_roll
@@ -420,7 +421,7 @@ def _burns(caster, holder, fight: Fight, moment: str) -> None:
     burn = pc_damage_roll(
         caster, fight, dice_groups=[DiceGroup(count=BURN_DICE, sides=BURN_DIE)],
     )
-    holder.take_damage(burn.total, fight, damage_type=DamageType.MAGIC)
+    holder.take_damage(burn.total, fight, damage_type=DamageType.MAGIC, source=caster)
     fight.note(f"{holder.name} burns for {burn.total}")
 
 
@@ -700,7 +701,7 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
             break
         wave = targets_in_area(Range.CLOSE, onward)
         reached.update(id(adversary) for adversary in wave)
-        struck = yield from _shocked(wave, save_dc, damage_roll, fight, damage)
+        struck = yield from _shocked(wave, save_dc, damage_roll, fight, damage, source=caster)
         hit_target = hit_target or any(foe is target for foe in struck)
         if struck:
             fight.note(f"The lightning arcs onward into {len(struck)} more")
@@ -713,6 +714,7 @@ def chain_lightning(caster: Holder, target, fight: Fight) -> AttackResult | None
 
 def _shocked(
     targets: list, difficulty: int, rolled, fight: Fight, damage: AreaDamage, *, attack=None,
+    source=None,
 ):
     """Damage the targets that fail their Reaction Roll and return them.
 
@@ -730,7 +732,7 @@ def _shocked(
         if attack is not None:
             yield from attack.deal_rolled(adversary, rolled, DamageType.MAGIC, tally=damage)
         else:
-            yield from area_damage(damage, adversary, rolled.total, DamageType.MAGIC)
+            yield from area_damage(damage, adversary, rolled.total, DamageType.MAGIC, source=source)
         caught.append(adversary)
     return caught
 
@@ -902,7 +904,9 @@ def telekinesis(caster: Holder, target, fight: Fight) -> AttackResult | None:
         throw, proficiency_die=TELEKINESIS_DIE, modifier=TELEKINESIS_MODIFIER,
     )
     damage_type = rolled_damage_type(DamageType.PHYSICAL, damage_roll)
-    result = DamageOffer(target, damage_roll.total, damage_type).resolve_hit(
+    result = attack.offer(
+        target, damage_roll.total, damage_type, critical=damage_roll.is_critical,
+    ).resolve_hit(
         throw, damage_roll, fight, action_roll=replace(grab, reroll_source=throw.reroll_source),
     )
     attack.after_damage(target, damage_roll.total, result.hp_marked)
@@ -910,7 +914,9 @@ def telekinesis(caster: Holder, target, fight: Fight) -> AttackResult | None:
         f"{caster.name} throws {lifted.name} into {target.name} "
         f"for {damage_roll.total}"
     )
-    return result
+    result = finish_pc_action(caster, target, replace(result, attack_roll=throw), fight)
+    finish_pc_action(caster, lifted, AttackResult(grab, None), fight)
+    return replace(result, attack_roll=replace(grab, reroll_source=throw.reroll_source))
 
 
 # --- Arcana-Touched --------------------------------------------------------------
@@ -1165,7 +1171,7 @@ def arcane_reflection(
         )
         return 0
 
-    attacker.take_damage(amount, fight, damage_type=DamageType.MAGIC)
+    attacker.take_damage(amount, fight, damage_type=DamageType.MAGIC, source=holder)
     fight.note(
         f"{holder.name} reflects the spell into {attacker.name} for {amount} "
         f"({hope} Hope, {rolled})"
@@ -1402,11 +1408,11 @@ def earthquake(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage = AreaDamage()
     for adversary in area:
         if roll_d20(evasion=EARTHQUAKE_REACTION).is_success:
-            yield from area_damage(damage, adversary, halved, damage_type)
+            yield from area_damage(damage, adversary, halved, damage_type, source=caster)
             fight.note(f"{adversary.name} rides it out, taking {halved}")
             continue
 
-        yield from area_damage(damage, adversary, damage_roll.total, damage_type)
+        yield from area_damage(damage, adversary, damage_roll.total, damage_type, source=caster)
         if not adversary.is_defeated:
             fight.apply_condition(
                 adversary,

@@ -167,6 +167,21 @@ def test_tag_team_hits_once_and_both_participants_gain_hope(monkeypatch):
     assert len(observed) == 1
 
 
+def test_tag_team_credits_combined_magic_damage_to_the_initiator(monkeypatch):
+    initiator = _make_character(hope_marked=3, domain_cards_loadout=["Jump Scare"])
+    partner = _make_character(
+        primary_weapon="Greatstaff", hope_marked=0, domain_cards_loadout=["Jump Scare"],
+    )
+    target = _make_adversary(hp_max=5)
+    monkeypatch.setattr("combat.fight.MAX_PC_ACTIONS", 1)
+
+    _play_tag_team(monkeypatch, initiator, partner, [target], [10, 4, 9, 4, 3, 3])
+
+    assert 0 < target.hp_marked < target.hp_max
+    assert initiator.stress_marked == 1
+    assert partner.stress_marked == 0
+
+
 @pytest.mark.parametrize(
     "faces,hope,fear,stress",
     [([4, 8, 7, 1], 0, 2, 1), ([5, 8, 8, 3], 1, 0, 1), ([2, 2, 10, 5], 1, 0, 0)],

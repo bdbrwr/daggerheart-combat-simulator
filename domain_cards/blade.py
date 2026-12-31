@@ -79,6 +79,7 @@ from content.registry import (
     free,
     no_combat_effect,
     on_hit,
+    on_attack_success,
     out_of_combat_ability,
     roll_bonus,
     severity_response,
@@ -90,6 +91,7 @@ from dice.common import AdvantageState
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
 from dice.duality import DualityOutcome
+from content.pc_resolution import begin_attack, deal_reused_hit
 from items.weapons import prepare_weapon_damage_pool
 
 # Not Good Enough rerolls any die showing this or less.
@@ -258,10 +260,15 @@ def whirlwind(attacker: Holder, target, result, fight: Fight) -> None:
     # The same attack landing on somebody else, so the same type: the card adds
     # no damage of its own, it re-uses the swing's. See
     # `PlayerCharacter.weapon_damage_type`.
-    splash = result.damage_roll.total // 2
-    damage_type = getattr(attacker, "weapon_damage_type", None)
-    for adversary in others[:reach]:
-        adversary.take_damage(splash, fight, damage_type=damage_type)
+    damage_type = result.damage_type or getattr(attacker, "weapon_damage_type", None)
+    reached = others[:reach]
+    begin_attack(attacker, reached, fight)
+    for adversary in reached:
+        if adversary.is_defeated:
+            continue
+        splash = deal_reused_hit(
+            attacker, adversary, result, fight, damage_type=damage_type, divisor=2,
+        )
         fight.note(f"Whirlwind catches {adversary.name} for {splash}")
 
 
@@ -380,15 +387,7 @@ def legacy_focus_die(holder: Holder, target, roll, fight: Fight = None) -> list:
     return []
 
 
-@on_hit(
-    CHAMPIONS_EDGE,
-    unmodelled=[
-        "A critical that deals **no damage** never reaches this hook. `on_hit` is "
-        "asked where a landed attack has rolled damage, so a card that crits and "
-        "applies a condition instead - Midnight's Shadowbind, Sage's Death Grip - "
-        "is an attack the Blade critically succeeded on that this cannot see",
-    ],
-)
+@on_attack_success(CHAMPIONS_EDGE)
 def champions_edge(attacker: Holder, target, result, fight: Fight) -> None:
     """Champion's Edge (Blade, level 5). Up to 3 Hope cashed in on a critical.
 
@@ -434,7 +433,7 @@ def champions_edge(attacker: Holder, target, result, fight: Fight) -> None:
         return "clears an Armor Slot"
 
     def press_the_advantage() -> str:
-        target.mark_hp(1)
+        target.mark_hp(1, fight, source=attacker, attack=True)
         return f"forces {target.name} to mark another Hit Point"
 
     options = []
@@ -718,6 +717,7 @@ def glancing_blow(holder: Holder, target, roll, fight: Fight = None) -> None:
         damage.total,
         fight,
         damage_type=dealt_damage_type(holder, target, weapon.damage_type, fight),
+        source=holder,
     )
     fight.note(
         f"{holder.name}'s miss still glances off {target.name} for {damage.total}"
@@ -1125,7 +1125,7 @@ def reapers_strike(holder: Holder, target, fight: Fight) -> AttackResult | None:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
     victim = _reaped(beaten)
-    victim.mark_hp(REAPERS_STRIKE_HIT_POINTS)
+    victim.mark_hp(REAPERS_STRIKE_HIT_POINTS, fight, source=holder, attack=True)
     fight.note(
         f"{holder.name} reaps {victim.name}, forcing {REAPERS_STRIKE_HIT_POINTS} "
         f"Hit Points"
@@ -1232,7 +1232,7 @@ def battle_monster(holder: Holder, target, fight: Fight) -> AttackResult | None:
     # it first means it cannot ever be read after one that didn't.
     forced = holder.hp_marked
     holder.spend_stress(BATTLE_MONSTER_STRESS)
-    target.mark_hp(forced)
+    target.mark_hp(forced, fight, source=holder, attack=True)
     fight.note(
         f"{holder.name} gives {target.name} everything they have taken "
         f"({forced} Hit Points)"
@@ -1328,7 +1328,7 @@ def onslaught_answers(
         fight.note(f"{attacker.name} rides out {holder.name}'s onslaught")
         return
 
-    attacker.mark_hp(1)
+    attacker.mark_hp(1, fight, source=holder)
     fight.note(
         f"{holder.name} answers for {target.name}, and {attacker.name} marks a "
         f"Hit Point"

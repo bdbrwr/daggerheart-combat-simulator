@@ -573,6 +573,31 @@ def test_parallela_copies_the_spell_roll_not_the_weapon_type_or_mitigated_damage
     assert fight.token_count(ally, PARALLELA) == 0
 
 
+def test_parallela_keeps_the_ally_as_source_without_copying_target_only_dice():
+    from domain_cards.bone import BREAKING_BLOW_CHARGE
+
+    wizard = _make_caster(domain_cards_loadout=["Book of Sitil", "Breaking Blow", "Jump Scare"])
+    ally = _make_caster(name="Ally", proficiency=1, domain_cards_loadout=["Jump Scare"])
+    first, second = [
+        _make_adversary(name=name, major_threshold=9, severe_threshold=13, hp_max=8)
+        for name in ("First", "Second")
+    ]
+    fight = _state([wizard, ally], [first, second])
+    assert parallela(wizard, fight)
+    fight.set_token(first, BREAKING_BLOW_CHARGE, 1)
+
+    with (
+        patch("content.spellcast.roll_duality", return_value=_landed().attack_roll),
+        patch("dice.damage.random.randint", return_value=4),
+    ):
+        result = power_push(ally, first, fight)
+        apply_ally_on_hit(ally, first, result, fight)
+
+    assert (first.hp_marked, second.hp_marked) == (3, 1)
+    assert ally.stress_marked == 2
+    assert wizard.stress_marked == 0
+
+
 def test_encore_repeats_spell_damage_before_defenses_with_its_actual_type():
     holder = _make_caster(domain_cards_loadout=["Encore"])
     ally = _make_caster(name="Ally", primary_weapon="Broadsword", proficiency=1, domain_cards_loadout=[])
@@ -589,6 +614,27 @@ def test_encore_repeats_spell_damage_before_defenses_with_its_actual_type():
 
     assert target.hp_marked == 4  # Full 11 resisted to 6 on each hit, not 11 or 3.
     assert not fight.token_count(holder, ENCORE_VAULTED)
+
+
+def test_encore_does_not_consume_a_mark_that_requires_an_attack():
+    from domain_cards.valor import LEAD_BY_EXAMPLE_MARK
+
+    holder = _make_caster(domain_cards_loadout=["Encore"], stress_marked=1)
+    ally = _make_caster(name="Ally", proficiency=1, domain_cards_loadout=["Lead by Example"])
+    target = _make_adversary(hp_max=10)
+    fight = _state([holder, ally], [target])
+
+    with (
+        patch("content.spellcast.roll_duality", return_value=_landed().attack_roll),
+        patch("dice.damage.random.randint", return_value=4),
+    ):
+        result = power_push(ally, target, fight)
+        before_encore = target.hp_marked
+        apply_ally_on_hit(ally, target, result, fight)
+
+    assert target.hp_marked > before_encore
+    assert holder.stress_marked == 1
+    assert fight.token_count(target, LEAD_BY_EXAMPLE_MARK) == 1
 
 
 def test_face_your_fear_adds_magic_to_ice_spike():

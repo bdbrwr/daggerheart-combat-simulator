@@ -346,6 +346,16 @@ _adversary_on_spotlights: dict[str, Callable] = {}
 _ally_damage_bonuses: dict[str, Callable] = {}
 _on_stress_marked: dict[str, Callable] = {}
 _ally_defeats: dict[str, Callable] = {}
+_own_defeats: dict[str, Callable] = {}
+_caused_defeats: dict[str, Callable] = {}
+_resolved_damage_taken: dict[str, Callable] = {}
+_resolved_damage_dealt: dict[str, Callable] = {}
+_party_damage_dealt: dict[str, Callable] = {}
+_attack_attempts: dict[str, Callable] = {}
+_attack_successes: dict[str, Callable] = {}
+_resolved_hits: dict[str, Callable] = {}
+_target_successes: dict[str, Callable] = {}
+_instance_dice: dict[str, Callable] = {}
 _attack_roll_bonuses: dict[str, Callable] = {}
 _live_difficulty_bonuses: dict[str, Callable] = {}
 _party_spotlights: dict[str, Callable] = {}
@@ -649,13 +659,56 @@ def on_stress_marked(name: str, unmodelled: Iterable[str] = ()):
     return _register_hook(_on_stress_marked, name, unmodelled)
 
 
+def on_defeated(name: str, unmodelled: Iterable[str] = ()):
+    """React to the holder's defeat: `(holder, defeat, fight)`."""
+    return _register_hook(_own_defeats, name, unmodelled)
+
+
+def on_caused_defeat(name: str, unmodelled: Iterable[str] = ()):
+    """React to a defeat the holder caused: `(holder, defeat, fight)`."""
+    return _register_hook(_caused_defeats, name, unmodelled)
+
+
+def on_resolved_damage_taken(name: str, unmodelled: Iterable[str] = ()):
+    return _register_hook(_resolved_damage_taken, name, unmodelled)
+
+
+def on_resolved_damage_dealt(name: str, unmodelled: Iterable[str] = ()):
+    return _register_hook(_resolved_damage_dealt, name, unmodelled)
+
+
+def on_party_damage_dealt(name: str, unmodelled: Iterable[str] = ()):
+    return _register_hook(_party_damage_dealt, name, unmodelled)
+
+
+def on_attack_attempt(name: str, unmodelled: Iterable[str] = ()):
+    return _register_hook(_attack_attempts, name, unmodelled)
+
+
+def on_attack_success(name: str, unmodelled: Iterable[str] = ()):
+    return _register_hook(_attack_successes, name, unmodelled)
+
+
+def on_resolved_hit(name: str, unmodelled: Iterable[str] = ()):
+    return _register_hook(_resolved_hits, name, unmodelled)
+
+
+def on_target_success(name: str, unmodelled: Iterable[str] = ()):
+    return _register_hook(_target_successes, name, unmodelled)
+
+
+def damage_instance_dice(name: str, unmodelled: Iterable[str] = ()):
+    return _register_hook(_instance_dice, name, unmodelled)
+
+
 def on_ally_defeated(name: str, unmodelled: Iterable[str] = ()):
     """Register GM-side content that answers **another adversary** going down.
 
     Signature: `(holder, defeated, fight) -> None`, where `holder` carries the
     feature and `defeated` is the adversary that has just been taken out. The
-    holder is never the defeated one: a stat block reacting to its own defeat is a
-    different feature and has `spotlight_while_defeated` for it.
+    holder is never the defeated one: use `on_defeated` for its immediate
+    reaction. This dispatch runs only after the holder's own reaction window,
+    and only if it stayed down.
 
     The Grimmling Warband's *Cowardly* is the reason - "when the Warband marks its
     last Stress **or an allied Leader is defeated**, roll a d6". Nothing announced
@@ -667,11 +720,7 @@ def on_ally_defeated(name: str, unmodelled: Iterable[str] = ()):
     is read off `defeated` by the content, exactly as `ally_damage_bonus` leaves
     range to the area rule.
 
-    Announced on the **transition** into defeat, so it fires once rather than on
-    every later hit against a body, from both routes an adversary can be killed:
-    `Adversary.take_damage`, and `Adversary.mark_stress` where Stress that will not
-    fit overflows into a last Hit Point. Between them those are every path that
-    carries a fight, so there is no way to be defeated without the field hearing it.
+    Announced on a **transition** to defeat, not on later hits against a body.
     """
 
     return _register_hook(_ally_defeats, name, unmodelled)
@@ -4698,6 +4747,80 @@ def total_live_difficulty_bonus(target, attacker, fight: Fight = None) -> int:
         if contribute is not None:
             total += contribute(target, attacker, fight)
     return total
+
+
+def apply_defeated(defeat, fight: Fight) -> None:
+    _discover()
+    for respond in _available_hooks(_own_defeats, defeat.target, fight):
+        respond(defeat.target, defeat, fight)
+
+
+def apply_attack_attempt(actor, target, fight: Fight) -> None:
+    _discover()
+    for holder, respond in _party_offers(fight, _attack_attempts):
+        respond(holder, actor, target, fight)
+
+
+def apply_attack_success(actor, target, result, fight: Fight) -> None:
+    _discover()
+    for respond in _available_hooks(_attack_successes, actor, fight):
+        respond(actor, target, result, fight)
+
+
+def apply_resolved_hit(actor, target, result, fight: Fight) -> None:
+    _discover()
+    for respond in _available_hooks(_resolved_hits, actor, fight):
+        respond(actor, target, result, fight)
+
+
+def apply_target_success(actor, target, result, fight: Fight) -> None:
+    _discover()
+    for holder, respond in _party_offers(fight, _target_successes):
+        respond(holder, actor, target, result, fight)
+
+
+def total_instance_dice(source, target, fight: Fight, *, attack=False, roll=None):
+    _discover()
+    groups = list(total_ally_extra_damage(source, target, roll, fight)) if attack else []
+    if source is not None:
+        for contribute in _available_hooks(_instance_dice, source, fight):
+            groups.extend(contribute(source, target, roll, fight))
+    return groups
+
+
+def apply_caused_defeat(defeat, fight: Fight) -> None:
+    if defeat.source is not None:
+        for respond in _available_hooks(_caused_defeats, defeat.source, fight):
+            respond(defeat.source, defeat, fight)
+
+
+def apply_adversary_damage_reactions(damage, hp_marked, defeat, fight: Fight) -> None:
+    """Keep holder reactions in stat-block order, regardless of trigger kind."""
+    _discover()
+    target = damage.target
+    for name in target.named_features:
+        respond = _available_hook(_on_damaged, name, target, fight)
+        if respond is not None:
+            respond(target, damage.amount, hp_marked, fight, False, damage.damage_type)
+        if defeat is not None:
+            respond = _available_hook(_own_defeats, name, target, fight)
+            if respond is not None:
+                respond(target, defeat, fight)
+        if damage.amount > 0:
+            respond = _available_hook(_resolved_damage_taken, name, target, fight)
+            if respond is not None:
+                respond(target, damage, fight)
+
+
+def apply_damage_dealt(damage, fight: Fight) -> None:
+    _discover()
+    if damage.amount <= 0:
+        return
+    if damage.source is not None:
+        for respond in _available_hooks(_resolved_damage_dealt, damage.source, fight):
+            respond(damage.source, damage, fight)
+    for holder, respond in _party_offers(fight, _party_damage_dealt):
+        respond(holder, damage, fight)
 
 
 def apply_ally_defeated(defeated, fight: Fight = None) -> None:

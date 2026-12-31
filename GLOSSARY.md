@@ -158,6 +158,11 @@ or deals magic damage.
 **Damage instance**:
 Damage dealt together to one target, even when it has more than one type.
 
+**Adversary defeat**:
+The moment an adversary goes down, whether from a **Damage instance** or another
+effect. An immediate revival can return the adversary to the **Fight** without
+undoing that the defeat happened.
+
 ### Simulation scope
 
 **Simulation policy**:

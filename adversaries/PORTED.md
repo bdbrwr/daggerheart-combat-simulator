@@ -790,9 +790,10 @@ questions rather than usage policies — they change what a feature *is*, not wh
 a GM reaches for it.
 
 - **`Minion (X)` overkill only defeats Minions of the same adversary name.** For
-  every X damage, an additional one of *that stat block* goes down. A useful
-  consequence: they all share a Difficulty, so there is no per-target check to
-  make — "the attack would succeed against" is answered once.
+  every X damage a PC deals, an additional one of *that stat block* goes down.
+  They share a Difficulty, so there is no per-target attack check. Non-PC damage
+  can defeat the first Minion but does not spread. Extra defeats do not deal
+  damage or cascade.
 - **`Horde (X)` replaces the standard attack's dice**, rather than penalising the
   total. Needs a hook that swaps an adversary's attack dice; none exists yet.
 - **A Group Attack is one activation.** However many Minions it sweeps in, the
@@ -1147,9 +1148,10 @@ entries. That is three of the last eight adversaries ported for free.
 - **Terrifying hands the GM one Fear, not one per PC.** Corroborated two entries
   down the same page: the Patchwork Zombie Hulk's *Tormented Screams* has to
   print "a Fear **for each**" to get the other reading.
-- **Dig Two Graves fires however the Knight died, and really does prioritise its
-  killer.** Registered on `on_damaged` so a spell or a splash still triggers it,
-  and the targeting memory moved to make the priority true — see below.
+- **Dig Two Graves fires however the Knight died.** It uses the actual defeat
+  source, including when a forced Stress overflows into the last HP. It honors
+  a legal forced target, then prioritizes a legal PC killer, then falls back to
+  ordinary targeting.
 - **Won't Stay Dead's spotlight is an activation, charged as usual.** It waits
   for a GM turn with one to spare and costs the usual Fear; the stricter reading,
   that re-forming *spends* that spotlight, was offered and declined. Only HP is
@@ -1163,13 +1165,11 @@ permission only: the activation is charged and capped like any other, and a
 defeated adversary still can't be targeted and still counts for nothing toward
 victory. One hook, one call site, in `_next_adversary`.
 
-The other change is a **one-line move rather than new machinery**: the targeting
-memory in `combat/policy.py` is now written *before* a PC's attack resolves
-instead of after. Nothing outside an attack can tell the difference — an
-adversary picks its target on the GM's turn, long after either write — but
-content firing from inside one can, and it was silently naming whoever hit the
-adversary the time before. Dig Two Graves is the first thing to ask; anything
-built on `on_damaged` from here on inherits the fix.
+[#62](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/62) replaced
+the old targeting-memory proxy with a defeat reaction. See
+[Combat resolution effects](../SIMULATION-RULES.md#combat-resolution-effects)
+for the order of holder and ally reactions, and the difference between defeat
+and damage.
 
 **Three things to check when reading numbers.** These are what to look *for*, not
 findings — how much a mechanic matters is what a run is for, and asserting it

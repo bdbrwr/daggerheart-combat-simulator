@@ -29,6 +29,8 @@ fail.
 import random
 from contextlib import contextmanager
 from unittest.mock import Mock, patch
+from combat.policy import take_pc_turn
+from domain_cards.bone import BREAKING_BLOW_CHARGE
 
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
@@ -878,6 +880,25 @@ def test_the_strike_forces_five_hit_points_for_a_hope():
     assert field[0].hp_marked == REAPERS_STRIKE_HIT_POINTS
     assert holder.hope_marked == 5
     assert result.damage_roll is None
+
+
+def test_critical_reapers_strike_triggers_champions_edge_without_spending_a_charge():
+    holder, field, fight = _reaping(9)
+    holder.domain_cards_loadout.extend(["Breaking Blow", "Champion's Edge", "Jump Scare"])
+    fight.set_token(field[0], BREAKING_BLOW_CHARGE, 1)
+
+    with (
+        patch("combat.policy.random.shuffle"),
+        patch("domain_cards.blade.targets_in_area", return_value=field),
+        patch("content.spellcast.roll_duality", return_value=_roll(6, 6, 9)),
+    ):
+        result = take_pc_turn(holder, fight)
+
+    assert result.damage_roll is None
+    assert field[0].hp_marked == 6  # Five from the attack, one from its critical rider.
+    assert holder.hope_marked == 4
+    assert holder.stress_marked == 0
+    assert fight.token_count(field[0], BREAKING_BLOW_CHARGE) == 1
 
 
 def test_the_strike_takes_the_largest_target_five_would_finish():

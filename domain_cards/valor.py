@@ -93,7 +93,6 @@ from content.registry import (
     action_roll_advantage,
     adversary_attack_disadvantage,
     adversary_target_override,
-    ally_on_hit,
     ally_on_roll,
     condition_refusal,
     damage_bonus,
@@ -103,12 +102,15 @@ from content.registry import (
     guard,
     no_combat_effect,
     on_damaged,
-    on_hit,
+    on_attack_attempt,
+    on_attack_success,
+    on_resolved_damage_dealt,
     on_roll,
     out_of_combat_ability,
     reroll,
     severity_response,
 )
+from content.party import is_party_pc
 from content.spellcast import trait_action_roll
 from content.pc_attacks import PCAttack
 from dice.common import AdvantageState
@@ -376,7 +378,7 @@ def bold_presence(holder: Holder, condition, fight: Fight) -> bool:
 # --- Critical Inspiration ----------------------------------------------------
 
 
-@on_hit(
+@on_attack_success(
     CRITICAL_INSPIRATION,
     unmodelled=[
         "'all allies within Very Close range' - no positions are tracked, so "
@@ -384,9 +386,6 @@ def bold_presence(holder: Holder, condition, fight: Fight) -> bool:
         "Worth knowing what that comes to over a *party* rather than a field of "
         "adversaries: Very Close reaches `n // 3` held to two, so in a four-PC "
         "party one ally hears it",
-        "A critical on an action roll that isn't an attack - the on-hit hook "
-        "only sees an attack that landed, so a critical Troublemaker or "
-        "Shadowbind doesn't inspire anybody",
     ],
 )
 def critical_inspiration(attacker: Holder, target, result, fight: Fight) -> None:
@@ -556,9 +555,8 @@ def goad_them_on(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not attack_roll.is_success:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    # Forced rather than spent, so an adversary with a full Stress track simply
-    # loses nothing - the SRD's overflow-into-HP rule is a PC rule.
-    target.mark_stress(1)
+    # Forced rather than spent: a full Stress track can overflow into HP.
+    target.mark_stress(1, fight, source=caster)
     fight.apply_condition(
         target, Condition(name=TAUNTED, end=when_they_act, source=caster)
     )
@@ -702,16 +700,13 @@ ROUSING_STRIKE = "Rousing Strike"
 ROUSING_STRIKE_DIE = 4
 
 
-@on_hit(
+@on_attack_success(
     ROUSING_STRIKE,
     unmodelled=[
         "'all allies who can see or hear you' - no positions are tracked, so "
         "every conscious PC is reached. Unlike Critical Inspiration, which prints "
         "a Very Close band, this card names a sense rather than a range, and "
         "nothing here represents line of sight either way",
-        "A critical that deals **no damage** never reaches this hook, the same "
-        "gap Champion's Edge declares - `on_hit` is asked where a landed attack "
-        "has rolled damage",
     ],
 )
 def rousing_strike(attacker: Holder, target, result, fight: Fight) -> None:
@@ -1124,8 +1119,12 @@ def ground_pound(holder: Holder, target, fight: Fight) -> AttackResult | None:
         # A flat d20 against the printed Difficulty; see `dice/d20.py` for why the
         # number is passed as `evasion`.
         saved = roll_d20(evasion=GROUND_POUND_DIFFICULTY).is_success
-        dealt = attack.damage_against(adversary, damage_roll).total
-        attack.deal_now(adversary, dealt // 2 if saved else dealt, damage_type, tally=damage)
+        against = attack.damage_against(adversary, damage_roll)
+        dealt = against.total
+        attack.deal_now(
+            adversary, dealt // 2 if saved else dealt, damage_type, tally=damage,
+            critical=against.is_critical,
+        )
 
     fight.note(
         f"{holder.name} pounds the ground, catching {len(caught)} for "
@@ -1351,13 +1350,11 @@ LEAD_BY_EXAMPLE = "Lead by Example"
 LEAD_BY_EXAMPLE_MARK = "Lead by Example encouragement"
 
 
-@on_hit(
-    LEAD_BY_EXAMPLE,
-    unmodelled=[
-        "A landed attack that dealt **no damage** never reaches this hook - the "
-        "gap Champion's Edge, Breaking Blow and Gore and Glory all declare",
-    ],
-)
+@on_resolved_damage_dealt(LEAD_BY_EXAMPLE)
+def lead_by_example_on_damage(attacker, damage, fight):
+    lead_by_example(attacker, damage.target, damage, fight)
+
+
 def lead_by_example(attacker: Holder, target, result, fight: Fight) -> None:
     """Lead by Example (Valor, level 9). A Stress now, a lift for whoever follows.
 
@@ -1391,20 +1388,12 @@ def lead_by_example(attacker: Holder, target, result, fight: Fight) -> None:
     fight.note(f"{attacker.name} marks a Stress and calls the party on")
 
 
-@ally_on_hit(
-    LEAD_BY_EXAMPLE,
-    unmodelled=[
-        "'The next PC to make an **attack**' is read as the next ally to **hit**, "
-        "since `ally_on_hit` is asked where a landed attack rolled damage and "
-        "nothing announces an ally merely swinging at a particular creature. So an "
-        "ally who misses does not collect, and the encouragement waits",
-        "The holder collects nothing from their own next attack. The card says "
-        "'the next PC', which includes them; it is scoped to allies because the "
-        "clause it sits in is 'describe how you encourage your **allies**', and "
-        "because both hooks are asked on the same landed attack - without the "
-        "scope the holder would collect the mark they had just laid",
-    ],
-)
+@on_attack_attempt(LEAD_BY_EXAMPLE)
+def lead_by_example_on_attempt(holder, attacker, target, fight):
+    if is_party_pc(attacker, fight):
+        lead_by_example_lifts(holder, attacker, target, None, fight)
+
+
 def lead_by_example_lifts(
     holder: Holder, attacker, target, result, fight: Fight = None
 ) -> None:
@@ -1416,7 +1405,7 @@ def lead_by_example_lifts(
 
     Spent on being collected, so one encouragement lifts one ally.
     """
-    if fight is None or attacker is holder:
+    if fight is None:
         return
     if not fight.token_count(target, LEAD_BY_EXAMPLE_MARK):
         return

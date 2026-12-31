@@ -433,7 +433,7 @@ level.
 | **Overwhelming Aura** (Sp 9) | Modelled, partial. An adversary marks a Stress for aiming at the caster, hit or miss; the Presence clause is a declared gap |
 | **Salvation Beam** (Sp 9) | Modelled. Stress into other people's Hit Points, worst-off first |
 | **Hold the Line** (Vl 9) | Modelled, partial. A Hope Restrains everything the Very Close band reaches, at **2 Fear each** to clear |
-| **Lead by Example** (Vl 9) | Modelled. A Stress marks an adversary; the next ally to hit it clears a Stress or gains a Hope |
+| **Lead by Example** (Vl 9) | Modelled. After dealing damage, a Stress marks an adversary; the next PC to attack it clears a Stress or gains a Hope, even on a miss |
 
 One piece of shared machinery, and one thing that is not machinery at all:
 
@@ -623,10 +623,10 @@ Three firsts worth knowing before these are run:
   target marks a Hit Point - so it is the only party-applied condition that ends
   itself on the party doing what the condition was helping them do.
 
-**Follow-up [#30](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/30):**
-Jump Scare reads the damage type from the landed attack and only triggers on
-magic damage. Secondary targets and damage outside `on_hit` still do not trigger
-it, and the teleport remains Movement.
+**Follow-up [#62](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/62):**
+Jump Scare checks each actual recipient of the holder's magic damage, even on a
+secondary target or outside an attack. Direct HP marks aren't damage, and the
+teleport remains Movement.
 
 ### Batch 33 — Dread at levels 1-3 (7 cards)
 

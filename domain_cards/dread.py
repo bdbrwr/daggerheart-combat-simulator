@@ -102,7 +102,6 @@ from content.registry import (
     incoming_attack_halving,
     ally_damage_resistance,
     ally_on_damaged,
-    ally_on_hit,
     ally_on_spotlight,
     ally_severity_response,
     damage_scaling,
@@ -111,11 +110,15 @@ from content.registry import (
     force_reroll,
     free,
     on_hit,
+    on_caused_defeat,
+    on_party_damage_dealt,
+    on_resolved_damage_dealt,
     on_roll,
     roll_bonus,
     severity_response,
 )
 from content.offense import offensive_spell
+from content.party import is_party_pc
 from content.rolls import is_tag_team_roll
 from content.spellcast import pc_reaction_roll, spellcast
 from content.pc_attacks import PCAttack, pc_damage_roll
@@ -412,7 +415,7 @@ def voice_of_dread(caster: Holder, target, fight: Fight) -> AttackResult | None:
     if not attack_roll.is_success:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
-    target.mark_stress(1)
+    target.mark_stress(1, fight, source=caster)
     if not target.is_defeated and not fight.has_condition(target, RESTRAINED):
         fight.apply_condition(
             target, Condition(name=RESTRAINED, end=when_the_gm_pays, source=caster)
@@ -500,7 +503,7 @@ def hideous_retribution(
         holder, fight, proficiency_die=HIDEOUS_RETRIBUTION_DIE,
         critical=reaction.is_critical,
     )
-    attacker.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC)
+    attacker.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC, source=holder)
     fight.note(
         f"{holder.name} answers for {target.name}, hurting {attacker.name} "
         f"for {damage_roll.total}"
@@ -732,7 +735,7 @@ def terrify(caster: Holder, target, fight: Fight) -> AttackResult | None:
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
     forced = random.randint(1, TERRIFY_STRESS_DIE)
-    target.mark_stress(forced)
+    target.mark_stress(forced, fight, source=caster)
 
     if (
         attack_roll.outcome is DualityOutcome.FEAR
@@ -1011,7 +1014,9 @@ def summon_horror(holder: Holder, fight: Fight) -> bool:
         holder, fight, dice_groups=[DiceGroup(count=dice, sides=SUMMON_HORROR_DIE)],
         modifier=SUMMON_HORROR_MODIFIER,
     )
-    marked = target.take_damage(damage_roll.total, fight, damage_type=DamageType.MAGIC)
+    marked = target.take_damage(
+        damage_roll.total, fight, damage_type=DamageType.MAGIC, source=holder,
+    )
     fight.note(
         f"{holder.name} summons a horror, and it tears {damage_roll.total} "
         f"out of {target.name}"
@@ -1022,7 +1027,7 @@ def summon_horror(holder: Holder, fight: Fight) -> bool:
         # have no traits - and a critical takes nothing at all.
         save = roll_d20(evasion=SUMMON_HORROR_DIFFICULTY)
         if not (save.is_success or save.is_critical):
-            target.mark_stress(marked)
+            target.mark_stress(marked, fight, source=holder)
             fight.note(f"{target.name} fails to steel themselves ({marked} Stress)")
     return True
 
@@ -1245,7 +1250,7 @@ def darkfire(holder: Holder, fight: Fight) -> bool:
             if save.is_success or save.is_critical
             else damage_roll.total
         )
-        adversary.take_damage(dealt, fight, damage_type=DamageType.MAGIC)
+        adversary.take_damage(dealt, fight, damage_type=DamageType.MAGIC, source=holder)
 
     fight.note(
         f"{holder.name} spends {hope} Hope, and dark fire engulfs {len(caught)} "
@@ -1275,16 +1280,14 @@ def _until_they_mark_hp(already: int):
     return ended
 
 
-@on_hit(
+@on_resolved_damage_dealt(
     JUMP_SCARE,
     unmodelled=[
-        "Only the action's original target reaches `on_hit`; secondary targets "
-        "and magic damage outside this hook do not trigger the rider",
         "'teleport within Melee range with them' - pure repositioning, and no "
         "positions are tracked. What is modelled is the Vulnerable it arrives with",
     ],
 )
-def jump_scare(attacker: Holder, target, result, fight: Fight) -> None:
+def jump_scare(attacker: Holder, damage, fight: Fight) -> None:
     """Jump Scare (Dread, level 6). Arrive in their face, and they never recover.
 
     SRD: "When you deal magic damage to a target, you can mark a Stress to teleport
@@ -1304,9 +1307,10 @@ def jump_scare(attacker: Holder, target, result, fight: Fight) -> None:
     Vulnerable, per the standing don't-re-apply rule, and against one the hit just
     finished - a condition on a creature that is off the field is worth nothing.
     """
-    if fight is None or target.is_defeated:
+    target = damage.target
+    if target.is_defeated:
         return
-    if DamageType.MAGIC not in types_in(result.damage_type):
+    if DamageType.MAGIC not in types_in(damage.damage_type):
         return
     if fight.has_condition(target, VULNERABLE):
         return
@@ -1704,7 +1708,7 @@ def damnation(caster: Holder, target, fight: Fight) -> AttackResult | None:
             if adversary is not target
         ]
         for adversary in witnesses:
-            adversary.mark_stress(1, fight)
+            adversary.mark_stress(1, fight, source=caster)
         if witnesses:
             fight.note(f"{len(witnesses)} of the field feel {target.name} go")
 
@@ -1719,45 +1723,31 @@ def damnation(caster: Holder, target, fight: Fight) -> AttackResult | None:
 SAVOR_THE_ANGUISH = "Savor the Anguish"
 
 
-@ally_on_hit(
+@on_party_damage_dealt(
     SAVOR_THE_ANGUISH,
     unmodelled=[
         "'within Close range' - no positions are tracked, so any adversary the "
         "party wounds severely is close enough",
-        "Severe damage from anything other than a **party attack** never reaches "
-        "this: `ally_on_hit` is asked where a landed attack rolled damage, so an "
-        "adversary hurt by its own side, or by a card that marks Hit Points without "
-        "dealing damage, is not savoured",
     ],
 )
-def savor_the_anguish(
-    holder: Holder, attacker, target, result, fight: Fight = None
-) -> None:
+def savor_the_anguish(holder: Holder, damage, fight: Fight) -> None:
     """Savor the Anguish (Dread, level 9). Somebody else's pain, taken as rest.
 
     SRD: "When an adversary within Close range takes Severe damage, you can clear a
     Stress."
 
-    Costs nothing, has no limit, and takes no roll - the only wholly free card in
-    the domain, and one of very few anywhere. On the **party-wide** hit hook rather
-    than the holder's own, because the card says "an adversary takes Severe damage"
-    without naming who dealt it, so an ally's blow feeds it exactly as the holder's
-    does.
-
-    Severe is read off the damage **amount** against the target's printed Severe
-    threshold, which is Get Back Up's and Shrug It Off's reading of the same word -
-    so a hit that armor or a resistance softened below the line does not count, and
-    the number both sides of the table can see is what decides it.
+    Costs nothing, has no limit, and takes no roll. A qualifying party attack
+    uses the damage amount before resistance and compares it against the
+    recipient's printed Severe threshold.
 
     No policy to rule on. It is skipped when there is no Stress to clear, which is
     the difference between clearing something and clearing nothing rather than a
     threshold.
     """
-    if fight is None or holder.stress_marked <= 0:
+    target = damage.target
+    if not damage.attack or not is_party_pc(damage.source, fight):
         return
-    if result.damage_roll is None:
-        return
-    if result.damage_roll.total < target.severe_threshold:
+    if holder.stress_marked <= 0 or damage.rolled_amount < target.severe_threshold:
         return
 
     holder.clear_stress(1)
@@ -1937,19 +1927,14 @@ def invoke_torment(attacker: Holder, target, fight: Fight = None) -> float:
     return INVOKE_TORMENT_MULTIPLIER
 
 
-@on_hit(
+@on_caused_defeat(
     INVOKE_TORMENT,
     unmodelled=[
         "'within Close range' - no positions are tracked, so any adversary the "
         "holder finishes counts",
-        "An adversary defeated by something other than the holder's own landed "
-        "attack pays nothing - `on_hit` is holder-scoped, and the card says only "
-        "'when an adversary is defeated', which would include an ally's kill",
     ],
 )
-def invoke_torment_savours(
-    attacker: Holder, target, result, fight: Fight
-) -> None:
+def invoke_torment_savours(attacker: Holder, defeat, fight: Fight) -> None:
     """Invoke Torment's second clause - a Hope for finishing something hollowed out.
 
     Registered on the same name as the damage scaling above. Pays only when the
@@ -1957,13 +1942,11 @@ def invoke_torment_savours(
     read literally and is the same state the doubling keys on - so the two clauses
     reward the same work.
     """
-    if fight is None or not target.is_defeated:
-        return
-    if target.stress_marked < target.stress_max:
+    if not defeat.attack or not defeat.stress_full:
         return
 
     attacker.gain_hope(1)
-    fight.note(f"{attacker.name} savours the end of {target.name} (+1 Hope)")
+    fight.note(f"{attacker.name} savours the end of {defeat.target.name} (+1 Hope)")
 
 
 # --- Wall of Hunger --------------------------------------------------------------
@@ -2042,7 +2025,7 @@ def wall_of_hunger(caster: Holder, target, fight: Fight) -> AttackResult | None:
 
     caster.spend_hope(1)
     for adversary in caught:
-        adversary.mark_stress(WALL_OF_HUNGER_STRESS, fight)
+        adversary.mark_stress(WALL_OF_HUNGER_STRESS, fight, source=caster)
     fight.note(
         f"{caster.name} raises a wall of hunger, and {len(caught)} choke on it "
         f"({WALL_OF_HUNGER_STRESS} Stress each)"

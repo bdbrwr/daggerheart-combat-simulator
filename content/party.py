@@ -17,7 +17,15 @@ registers against it; it is a question about the fight that several unrelated
 pieces of content ask.
 """
 
-__all__ = ["in_trouble"]
+__all__ = ["in_trouble", "is_party_pc"]
+
+
+def is_party_pc(combatant, fight) -> bool:
+    """Whether this combatant is a PC, not an adversary or summoned ally."""
+    return (
+        id(combatant) not in fight.temporary_allies
+        and any(combatant is pc for pc in fight.party)
+    )
 
 
 def in_trouble(fight) -> bool:

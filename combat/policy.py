@@ -56,7 +56,6 @@ from content import (
     action_options,
     adversary_attack_is_hobbled,
     apply_ally_on_hit,
-    apply_on_effect_landed,
     apply_on_hit,
     apply_on_spotlight,
     apply_on_targeted,
@@ -86,6 +85,7 @@ from content.incoming import finish_adversary_attack
 from content.names import canonical
 from content.registry import attack_target_kind, preview_object_attack
 from content.spellcast import target_disadvantage, trait_disadvantage
+from content.pc_resolution import compared, finish_pc_action
 from content.rolls import (
     EXPERIENCE_HOPE_FLOOR,
     clear_experience_utilised,
@@ -158,15 +158,15 @@ def choose_pc_target(
 
 
 def choose_adversary_target(
-    adversary: Adversary, state: FightState
+    adversary: Adversary, state: FightState, *, preferred=None,
 ) -> PlayerCharacter | AttackObject | None:
     """Choose a legal forced target, an intact object, or an exposed PC."""
     standing = exposed_pcs(state)
     objects = state.intact_attack_objects
-    return _choose_adversary_target(adversary, state, standing, objects)
+    return _choose_adversary_target(adversary, state, standing, objects, preferred=preferred)
 
 
-def _choose_adversary_target(adversary, state, standing, objects=()):
+def _choose_adversary_target(adversary, state, standing, objects=(), *, preferred=None):
     """Which PC an adversary swings at, following the fiction.
 
     Whoever hit this adversary last, failing that whoever last hit anything on
@@ -199,11 +199,14 @@ def _choose_adversary_target(adversary, state, standing, objects=()):
     def visible(pc) -> bool:
         # By `id()`, not `in`: PlayerCharacter is a dataclass, so two PCs with
         # identical sheets compare equal and `in` would confuse them.
-        return pc is not None and pc.is_conscious and id(pc) in reachable
+        return id(pc) in reachable and pc.is_conscious
 
     compelled = forced_adversary_target(adversary, state)
     if visible(compelled):
         return compelled
+
+    if visible(preferred):
+        return preferred
 
     if objects:
         return random.choice(objects)
@@ -460,7 +463,12 @@ def _search_for_hidden(pc: PlayerCharacter, state: FightState) -> AttackResult |
             # Spent either way: the attempt is what the ruling allows one of.
             state.apply_condition(adversary, replace(condition, found_by=None))
             state.note(f"{pc.name} searches for {adversary.name} in vain ({made})")
-        return AttackResult(attack_roll=made, damage_roll=None)
+        made = compared(
+            made, (adversary,), (adversary,) if made.is_success else (), attack=False,
+        )
+        return finish_pc_action(
+            pc, adversary, AttackResult(attack_roll=made, damage_roll=None), state,
+        )
     return None
 
 
@@ -537,14 +545,7 @@ def _make_the_roll(
         ))
     random.shuffle(options)
 
-    # Recorded *before* the attack resolves rather than after it. Nothing that
-    # reads this memory outside an attack can tell the difference - an adversary
-    # choosing who to swing at does so on the GM's turn, long after either write
-    # would have happened - but content firing from *inside* the attack can:
-    # until this moved, a feature triggered by the blow that landed still saw
-    # whoever hit that adversary the time before. The Skeleton Knight's
-    # `Dig Two Graves` swings at "the creature who killed them" and is the first
-    # thing to ask. Written whether or not the attack hits, exactly as before.
+    # Ordinary targeting memory, not attribution of damage or defeat.
     state.last_attacker_of[id(target)] = pc
     state.last_pc_to_attack = pc
 
@@ -564,6 +565,7 @@ def _make_the_roll(
 
     if result.tag_team_rolls:
         return result
+    result = finish_pc_action(pc, target, result, state)
     if result.damage_roll is not None:
         apply_on_hit(pc, target, result, state)
         # And content another PC put *on* this one, which the holder-scoped call
@@ -571,23 +573,6 @@ def _make_the_roll(
         # resolves when they land a hit. Asked party-wide; nothing here knows
         # what any of it is, or that any of it exists.
         apply_ally_on_hit(pc, target, result, state)
-
-    # And the complement of that: an action that **succeeded and dealt no
-    # damage** - a card that applies a condition, forces a Stress or shifts a
-    # Difficulty and stops there. Between this and `on_hit` above, every action
-    # of the PC's that landed on somebody is announced; `attack_failed`, asked
-    # from `items/weapons.py`, covers the ones that didn't. Midnight's *Twilight
-    # Toll* is the first thing to ask, and nothing here knows what any of it is.
-    #
-    # A search for something hidden never reaches here - `_search_for_hidden`
-    # returns before the options are offered - so a toll is not placed by
-    # finding somebody. That is declared as a gap where the card registers.
-    if (
-        result.made_an_attack
-        and result.damage_roll is None
-        and result.attack_roll.is_success
-    ):
-        apply_on_effect_landed(pc, target, result, state)
 
     if result.damage_roll is None:
         state.note(f"{pc.name} misses {target.name} ({result.attack_roll})")
