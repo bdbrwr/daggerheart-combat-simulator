@@ -47,7 +47,7 @@ class FakeTarget:
 
     def take_damage(
         self, amount: int, fight=None, direct: bool = False, damage_type=None,
-        *, armor_for_hit=None,
+        *, armor_for_hit=None, incoming_attack=None, defense_for_hit=None,
     ) -> int:
         """`fight` is part of the protocol so a PC's damage responses can reach
         per-fight state; a fake has none, and records only the damage.

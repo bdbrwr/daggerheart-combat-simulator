@@ -36,6 +36,7 @@ from content.aoe import Range, band_named
 from content.attack_preview import AttackPreview
 from content.attack_targets import AttackObject, object_area_pc_outcomes
 from content.damage_types import damage_type_named, reduced
+from content.incoming import DamageThreat, IncomingAttack, MagicalEffect
 from content.registry import (
     ArmorSlotPolicy,
     apply_adversary_on_damaged,
@@ -50,9 +51,11 @@ from content.registry import (
     force_adversary_damage_reroll,
     harden_damage,
     incoming_damage_multiplier,
+    incoming_attack_halved,
     marked_as_stress_instead,
     preview_adversary_damage_bonuses,
     preview_standard_attack_damage,
+    prevents_incoming_attack,
     refuses_stress,
     resistance_to,
     soften_damage,
@@ -88,6 +91,8 @@ class Target(Protocol):
     def take_damage(
         self, amount: int, fight=None, direct: bool = False, damage_type=None,
         *, armor_for_hit: ArmorSlotPolicy | None = None,
+        incoming_attack: IncomingAttack | None = None,
+        defense_for_hit=None,
     ) -> int: ...
 
 
@@ -121,6 +126,7 @@ class Adversary:
     # exactly as it was before types existed. Every entry states one anyway; the
     # default is a floor, not a licence.
     damage_type: str = ""
+    magical_standard_attack: bool = False
 
     # The range band the stat block prints beside its standard attack - "Claws:
     # Very Close, 1d12+2".
@@ -471,6 +477,7 @@ class Adversary:
         damage_type=None,
         *,
         defer_miss_reactions: bool = False,
+        magical: bool | None = None,
     ) -> tuple[AttackResult, list]:
         """One attack roll measured against every target's Evasion.
 
@@ -503,12 +510,20 @@ class Adversary:
         ]
         if not targets and not objects:
             return AttackResult(attack_roll=None, damage_roll=None), []
+        incoming = IncomingAttack(self, (*objects, *targets))
 
-        attack_roll, struck, misses, critical_hits = (
-            self._roll_against_area(targets, advantage_state, fight)
-            if targets else (None, [], (), set())
-        )
         kind = damage_type_named(self.type_of_damage(damage_type))
+        evasions = {
+            id(target): target.evasion + total_evasion_bonus(target, self, fight)
+            for target in targets
+        }
+        prevented = {id(target) for target in targets if prevents_incoming_attack(target, fight)}
+        compared_targets = [target for target in targets if id(target) not in prevented]
+        attack_roll, struck, rolled_misses, comparisons = (
+            self._roll_against_area(compared_targets, evasions, advantage_state, fight)
+            if compared_targets else (None, [], (), {})
+        )
+        misses = list(rolled_misses)
         damage_roll = None
         marked = pc_marked = 0
         if struck or objects:
@@ -521,16 +536,36 @@ class Adversary:
             multipliers = {id(target): incoming_damage_multiplier(target, self, fight) for target in struck}
 
             def amount_for(roll, target):
-                if roll.is_critical and id(target) not in critical_hits:
+                if roll.is_critical and not comparisons[id(target)].is_critical:
                     roll = replace(roll, is_critical=False)
                 return int(roll.total * multipliers[id(target)])
 
+            preview_divisor = 2 if incoming_attack_halved(self, fight, preview=True) else 1
             damage_roll = force_adversary_damage_reroll(
-                self, damage_roll, struck, fight, kind, amount_for=amount_for,
+                self, damage_roll, struck, fight, kind,
+                amount_for=lambda roll, target: amount_for(roll, target) // preview_divisor,
             )
+            threats = {
+                id(target): DamageThreat.against(target, amount_for(damage_roll, target), kind, fight)
+                for target in struck
+            }
+            if self.attack_is_magical(magical, damage_type) and MagicalEffect(self).interrupted(
+                fight, threats.values(),
+            ):
+                return AttackResult(
+                    attack_roll, None, interrupted=True, incoming_attack=incoming,
+                ), []
+            blocked = [
+                target for target in struck
+                if threats[id(target)].prevents_hit(fight)
+            ]
+            blocked_ids = {id(target) for target in blocked}
+            struck = [target for target in struck if id(target) not in blocked_ids]
+            misses.extend((target, comparisons[id(target)]) for target in blocked)
+            divisor = 2 if (objects or struck) and incoming_attack_halved(self, fight) else 1
             for target in objects:
                 damage = replace(damage_roll, is_critical=False)
-                dealt = self._dealt(damage, target, fight)
+                dealt = self._dealt(damage, target, fight) // divisor
                 marked += target.take_damage(dealt)
                 if fight is not None:
                     fight.note(
@@ -538,10 +573,9 @@ class Adversary:
                         f"({target.hp_marked}/{target.hp_max} HP marked)"
                     )
             for target in struck:
-                dealt = amount_for(damage_roll, target)
-                pc_marked += target.take_damage(
-                    dealt, fight, direct=direct, damage_type=kind
-                )
+                threat = threats[id(target)]
+                dealt = threat.amount // divisor
+                pc_marked += threat.deal(incoming, fight, amount=dealt, direct=direct)
                 if fight is not None:
                     fight.note(
                         f"{self.name} hits {target.name} for {dealt} "
@@ -550,16 +584,23 @@ class Adversary:
                     if not target.is_conscious:
                         fight.note(f"{target.name} avoids death and drops unconscious")
 
-        area_misses = tuple(AreaMiss(target, roll, kind) for target, roll in misses)
+        if not struck and not objects:
+            damage_roll = None
+        area_misses = tuple(AreaMiss(target, roll, kind) for target, roll in misses) + tuple(
+            AreaMiss(target, None, kind) for target in targets if id(target) in prevented
+        )
         if fight is not None and not defer_miss_reactions:
+            incoming.finish(fight)
             self.offer_area_miss_reactions(area_misses, fight)
         return AttackResult(
             attack_roll, damage_roll, marked + pc_marked,
             area_misses=area_misses, automatic_hit=bool(objects),
             area_pc_hits=tuple(struck), area_pc_hp_marked=pc_marked,
+            incoming_hit=bool(objects or struck),
+            incoming_attack=incoming,
         ), [*objects, *struck]
 
-    def _roll_against_area(self, targets, advantage_state, fight):
+    def _roll_against_area(self, targets, evasions, advantage_state, fight):
         """Resolve the shared d20 and its reroll offers against PCs only."""
         # The same passive bonus a single-target swing gets; see `attack_roll_bonus`.
         # Asked about the first target, since the hook's registrants key on the
@@ -567,13 +608,6 @@ class Adversary:
         sweeps_at = self.attack_modifier + total_attack_roll_bonus(
             self, targets[0], fight
         )
-
-        # Commit each target's Evasion once. The shared roll and any replacement
-        # must use the same bonuses for this attack.
-        evasions = {
-            id(target): target.evasion + total_evasion_bonus(target, self, fight)
-            for target in targets
-        }
 
         # Draw an extra d20 if any comparison needs one. Unaffected PCs still
         # compare the first die alone.
@@ -620,8 +654,7 @@ class Adversary:
         misses = tuple(
             (target, roll) for target, roll in comparisons if not roll.is_success
         )
-        critical_hits = {id(target) for target, roll in comparisons if roll.is_critical}
-        return attack_roll, struck, misses, critical_hits
+        return attack_roll, struck, misses, {id(target): roll for target, roll in comparisons}
 
     def offer_area_miss_reactions(self, misses: tuple[AreaMiss, ...], fight) -> None:
         """Offer each recorded miss after the sweep and its hit effects settle."""
@@ -643,6 +676,9 @@ class Adversary:
         attack_modifier=None,
         *,
         uses_action_target: bool = True,
+        magical: bool | None = None,
+        deals_damage: bool = True,
+        action_actor=None,
     ) -> AttackResult:
         """Standard attack: d20 + attack_modifier against the target's Evasion.
 
@@ -678,13 +714,17 @@ class Adversary:
             if not target.intact:
                 return AttackResult(None, None)
             damage = self._damage_for(damage_dice, damage_modifier, None, target, fight)
-            marked = target.take_damage(self._dealt(damage, target, fight))
-            return AttackResult(None, damage, marked, automatic_hit=True)
+            divisor = 2 if incoming_attack_halved(self, fight) else 1
+            marked = target.take_damage(self._dealt(damage, target, fight) // divisor)
+            return AttackResult(
+                None, damage, marked, automatic_hit=True, incoming_attack=IncomingAttack(self, (target,)),
+            )
         if fight is not None and fight.attack_targeting_is_blocked(target):
             return AttackResult(None, None)
+        incoming = IncomingAttack(self, (target,))
 
         armor_for_hit = (
-            fight.take_intercepted_attack_armor(self, target)
+            fight.take_intercepted_attack_armor(action_actor or self, target)
             if fight is not None and uses_action_target else None
         )
 
@@ -695,6 +735,8 @@ class Adversary:
         # you". Asking again inside a forced reroll would spend it twice on one
         # attack. Nothing here knows what content answers.
         evasion = target.evasion + total_evasion_bonus(target, self, fight)
+        if prevents_incoming_attack(target, fight):
+            return AttackResult(None, None, incoming_hit=False, incoming_attack=incoming)
 
         # Content this adversary carries that moves its own attack roll - the
         # Panther's Shadow Stalker while it is still in cover. Added on top of
@@ -732,7 +774,11 @@ class Adversary:
             # dispatch scans the attacker's own features so neither reaches the
             # other's content.
             apply_attack_failed(self, target, attack_roll, fight)
-            return AttackResult(attack_roll=attack_roll, damage_roll=None)
+            return AttackResult(attack_roll, None, incoming_hit=False, incoming_attack=incoming)
+
+        if not deals_damage:
+            incoming_attack_halved(self, fight)  # A successful condition-only attack spends it.
+            return AttackResult(attack_roll, None, incoming_hit=True, incoming_attack=incoming)
 
         damage_roll = self._damage_for(
             damage_dice, damage_modifier, attack_roll, target, fight
@@ -749,20 +795,35 @@ class Adversary:
             direct = deals_direct_damage(self, fight)
         kind = self.type_of_damage(damage_type)
         multiplier = incoming_damage_multiplier(target, self, fight)
+        preview_divisor = 2 if incoming_attack_halved(self, fight, preview=True) else 1
         damage_roll = force_adversary_damage_reroll(
             self, damage_roll, [target], fight, kind,
-            amount_for=lambda roll, _: int(roll.total * multiplier),
+            amount_for=lambda roll, _: int(roll.total * multiplier) // preview_divisor,
         )
-        marked = target.take_damage(
-            int(damage_roll.total * multiplier),
-            fight,
-            direct=direct,
-            damage_type=kind,
-            armor_for_hit=armor_for_hit,
+        amount = int(damage_roll.total * multiplier)
+        threat = DamageThreat.against(target, amount, kind, fight)
+        if self.attack_is_magical(magical, damage_type) and MagicalEffect(self).interrupted(
+            fight, (threat,),
+        ):
+            return AttackResult(attack_roll, None, interrupted=True, incoming_attack=incoming)
+        if threat.prevents_hit(fight):
+            return AttackResult(attack_roll, None, incoming_hit=False, incoming_attack=incoming)
+        if incoming_attack_halved(self, fight):
+            amount //= 2
+        marked = threat.deal(
+            incoming, fight, amount=amount, direct=direct, armor_for_hit=armor_for_hit,
         )
         return AttackResult(
-            attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked
+            attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
+            incoming_attack=incoming,
         )
+
+    def attack_is_magical(self, magical, stated_damage_type=None) -> bool:
+        if magical is not None:
+            return magical
+        # A feature supplying its own type must identify its effect explicitly.
+        # Otherwise this is the stat block's printed standard attack.
+        return stated_damage_type is None and self.magical_standard_attack
 
     def gain_difficulty_bonus(self, amount: int) -> int:
         """Move this combatant's Difficulty for the length of the fight.

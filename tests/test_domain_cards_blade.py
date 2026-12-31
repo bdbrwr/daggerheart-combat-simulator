@@ -66,7 +66,6 @@ from domain_cards.blade import (
     ONSLAUGHT_REACTION,
     battle_monster,
     onslaught,
-    onslaught_answers,
     FRENZY,
     FRENZY_DAMAGE,
     GLANCING_BLOW,
@@ -1042,15 +1041,17 @@ def test_a_stress_punishes_whoever_went_past_you():
     )
     ally = _make_level_8_pc(level=10, name="Ally")
     attacker = _make_adversary()
-    fight = _rested_state([holder, ally], [attacker])
-    fight.spotlighted = attacker
+    other = _make_adversary()
+    fight = _rested_state([holder, ally], [attacker, other])
+    fight.spotlighted = other
 
-    with patch("domain_cards.blade.roll_d20") as rolled:
+    with patch("domain_cards.blade.roll_d20") as rolled, patch("random.randint", return_value=19):
         rolled.return_value.is_success = False
-        onslaught_answers(holder, ally, 12, 2, fight)
+        attacker.area_attack([ally], fight=fight, damage_dice=[], damage_modifier=12)
 
     assert holder.stress_marked == 1
     assert attacker.hp_marked == 1
+    assert other.hp_marked == 0
 
 
 def test_an_adversary_that_rides_it_out_marks_nothing():
@@ -1062,25 +1063,59 @@ def test_an_adversary_that_rides_it_out_marks_nothing():
     fight = _rested_state([holder, ally], [attacker])
     fight.spotlighted = attacker
 
-    with patch("domain_cards.blade.roll_d20") as rolled:
+    with patch("domain_cards.blade.roll_d20") as rolled, patch("random.randint", return_value=19):
         rolled.return_value.is_success = True
-        onslaught_answers(holder, ally, 12, 2, fight)
+        attacker.area_attack([ally], fight=fight, damage_dice=[], damage_modifier=12)
 
     assert holder.stress_marked == 1  # the Stress buys the roll either way
     assert attacker.hp_marked == 0
 
 
-def test_an_attack_that_included_you_is_not_answered():
-    """"An attack that doesn't include you" - read literally."""
-    holder = _make_level_8_pc(
-        level=10, name="Blade", domain_cards_loadout=[ONSLAUGHT]
-    )
+def test_onslaught_waits_until_all_sweep_damage_resolves():
+    holder = _make_level_8_pc(level=10, domain_cards_loadout=[ONSLAUGHT])
+    first = _make_level_8_pc(name="First")
+    second = _make_level_8_pc(name="Second")
+    attacker = _make_adversary(hp_max=1)
+    fight = _rested_state([holder, first, second], [attacker])
+
+    def fail_reaction(**_):
+        assert first.hp_marked > 0 and second.hp_marked > 0
+        return type("Failed", (), {"is_success": False})()
+
+    with patch("domain_cards.blade.roll_d20", side_effect=fail_reaction), \
+            patch("random.randint", return_value=19):
+        attacker.area_attack([first, second], fight=fight, damage_dice=[], damage_modifier=12)
+
+    assert attacker.is_defeated
+    assert holder.stress_marked == 1
+
+
+def test_onslaught_does_not_fire_when_holder_cannot_react():
+    holder = _make_level_8_pc(level=10, domain_cards_loadout=[ONSLAUGHT])
+    ally = _make_level_8_pc(name="Ally")
     attacker = _make_adversary()
-    fight = _rested_state([holder], [attacker])
-    fight.spotlighted = attacker
+    fight = _rested_state([holder, ally], [attacker])
+    fight.apply_condition(holder, Condition(name="Reaction blocked", prevents_reaction=True))
 
-    onslaught_answers(holder, holder, 12, 2, fight)
+    with patch("random.randint", return_value=19):
+        attacker.area_attack([ally], fight=fight, damage_dice=[], damage_modifier=12)
 
+    assert ally.hp_marked > 0
+    assert holder.stress_marked == 0
+
+
+def test_an_attack_that_included_you_is_not_answered():
+    holder = _make_level_8_pc(
+        level=10, name="Blade", domain_cards_loadout=[ONSLAUGHT], evasion=25,
+    )
+    ally = _make_level_8_pc(level=10, name="Ally")
+    attacker = _make_adversary()
+    fight = _rested_state([holder, ally], [attacker])
+
+    with patch("random.randint", return_value=19):
+        _, struck = attacker.area_attack([holder, ally], fight=fight, damage_dice=[], damage_modifier=12)
+
+    assert struck == [ally]
     assert holder.stress_marked == 0
 
 
@@ -1091,7 +1126,7 @@ def test_damage_the_party_did_to_itself_is_answered_by_nobody():
     ally = _make_level_8_pc(level=10, name="Ally")
     fight = _rested_state([holder, ally], [_make_adversary()])
 
-    onslaught_answers(holder, ally, 12, 2, fight)
+    ally.take_damage(12, fight)
 
     assert holder.stress_marked == 0
 

@@ -63,6 +63,8 @@ from content.registry import (
     Holder,
     action,
     ally_damage_reduction,
+    incoming_attack_prevention,
+    magical_effect_interrupt,
     move_rescind,
     movement_effect,
     no_combat_effect,
@@ -435,82 +437,40 @@ COUNTERSPELL_RECALL = 2
 COUNTERSPELL_VAULTED = "Counterspell vaulted"
 
 
-@ally_damage_reduction(
+def is_worth_interrupting(threats) -> bool:
+    """Spend on Major damage or positive damage against a near-death PC."""
+    for threat in threats:
+        amount = threat.defended_amount
+        if amount > 0 and (amount >= threat.target.major_threshold or threat.target.is_near_death):
+            return True
+    return False
+
+
+@magical_effect_interrupt(
     COUNTERSPELL,
     unmodelled=[
-        "'a magical effect taking place' in general - nothing marks an adversary "
-        "feature as magical, so the only magical effect the simulator can "
-        "recognise is an attack that deals **magic damage**. A Fear-fuelled "
-        "ritual with no damage on it is not something this can interrupt",
         "The vault itself, beyond this one card. Domain cards have a Recall Cost "
         "and could in principle be swapped mid-fight; nothing models a loadout "
         "changing, and the ruling is that only Counterspell buys itself back",
     ],
 )
-def counterspell(
-    caster: Holder, target, amount: int, fight: Fight, damage_type=None
-) -> int:
-    """Counterspell (Arcana, level 3). Returns the damage this hit should lose.
-
-    SRD: "You can interrupt a magical effect taking place by making a reaction
-    roll using your Spellcast trait. On a success, the effect stops and any
-    consequences are avoided, and this card is placed in your vault."
-
-    SIMULATION RULE - rules interpretation, ruled. **A magical effect is an
-    incoming attack that deals magic damage.** That is the only kind of magic the
-    simulator represents: damage carries a type, and nothing else does. So the
-    card interrupts the hit, and "any consequences are avoided" means the whole
-    amount - it returns to nothing before thresholds, so no Armor Slot is spent
-    either.
-
-    The reaction roll is a real one: Duality Dice on the caster's Spellcast trait
-    against **the attacking adversary's own Difficulty**, which is the standing
-    rule wherever the SRD prints a roll and no number to beat (see the Giant
-    Scorpion's Poison). Who is attacking comes from `fight.spotlighted`, because
-    damage arrives without an attacker attached; if nothing is spotlighted the
-    magic is the party's own - On Fire burning its holder - and this declines.
-
-    **Party-wide, not just the caster.** The card says "a magical effect taking
-    place", not one aimed at you, and it registers on the hook that scans the
-    whole party for exactly that reason.
-
-    SIMULATION RULE - policy, ruled. Two decisions, both the user's:
-
-    * Spent on the first magic hit that would mark **2 or more HP**, or on any
-      magic hit against a PC already at 2 or fewer unmarked HP. Reads the damage
-      announced against that PC's printed thresholds, and nothing else.
-    * **The vault is modelled, for this card alone.** Once used the card is gone,
-      and the caster can mark its Recall Cost in Stress to pull it back. That is
-      the user's ruling: the Recall Cost is a real cost the party can pay
-      mid-fight, and for a card this size it is worth paying.
-    """
-    if fight is None or DamageType.MAGIC not in types_in(damage_type):
-        return 0
-
-    attacker = fight.spotlighted
-    if attacker is None:
-        return 0
-
-    # "Would mark 2 or more HP" read off the announced damage and the target's
-    # printed thresholds, which is what a player can see when they decide. Not
-    # off the HP the hit finally costs: the free Armor Slot has not been marked
-    # yet when this is asked, and it is the PC's own later choice anyway. The
-    # same reading Get Back Up takes of "when you take Severe damage".
-    if amount < target.major_threshold and not target.is_near_death:
-        return 0
+def counterspell(caster: Holder, attacker, threats, fight: Fight) -> bool:
+    """Vault on the attempt; stop the whole magical effect on a successful Reaction Roll."""
+    if not is_worth_interrupting(threats):
+        return False
 
     # Checked before anything is paid for: a caster with no Spellcast trait can
     # never make the reaction roll, and must not burn Stress recalling a card
     # they cannot then use.
     trait = getattr(caster, "spellcast_trait", "")
     if not trait or trait not in caster.traits:
-        return 0
+        return False
 
     if fight.token_count(caster, COUNTERSPELL_VAULTED):
         # Vaulted. The Stress is what pulls it back out, and is only marked once
         # the interruption is definitely being attempted.
         if not caster.will_spend_stress(COUNTERSPELL_RECALL):
-            return 0
+            return False
         caster.spend_stress(COUNTERSPELL_RECALL)
         fight.set_token(caster, COUNTERSPELL_VAULTED, 0)
         fight.note(
@@ -528,13 +488,10 @@ def counterspell(
 
     if not reaction.is_success:
         fight.note(f"{caster.name}'s counterspell fails ({reaction})")
-        return 0
+        return False
 
-    fight.note(
-        f"{caster.name} counterspells {attacker.name}, sparing {target.name} "
-        f"{amount} magic damage"
-    )
-    return amount
+    fight.note(f"{caster.name} counterspells {attacker.name}, stopping the magical effect")
+    return True
 
 
 # --- Preservation Blast ------------------------------------------------------
@@ -1132,9 +1089,8 @@ ARCANE_REFLECTION_FACE = 6
     ARCANE_REFLECTION,
     unmodelled=[
         "'reflected back to **the caster**' is read as the adversary taking the "
-        "spotlight, through `fight.spotlighted` - the same handle Counterspell "
-        "uses, and the only one there is: damage arrives at a PC carrying an "
-        "amount and a type and no attacker. Magic damage arriving while nothing "
+        "spotlight, through `fight.spotlighted`, on this card's existing damage hook. "
+        "Magic damage arriving while nothing "
         "is spotlighted is the party's own (On Fire burning its holder), and this "
         "declines rather than guessing at a caster",
         "The attack is made to deal no damage rather than to **fail**, so content "
@@ -1308,49 +1264,15 @@ def confusing_aura(caster: Holder, target, fight: Fight) -> AttackResult | None:
     return AttackResult(attack_roll=attack_roll, damage_roll=None)
 
 
-@ally_damage_reduction(
-    CONFUSING_AURA,
-    unmodelled=[
-        "'When an adversary **makes an attack** against you' is answered when the "
-        "damage arrives instead, since nothing on the GM's side announces an "
-        "attack before it is rolled - `before_attacked` is asked from "
-        "`items/weapons.py`, which only ever sees the party swinging. So an attack "
-        "that missed spends no layer, and the aura lasts longer here than the page "
-        "would have it",
-        "Damage that did not come from an adversary's attack reaches the aura too "
-        "- On Fire burning its holder - because `take_damage` carries an amount "
-        "and a type and cannot say what caused it. It errs the other way from the "
-        "gap above",
-        "The attack is made to deal no damage rather than to **fail**, the gap "
-        "Scramble, Arcane Deflection and Bone-Touched all declare",
-    ],
-)
-def confusing_aura_confounds(
-    holder: Holder, target, amount: int, fight: Fight, damage_type=None
-) -> int:
-    """The aura answering one incoming hit. Returns the damage it should lose.
-
-    Registered on the same name as the action above, which is how one card reaches
-    two hooks - the arrangement Ferocity, Boost and Signature Move already use.
-
-    A d6 per layer standing. Any 5 or 6 costs one layer and turns the attack away
-    entirely; all 4s or lower and the aura is gone and the damage lands in full.
-    Both halves are printed on the card, so nothing here had to be ruled - and
-    note that the spell can end **either** way, since destroying the last layer
-    leaves nothing to roll next time.
-
-    Scoped to its own holder with `holder is target`. The card protects the caster
-    and nobody else.
-
-    No policy of its own: the aura is already paid for, and the dice are rolled
-    whenever a hit arrives. There is nothing left to decide.
-    """
-    if fight is None or holder is not target:
-        return 0
+@incoming_attack_prevention(CONFUSING_AURA)
+def confusing_aura_confounds(holder: Holder, fight: Fight) -> bool:
+    """Roll a d6 per layer when targeted; a 5+ spends a layer and makes it miss."""
+    if fight is None:
+        return False
 
     layers = fight.token_count(holder, CONFUSING_AURA_LAYERS)
     if layers <= 0:
-        return 0
+        return False
 
     rolled = [random.randint(1, AURA_DIE) for _ in range(layers)]
     if max(rolled) >= AURA_TURNS_AN_ATTACK_AT:
@@ -1359,11 +1281,11 @@ def confusing_aura_confounds(
             f"A layer of {holder.name}'s aura tears away and the attack finds "
             f"nothing ({rolled})"
         )
-        return amount
+        return True
 
     fight.set_token(holder, CONFUSING_AURA_LAYERS, 0)
     fight.note(f"{holder.name}'s aura fails and collapses ({rolled})")
-    return 0
+    return False
 
 
 # --- Earthquake ------------------------------------------------------------------

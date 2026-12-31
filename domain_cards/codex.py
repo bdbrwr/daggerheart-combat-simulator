@@ -83,7 +83,6 @@ from content.damage_types import (
     DamageType,
     damage_type_named,
     includes,
-    types_in,
 )
 from content.grimoire import Grimoire
 from content.registry import (
@@ -91,7 +90,8 @@ from content.registry import (
     Holder,
     Status,
     action,
-    ally_damage_reduction,
+    incoming_attack_damage_prevention,
+    magical_effect_interrupt,
     ally_damage_resistance,
     ally_on_damaged,
     ally_on_hit,
@@ -876,28 +876,17 @@ WALL_OF_FLAME_DIFFICULTY = 15
 WALL_OF_FLAME_WORTH_IT = 2
 
 
-@ally_damage_reduction(
-    "Book of Grynn",
-    unmodelled=[
-        "'the damage of an attack' is read as **any** incoming damage, since "
-        "this hook is asked wherever a PC takes some. On Fire burning its holder "
-        "would be negated the same way a sword would, which is generous - but "
-        "narrowing it would need an attacker, and damage arrives without one",
-    ],
-)
+@incoming_attack_damage_prevention("Book of Grynn")
 def arcane_deflection(
-    caster: Holder, target, amount: int, fight: Fight, damage_type=None
-) -> int:
-    """Arcane Deflection (Book of Grynn). Returns the damage this hit should lose.
+    caster: Holder, target, amount: int, fight: Fight
+) -> bool:
+    """Arcane Deflection (Book of Grynn) negates damage without changing the hit.
 
     SRD: "Once per long rest, spend a Hope to negate the damage of an attack
     targeting you or an ally within Very Close range."
 
-    **Negated outright, not softened.** The whole amount is returned, so the hit
-    resolves to nothing - and because `take_damage` floors at zero before the
-    thresholds are read, no Armor Slot is spent on an attack that never landed.
-    The same shape as Blade's Scramble, and the same reason no other hook can say
-    it: an Armor Slot and `severity_response` both work in threshold bands.
+    The whole damage instance is stopped before thresholds or armor, but any
+    consequence triggered by a hit rather than damage still happens.
 
     **Once per *long* rest**, which is the user's ruling and is not the same as
     the once-per-rest that most cards carry. A short rest does not give it back,
@@ -917,26 +906,26 @@ def arcane_deflection(
     thresholds.
     """
     if fight is None:
-        return 0
+        return False
 
     if amount < target.major_threshold and not target.is_near_death:
-        return 0
+        return False
     if not caster.can_spend_hope(1):
-        return 0
+        return False
     if not fight.can_use_once_per_rest(caster, ARCANE_DEFLECTION, long=True):
-        return 0
+        return False
 
     if target is not caster:
         allies = [pc for pc in fight.conscious_party if pc is not caster]
         if not allies or random.random() >= chance_within(Range.VERY_CLOSE, len(allies)):
-            return 0
+            return False
 
     fight.use_once_per_rest(caster, ARCANE_DEFLECTION, long=True)
     caster.spend_hope(1)
     fight.note(
         f"{caster.name} deflects the attack on {target.name}, negating {amount}"
     )
-    return amount
+    return True
 
 
 @GRYNN.action(
@@ -1073,62 +1062,18 @@ CONSTRUCT_THRESHOLD = 999
 CONSTRUCT_MARK = "Animated construct"
 
 
-@ally_damage_reduction(
-    "Book of Exota",
-    unmodelled=[
-        "'a magical effect taking place' in general - nothing marks an adversary "
-        "feature as magical, so the only magical effect the simulator can "
-        "recognise is an attack that deals **magic damage**. The same gap "
-        "Arcana's Counterspell declares, and for the same reason",
-    ],
-)
-def repudiate(
-    caster: Holder, target, amount: int, fight: Fight, damage_type=None
-) -> int:
-    """Repudiate (Book of Exota). Returns the damage this hit should lose.
+@magical_effect_interrupt("Book of Exota")
+def repudiate(caster: Holder, attacker, threats, fight: Fight) -> bool:
+    """Interrupt a magical effect; claim the per-rest use only on success."""
+    from domain_cards.arcana import is_worth_interrupting
 
-    SRD: "You can interrupt a magical effect taking place. Make a reaction roll
-    using your Spellcast trait. Once per rest on a success, the effect stops and
-    any consequences are avoided."
-
-    **Counterspell's card, in a book.** Everything the Arcana card settled applies
-    here unchanged: a magical effect is an incoming attack that deals magic
-    damage, the reaction roll is Duality Dice on the caster's Spellcast trait
-    against the **attacking adversary's** own Difficulty, and "any consequences
-    are avoided" means the whole amount, returned before the thresholds so no
-    Armor Slot is spent either. Who is attacking comes from `fight.spotlighted`;
-    a `None` there means the magic is the party's own and this declines.
-
-    Two differences from Counterspell, both printed on the page. This one does
-    **not** vault itself, so there is nothing to buy back - and its limit is
-    "once per rest **on a success**", so a failed interruption costs nothing and
-    the caster may try again. The per-rest use is claimed after the roll for
-    exactly that reason.
-
-    SIMULATION RULE - policy. The same rule Counterspell was ruled to, extended
-    to the card that does the same thing: attempted on the first magic hit that
-    would mark **2 or more HP**, or on any magic hit against a PC already at 2 or
-    fewer unmarked HP. Read off the damage announced and the target's printed
-    thresholds, and nothing else.
-
-    **Party-wide, not just the caster**, like Counterspell: the card says "a
-    magical effect taking place", not one aimed at you.
-    """
-    if fight is None or DamageType.MAGIC not in types_in(damage_type):
-        return 0
-
-    attacker = fight.spotlighted
-    if attacker is None:
-        return 0
-
-    if amount < target.major_threshold and not target.is_near_death:
-        return 0
-
+    if not is_worth_interrupting(threats):
+        return False
     trait = getattr(caster, "spellcast_trait", "")
     if not trait or trait not in caster.traits:
-        return 0
+        return False
     if not fight.can_use_once_per_rest(caster, REPUDIATE):
-        return 0
+        return False
 
     # A Reaction Roll, so it is not offered to the reroll hook and generates
     # neither Hope nor Fear - see SIMULATION-RULES.md.
@@ -1137,14 +1082,11 @@ def repudiate(
     )
     if not reaction.is_success:
         fight.note(f"{caster.name}'s repudiation fails ({reaction})")
-        return 0
+        return False
 
     fight.use_once_per_rest(caster, REPUDIATE)
-    fight.note(
-        f"{caster.name} repudiates {attacker.name}, sparing {target.name} "
-        f"{amount} magic damage"
-    )
-    return amount
+    fight.note(f"{caster.name} repudiates {attacker.name}, stopping the magical effect")
+    return True
 
 
 @EXOTA.free(

@@ -852,38 +852,42 @@ def test_confusing_aura_declines_while_an_aura_already_stands():
     assert _cast_aura(pc, fight, target) is None
 
 
-def test_a_layer_tears_away_and_the_attack_finds_nothing():
+def test_a_layer_tears_away_before_the_attacker_can_roll():
     pc = _make_level_8_pc(domain_cards_loadout=[CONFUSING_AURA])
-    fight = _rested_state([pc], [_make_adversary()])
+    attacker = _make_adversary()
+    fight = _rested_state([pc], [attacker])
     fight.set_token(pc, CONFUSING_AURA_LAYERS, 2)
 
     with patch("domain_cards.arcana.random.randint", return_value=5):
-        lost = party_damage_reduction(pc, 14, fight, DamageType.PHYSICAL)
+        result = attacker.attack(pc, fight=fight)
 
-    assert lost == 14
+    assert result.attack_roll is None
+    assert not result.hit
     assert fight.token_count(pc, CONFUSING_AURA_LAYERS) == 1
 
 
 def test_all_low_dice_end_the_spell_and_the_damage_lands():
     pc = _make_level_8_pc(domain_cards_loadout=[CONFUSING_AURA])
-    fight = _rested_state([pc], [_make_adversary()])
+    attacker = _make_adversary()
+    fight = _rested_state([pc], [attacker])
     fight.set_token(pc, CONFUSING_AURA_LAYERS, 3)
 
-    with patch("domain_cards.arcana.random.randint", return_value=4):
-        lost = party_damage_reduction(pc, 14, fight, DamageType.PHYSICAL)
+    with patch("random.randint", side_effect=[4, 4, 4, 19]):
+        result = attacker.attack(pc, fight=fight, damage_dice=[], damage_modifier=14)
 
-    assert lost == 0
+    assert result.hit and result.hp_marked > 0
     assert fight.token_count(pc, CONFUSING_AURA_LAYERS) == 0
 
 
 def test_an_aura_worn_to_nothing_answers_no_further_hits():
     pc = _make_level_8_pc(domain_cards_loadout=[CONFUSING_AURA])
-    fight = _rested_state([pc], [_make_adversary()])
+    attacker = _make_adversary()
+    fight = _rested_state([pc], [attacker])
     fight.set_token(pc, CONFUSING_AURA_LAYERS, 1)
 
-    with patch("domain_cards.arcana.random.randint", return_value=6):
-        assert party_damage_reduction(pc, 14, fight, DamageType.PHYSICAL) == 14
-        assert party_damage_reduction(pc, 14, fight, DamageType.PHYSICAL) == 0
+    with patch("random.randint", side_effect=[6, 19]):
+        assert not attacker.attack(pc, fight=fight, damage_dice=[], damage_modifier=14).hit
+        assert attacker.attack(pc, fight=fight, damage_dice=[], damage_modifier=14).hit
 
 
 # --- Earthquake --------------------------------------------------------------

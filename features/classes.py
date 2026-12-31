@@ -638,10 +638,10 @@ def not_this_time_damage(wizard: Holder, adversary, hits, damage_type, remake, f
     """Spend on rolled damage only when a near-death recipient would drop."""
     if not wizard.can_spend_hope(HOPE_FEATURE_COST):
         return None
-    for index, (target, amount) in enumerate(hits):
+    for target, amount in hits:
         if (target.is_conscious and target.hp_unmarked > 0 and target.is_near_death
                 and target.passive_damage_severity(
-                    amount, fight, damage_type, first_packet=index == 0,
+                     amount, fight, damage_type,
                 ) >= target.hp_unmarked):
             wizard.spend_hope(HOPE_FEATURE_COST)
             fight.note(f"{wizard.name} forces {adversary.name} to reroll lethal damage to {target.name}")

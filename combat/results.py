@@ -17,6 +17,7 @@ from dice.duality import DualityRollResult
 if TYPE_CHECKING:
     from characters.player_character import PlayerCharacter
     from content.damage_types import DamageType
+    from content.incoming import IncomingAttack
 
 
 @dataclass(frozen=True)
@@ -24,7 +25,7 @@ class AreaMiss:
     """One target's miss on a shared adversary attack roll."""
 
     target: "PlayerCharacter"
-    roll: D20RollResult
+    roll: D20RollResult | None
     damage_type: "DamageType | frozenset[DamageType] | None"
 
 
@@ -93,6 +94,9 @@ class AttackResult:
     tag_team_rolls: tuple[tuple["PlayerCharacter", DualityRollResult], ...] = ()
 
     attack_damage: AttackDamage | None = None
+    incoming_hit: bool | None = None
+    interrupted: bool = False
+    incoming_attack: "IncomingAttack | None" = None
 
     @property
     def copyable_hit(self) -> AttackDamage | None:
@@ -114,10 +118,14 @@ class AttackResult:
         This distinguishes attacks from effects. Callers that need the roll
         itself must still check `attack_roll`.
         """
-        return self.attack_roll is not None or self.automatic_hit
+        return self.incoming_hit is not None or self.attack_roll is not None or self.automatic_hit
 
     @property
     def hit(self) -> bool:
+        if self.interrupted:
+            return False
+        if self.incoming_hit is not None:
+            return self.incoming_hit
         return self.automatic_hit or (
             self.attack_roll is not None and self.attack_roll.is_success
         )

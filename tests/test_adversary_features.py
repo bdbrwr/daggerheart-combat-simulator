@@ -78,6 +78,7 @@ from dice.d20 import D20RollResult
 from dice.damage import DamageRollResult, DiceGroup
 from dice.duality import DualityOutcome, DualityRollResult
 from domain_cards.codex import TRANSCENDENT_UNION, transcendent_union
+from domain_cards.dread import BLIGHTED
 from domain_cards.splendor import LIFE_WARD, life_ward
 from domain_cards.valor import UNBREAKABLE
 from features.adversaries import (
@@ -846,6 +847,37 @@ def test_bite_costs_a_stress():
         bite(bear, fight.party[0], fight)
 
     assert bear.stress_marked == 1
+
+
+@pytest.mark.parametrize(("card", "hit"), [("Bone-Touched", False), ("Book of Grynn", True)])
+def test_bite_only_restrains_when_the_hit_stands(card, hit):
+    bear = _bear()
+    bear.mark_hp(2)
+    target = _make_pc("Target", armor_max=0, hope_marked=6, domain_cards_loadout=[card])
+    fight = _fight(party=[target], adversaries=[bear])
+    with patch("random.randint", side_effect=[19, 3, 3, 3]):
+        result = bite(bear, target, fight)
+
+    assert result.hit is hit
+    assert fight.has_condition(target, RESTRAINED) is hit
+    assert target.hp_marked == 0
+    assert target.hope_marked == (5 if hit else 3)
+
+
+def test_arcane_deflection_does_not_spend_on_a_bite_blight_reduces_below_major():
+    bear = _bear()
+    bear.mark_hp(2)
+    target = _make_pc("Target", armor_max=0, hope_marked=6, major_threshold=10,
+                      domain_cards_loadout=["Book of Grynn", "Blighting Strike"])
+    fight = _fight(party=[target], adversaries=[bear])
+    fight.set_token(bear, BLIGHTED, 1)
+
+    with patch("random.randint", side_effect=[19, 3, 3, 3]):
+        assert bite(bear, target, fight).hit
+
+    assert target.hp_marked == 1
+    assert target.hope_marked == 6
+    assert fight.has_condition(target, RESTRAINED)
 
 
 def test_a_healthy_bear_does_not_bite():
@@ -2779,7 +2811,7 @@ def test_hold_them_down_deals_no_damage_and_applies_both_conditions():
     with patch("adversaries.adversary.roll_d20", return_value=_d20(19)):
         result = hold_them_down(kneebreaker, target, fight)
 
-    assert result.damage_roll.total == 0, "the target takes no damage"
+    assert result.hit and result.damage_roll is None, "the attack hits without dealing damage"
     assert target.hp_marked == 0
     assert fight.has_condition(target, RESTRAINED)
     assert fight.has_condition(target, VULNERABLE)
@@ -2796,6 +2828,22 @@ def test_hold_them_down_leaves_nothing_on_a_miss():
         hold_them_down(kneebreaker, fight.party[0], fight)
 
     assert not fight.has_condition(fight.party[0], RESTRAINED)
+
+
+def test_hold_them_down_spends_blight_despite_doing_no_damage():
+    from features.adversaries import hold_them_down
+
+    kneebreaker = _kneebreaker()
+    pc = _make_pc("Target", domain_cards_loadout=["Blighting Strike", "Bone-Touched"],
+                  hp_max=5, hp_marked=3, hope_marked=6)
+    fight = _fight(party=[pc], adversaries=[kneebreaker])
+    fight.set_token(kneebreaker, BLIGHTED, 1)
+
+    with patch("random.randint", return_value=19):
+        assert hold_them_down(kneebreaker, pc, fight).hit
+
+    assert fight.token_count(kneebreaker, BLIGHTED) == 0
+    assert pc.hope_marked == 6  # Bone-Touched doesn't spend on the condition alone.
 
 
 def test_a_successful_strength_roll_breaks_both_conditions_at_once():
@@ -8609,7 +8657,9 @@ def test_tag_team_pins_and_restrains_together():
     pc = _make_pc("Grappled")
     fight = _fight(party=[pc], adversaries=[masque], fear=2)
 
-    tag_team(masque, pc, _landed(), fight)
+    with patch("random.randint", return_value=19):
+        attack = masque.attack(pc, fight=fight, damage_dice=[], damage_modifier=9)
+    tag_team(masque, pc, attack, fight)
 
     assert fight.has_condition(pc, PINNED)
     assert fight.has_condition(pc, RESTRAINED)
@@ -8622,9 +8672,26 @@ def test_tag_team_is_not_spent_on_an_already_pinned_target():
     fight = _fight(party=[pc], adversaries=[masque], fear=2)
     fight.apply_condition(pc, Condition(name=PINNED, source=masque))
 
-    tag_team(masque, pc, _landed(), fight)
+    with patch("random.randint", return_value=19):
+        attack = masque.attack(pc, fight=fight, damage_dice=[], damage_modifier=9)
+    tag_team(masque, pc, attack, fight)
 
     assert fight.fear == 2
+
+
+def test_tag_team_does_not_pin_when_arcane_deflection_negates_damage():
+    masque = _masque()
+    pc = _make_pc("Target", armor_max=0, hope_marked=6, major_threshold=5,
+                  domain_cards_loadout=["Book of Grynn"])
+    fight = _fight(party=[pc], adversaries=[masque], fear=1)
+
+    with patch("random.randint", return_value=19):
+        attack = masque.attack(pc, fight=fight, damage_dice=[], damage_modifier=9)
+    tag_team(masque, pc, attack, fight)
+
+    assert attack.hit and pc.hp_marked == 0
+    assert not fight.has_condition(pc, PINNED)
+    assert fight.fear == 1
 
 
 def test_a_pin_adds_a_d12_to_this_adversarys_attacks():
@@ -9003,7 +9070,7 @@ def test_double_swipe_takes_a_hope_only_when_both_land():
     assert pc.hope_marked == banked - 1
 
 
-def test_double_swipe_leaves_hope_alone_when_only_one_lands():
+def test_double_swipe_deals_no_damage_and_takes_no_hope_when_only_one_lands():
     troll = _troll(name=ENRAGED_MOUNTAIN_TROLL, features=["Double Swipe"])
     pc = _make_pc("Mauled", armor_max=0)
     pc.gain_hope(3)
@@ -9014,6 +9081,37 @@ def test_double_swipe_leaves_hope_alone_when_only_one_lands():
         double_swipe(troll, pc, fight)
 
     assert pc.hope_marked == banked
+    assert pc.hp_marked == 0
+
+
+def test_double_swipe_checks_combined_threat_for_bone_touched_and_keeps_blight():
+    troll = _troll(name=ENRAGED_MOUNTAIN_TROLL, damage_dice=[], damage_modifier=6)
+    pc = _make_pc("Mauled", armor_max=0, hope_marked=6, major_threshold=10,
+                  domain_cards_loadout=["Bone-Touched", "Blighting Strike"])
+    fight = _fight(party=[pc], adversaries=[troll], fear=1)
+    fight.set_token(troll, BLIGHTED, 1)
+
+    with patch("random.randint", side_effect=[19, 19]):
+        assert not double_swipe(troll, pc, fight).hit
+
+    assert pc.hp_marked == 0
+    assert pc.hope_marked == 3
+    assert fight.token_count(troll, BLIGHTED) == 1
+
+
+def test_double_swipe_halves_only_first_swipe_with_blight():
+    troll = _troll(name=ENRAGED_MOUNTAIN_TROLL, damage_dice=[], damage_modifier=8)
+    pc = _make_pc("Mauled", armor_max=0, hope_marked=6, major_threshold=10, severe_threshold=13,
+                  domain_cards_loadout=["Blighting Strike"])
+    fight = _fight(party=[pc], adversaries=[troll], fear=1)
+    fight.set_token(troll, BLIGHTED, 1)
+
+    with patch("random.randint", side_effect=[19, 19]):
+        assert double_swipe(troll, pc, fight).hit
+
+    assert pc.hp_marked == 2  # 4 + 8 is Major; 16 is Severe, 8 is Minor.
+    assert pc.hope_marked == 5
+    assert fight.token_count(troll, BLIGHTED) == 0
 
 
 # --- Octopus -----------------------------------------------------------------

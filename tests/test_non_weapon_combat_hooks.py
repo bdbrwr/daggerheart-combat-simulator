@@ -100,6 +100,34 @@ def test_force_of_nature_bonus_requires_a_successful_attack_or_cast(monkeypatch)
     assert bolt_beacon(pc, foe, state).damage_roll.total == 16
 
 
+def test_never_upstaged_ignores_non_attack_damage():
+    pc = _caster("Never Upstaged", armor_max=0)
+    foe = _make_adversary()
+    state = _fight([pc], foe)
+    state.spotlighted = foe
+
+    pc.take_damage(5, state)
+
+    assert pc.hp_marked > 0
+    assert pc.stress_marked == 0
+
+
+def test_never_upstaged_only_banks_for_the_actual_hp_bearer(monkeypatch):
+    from domain_cards.codex import transcendent_union
+
+    target = _caster("Never Upstaged", armor_max=0, hp_max=5)
+    bearer = _caster("Transcendent Union", "Never Upstaged", armor_max=0, hp_max=8, hope_marked=6)
+    foe = _make_adversary()
+    state = _fight([target, bearer], foe)
+    assert transcendent_union(bearer, state)
+
+    _dice(monkeypatch, 19, 2)
+    foe.attack(target, fight=state)
+
+    assert (target.hp_marked, bearer.hp_marked) == (0, 1)
+    assert (target.stress_marked, bearer.stress_marked) == (0, 1)
+
+
 def test_never_upstaged_saves_wound_tokens_for_an_attack_that_lands(monkeypatch):
     pc = _caster("Never Upstaged", "Midnight-Touched", armor_max=0)
     foe = _make_adversary(hp_max=10, difficulty=15)

@@ -637,7 +637,7 @@ would have been an arbitrary cut.
 
 | Card | Disposition |
 |---|---|
-| **Blighting Strike** (Dr 1) | Modelled, partial. A bigger die on a roll with **Fear** — d10+1 against d6+1 — and the target's next successful attack deals half damage |
+| **Blighting Strike** (Dr 1) | Modelled. A bigger die on a roll with **Fear** — d10+1 against d6+1 — and the target's next successful attack deals half damage to every recipient |
 | **Umbral Veil** (Dr 1) | Modelled, partial. A Stress buys tokens equal to the Fear in the GM's pool, each worth −1 on one attack roll made against the holder |
 | **Voice of Dread** (Dr 1) | Modelled, partial. Recall Cost 0 and no cost to cast: a forced Stress and a *Restrained* the GM pays to clear |
 | **Hideous Retribution** (Dr 2) | Modelled, partial. A Reaction to an ally being hurt — a reaction roll on the Spellcast trait, then a Stress for d6 magic damage |
@@ -650,11 +650,9 @@ first three levels needed nothing added to `content/registry.py`, which is the
 first time that has been true of a level's worth of cards since level 3. Two
 existing hooks were used in ways they had not been:
 
-- **`ally_damage_reduction` carrying a third party's effect.** Blighting Strike
-  halves an adversary's next successful attack, and the halving belongs to neither
-  combatant in that attack — the caster laid it a spotlight earlier. It reaches the
-  hit through the one hook asked about damage to *anybody* with the whole party's
-  content in scope, and finds the attacker through `fight.spotlighted`.
+- **Blighting Strike belongs to a third party.** The caster laid it earlier.
+  `incoming_attack_halving` now checks the actual attacker once per successful
+  attack, even if the attack deals no damage.
 - **`force_reroll` used to rewrite rather than re-roll.** Umbral Veil's tokens are
   spent *after* an attack roll is made, so the hook returns a copy of the resolved
   roll with a reduced modifier and leaves `remake` untouched. Fane of the Wilds does
@@ -774,7 +772,7 @@ rewriting the moment marking that slot became a choice.
 | **Adjust Reality** (Ar 10) | Modelled, partial. 5 Hope lifts any failed roll in the party to exactly what it needed |
 | **Falling Sky** (Ar 10) | Modelled. Each Stress is a whole 1d20+2, dealt to everything a Far sweep beat |
 | **Battle Monster** (Bl 10) | Modelled, partial. 4 Stress forces Hit Points equal to the number the Blade has marked |
-| **Onslaught** (Bl 10) | Modelled, partial. A swing never deals beneath the target's Major threshold; a Stress punishes whoever goes past you |
+| **Onslaught** (Bl 10) | Modelled, partial. A weapon swing never deals beneath Major; retaliate after an attack damages an ally without targeting the holder. Weapon reach is assumed |
 | **Deathrun** (Bo 10) | Modelled, partial. One pool dealt in full to the first target and a die lighter for each after |
 | **Swift Step** (Bo 10) | Modelled. Every failed attack against you clears a Stress, or hands you a Hope |
 
@@ -996,7 +994,7 @@ p. 121.
 | **Versatile Fighter** (Bl 3) | Choose the weapon trait on the character sheet with `equipment.primary_weapon.overrides.trait`, at no Stress cost. Separately, a Stress maximizes the damage die furthest from its maximum after rerolls, including on an ordinary non-weapon Damage Roll. |
 | **Brace** (Bo 3) | Modelled. A Stress marks a second Armor Slot, but only where that slot would actually save an HP |
 | **Tactician** (Bo 3) | Modelled. Lends the holder's best Experience to an ally they are helping. The holder rolls their own d20 Hope Die on a Tag Team Roll without spending another die swap, except when Signature Move can remove Vulnerable. |
-| **Counterspell** (Ar 3) | Modelled. Interrupts one incoming **magic-damage** hit party-wide on a Spellcast Reaction Roll, then vaults itself - and buys itself back for its printed Recall Cost in Stress |
+| **Counterspell** (Ar 3) | Modelled. Interrupts an incoming magical effect that meets the HP threshold. A successful Spellcast Reaction Roll stops the whole effect. Vaults on attempt; recall costs 2 Stress |
 | **Flight** (Ar 3) | No combat effect - nothing represents a PC being off the ground |
 
 **Help an Ally was built first, as its own piece of work.** Tactician has no
@@ -1024,13 +1022,9 @@ Three pieces of shared machinery, each closing a real gap:
   is the card's trigger read literally: no first slot, nothing to be additional
   to. So it never reaches direct damage.
 
-Plus one small addition to the fight loop: **`FightState.spotlighted`**, the
-adversary taking a spotlight right now. Damage arrives at a PC with no attacker
-attached - `take_damage` carries an amount and a type - and Counterspell needs
-the attacker's Difficulty to roll against. Threading an attacker through
-`take_damage` would have changed that signature on both sides of the table and in
-every stand-in, so the fight carries it instead, exactly as it already carries
-`acting_free`. A `None` there is meaningful: the magic is the party's own.
+Counterspell originally read `FightState.spotlighted`. It now reads the actual
+source from `MagicalEffect`, including for off-turn effects, and stops the spell
+before its consequences resolve.
 
 **Counterspell is the first card to model the vault.** It puts itself there as
 its own printed cost, so without a way back it would be a one-shot; the ruling is
@@ -1149,7 +1143,7 @@ which is a re-read of pages every earlier batch has already used.
 | **Deadly Focus** (Bl 4) | Modelled. Once per rest, focus on the first attack that hits exactly one target. +1 Proficiency until focus ends; a sweep that also hits another target breaks it before damage. |
 | **Boost** (Bo 4) | Modelled. A Stress vaults off an ally for a weapon swing with Advantage and a d10 riding on it |
 | **Redirect** (Bo 4) | Modelled. A failed attack from beyond Melee range is turned into another adversary, on Proficiency d6s finding a 6 and a Stress |
-| **Book of Grynn** (Cx 4) | Modelled, partial. *Arcane Deflection* negates a hit outright once per **long** rest; *Wall of Flame* burns the Far band for 4d10+3. *Time Lock* is dismissed |
+| **Book of Grynn** (Cx 4) | Modelled, partial. *Arcane Deflection* negates attack damage, not the hit, once per **long** rest; *Wall of Flame* burns the Far band for 4d10+3. *Time Lock* is dismissed |
 | **Book of Exota** (Cx 4) | Modelled. *Repudiate* is Counterspell without the vault; *Create Construct* puts a 1 HP combatant into the party |
 | **Blink Out** (Ar 4) | No combat effect - a teleport, and no positions are tracked |
 | **Fortified Armor** (Bl 4) | Character Sheet - a sheet carries its thresholds resolved, so running it would count the +2 twice |
@@ -1424,8 +1418,8 @@ an attack on an adversary is measured against **Difficulty**.
 
 **Silenced is the first new condition since level 3**, and the first whose effect
 is decided *per holder at the moment it lands*. "They can't cast spells" is
-answered by the Counterspell rule - magic damage is the only magic represented
-here - so the card asks each target whether its printed attack is magic and sets
+answered by Hush's existing proxy rather than effect classification. The card
+asks each target whether its printed attack is magic and sets
 `Condition.prevents_action` accordingly. A magic adversary is Stunned in all but
 name; a physical one is Silenced and inert like Restrained, and the GM still pays
 a Fear each to clear it.
@@ -1544,7 +1538,7 @@ of their domain's spread).
 |---|---|
 | **Sigil of Retribution** (Cx 6) | Modelled, partial. No roll: mark an adversary and hand the GM a Fear; every blow it lands on the party banks a d8, cashed into the next hit on it |
 | **Banish** (Cx 6) | Modelled, partial. Two contests, and on the second failure the adversary leaves the field entirely - returning only as the party's own rolls with Fear wear the banishment down |
-| **Never Upstaged** (Gr 6) | Modelled, partial. A Stress banks every Hit Point a hit cost, and the next landed attack cashes each token for +5 damage |
+| **Never Upstaged** (Gr 6) | Modelled. A Stress banks the HP the holder actually marks from an attack, and the next landed attack cashes each token for +5 damage |
 | **Share the Burden** (Gr 6) | Modelled, partial. No roll: take an ally's marked Stress onto your own track, and gain a Hope for each slot moved |
 | **Dark Whispers** (Mn 6) | No combat effect - a private channel into somebody's mind, and four questions for the GM |
 | **Mass Disguise** (Mn 6) | No combat effect - minutes of silence, then advantage on Presence Rolls to avoid scrutiny |
@@ -1820,7 +1814,7 @@ missing rather than only count it.
 | Card | Disposition |
 |---|---|
 | **Arcane Reflection** (Ar 8) | Modelled. Every banked Hope buys that many d6s against an incoming magic hit; a 6 negates it outright **and** deals the same damage back to whoever is spotlighted |
-| **Confusing Aura** (Ar 8) | Modelled. A Spellcast Roll (14) raises one layer, up to two more bought with Stress; each incoming hit rolls a d6 per layer, a 5 or 6 costs a layer and turns the attack away, and all 4s or lower ends the spell |
+| **Confusing Aura** (Ar 8) | Modelled. A Spellcast Roll (14) raises one layer, up to two more bought with Stress. When targeted before an Attack Roll, roll a d6 per layer: a 5+ costs a layer and makes the attack fail against the holder, and all 4s or lower ends the spell |
 | **Battle Cry** (Bl 8) | Modelled. Once per long rest: every ally clears a Stress, gains a Hope, and swings with Advantage until any PC fails with Fear |
 | **Frenzy** (Bl 8) | Modelled. Once every Armor Slot is marked, the Blade becomes *Frenzied* for the rest of the fight - no Armor Slots, +10 damage, +8 Severe threshold |
 | **Breaking Blow** (Bo 8) | Modelled. A Stress on a landed hit; the next successful attack on that creature, **by anybody**, deals an extra 2d12 |
@@ -1868,10 +1862,8 @@ collecting itself: the damage roll asks the payout hook, and `on_hit` lays the
 charge afterwards, so the swing that marks the target never collects from it.
 
 **Arcane Reflection is the first card that answers a hit on both sides at once.**
-Scramble, Arcane Deflection and Bone-Touched all negate; this one negates *and*
-deals the same damage to whoever threw it, which is `fight.spotlighted` - the same
-handle Counterspell needed and the only one there is, since damage arrives at a PC
-carrying an amount and a type and no attacker.
+Its existing damage hook still negates and deals the same damage back to
+`fight.spotlighted`. Its reflection behavior was not changed by #65.
 
 **Confusing Aura is the first defence that wears out.** Every other per-rest guard
 in the project is limited by uses; this one stands for a counted number of attacks
