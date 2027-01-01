@@ -67,7 +67,7 @@ from content.registry import (
     total_extra_damage,
     total_roll_bonus,
 )
-from content.rolls import note_experience_utilised
+from content.rolls import commit_move_before_followup, note_experience_utilised
 from content.spellcast import target_disadvantage, trait_disadvantage
 from dice.common import AdvantageState, combined
 from dice.damage import DiceGroup, roll_damage
@@ -309,7 +309,7 @@ def iron_will(
         return hp_to_mark
     if hp_to_mark <= 0:
         return hp_to_mark
-    if guardian.armor_marked >= guardian.armor_max:
+    if not guardian.armor_spendable:
         return hp_to_mark
 
     drops_them = hp_to_mark >= guardian.hp_unmarked
@@ -524,6 +524,7 @@ def _press_the_advantage(
     if swung is None:
         return commanded
 
+    commit_move_before_followup(ranger, fight)
     apply_ally_on_hit(ranger, target, commanded, fight, copies_only=True)
     fight.note(f"{ranger.name} presses the companion's advantage")
     return attack_with_holder_preparation(

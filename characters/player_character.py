@@ -35,6 +35,7 @@ from content import (
     soften_damage,
 )
 from content.damage_types import damage_type_named, reduced
+from content.conditions import Condition
 from content.names import CONSUMABLE, qualified
 from content.registry import (
     ArmorSlotPolicy, apply_incoming_attack_hp, damage_defense, prevents_incoming_attack_damage,
@@ -133,6 +134,9 @@ class PlayerCharacter:
     stress_marked: int = 0
     hope_marked: int = 0
     armor_marked: int = 0
+    _damage_conditions: dict[str, Condition] = field(
+        default_factory=dict, init=False, repr=False, compare=False,
+    )
 
     # What this PC's Hope did over a fight, rather than only what was left of it
     # at the end. Counted as it actually lands, the way the Fear pool counts
@@ -316,7 +320,7 @@ class PlayerCharacter:
         """
         if self._standing_stress_rule(amount):
             return False
-        if self.armor_unmarked < amount:
+        if self.armor_spendable < amount:
             return False
         return marks_armor_instead_of_stress(self, amount)
 
@@ -568,6 +572,26 @@ class PlayerCharacter:
         """Armor Slots still free - the inverse of `armor_marked`."""
         return self.armor_max - self.armor_marked
 
+    def set_damage_condition(self, name: str, condition: Condition | None) -> None:
+        """Track standing damage modifiers when the Fight applies or clears a condition."""
+        if condition is not None and (condition.denies_armor or condition.severe_threshold_bonus):
+            self._damage_conditions[name] = condition
+        else:
+            self._damage_conditions.pop(name, None)
+
+    @property
+    def armor_spendable(self) -> int:
+        """Armor Slots voluntarily usable now, not counting forced marks."""
+        if any(condition.denies_armor for condition in self._damage_conditions.values()):
+            return 0
+        return self.armor_unmarked
+
+    @property
+    def effective_severe_threshold(self) -> int:
+        return self.severe_threshold + sum(
+            condition.severe_threshold_bonus for condition in self._damage_conditions.values()
+        )
+
     def should_mark_armor_slot(self) -> bool:
         """Whether to spend an Armor Slot against incoming damage.
 
@@ -579,7 +603,7 @@ class PlayerCharacter:
         less HP. That includes a hit that would only have marked a single HP,
         which then costs the PC nothing but the slot.
         """
-        return self.armor_marked < self.armor_max
+        return self.armor_spendable > 0
 
     def severity_of(self, amount: int) -> int:
         """The HP `amount` marks on its own, before armor or any card softens it.
@@ -593,7 +617,7 @@ class PlayerCharacter:
         Massive Damage (an SRD-optional rule: 2x Severe marks 4 instead of 3) is
         NOT implemented.
         """
-        if amount >= self.severe_threshold:
+        if amount >= self.effective_severe_threshold:
             return 3
         if amount >= self.major_threshold:
             return 2
@@ -696,23 +720,14 @@ class PlayerCharacter:
         # triggers on exactly that absence; see `on_damaged`.
         marked_armor = False
 
-        # A condition can shut the armor off entirely - Blade's *Frenzy* trades
-        # every Armor Slot for +10 damage, and "while Frenzied, you can't use
-        # Armor Slots" is the whole of what it pays with. Read generically off
-        # `Condition.denies_armor`; nothing here knows the condition's name, or
-        # that any such condition exists. Because the additional-slot hook is
-        # asked inside the branch below, content that marks *further* slots is
-        # shut off with the free one and needs to know nothing about it.
-        denied = fight is not None and fight.armor_is_denied(self)
-
-        if not direct and not denied and armor_for_hit is not None:
+        if not direct and self.armor_spendable and armor_for_hit is not None:
             wanted = armor_for_hit(self, hp_to_mark)
-            slots = min(max(wanted, 0), self.armor_unmarked, hp_to_mark)
+            slots = min(max(wanted, 0), self.armor_spendable, hp_to_mark)
             if slots:
                 self.mark_armor_slot(slots)
                 hp_to_mark -= slots
                 marked_armor = True
-        elif not direct and not denied and self.should_mark_armor_slot():
+        elif not direct and armor_for_hit is None and self.should_mark_armor_slot():
             marked_armor = True
             self.mark_armor_slot(1)
             hp_to_mark = max(hp_to_mark - 1, 0)
@@ -734,7 +749,7 @@ class PlayerCharacter:
             wanted = extra_armor_slots(
                 self, amount, hp_to_mark, fight, kind
             ) + ally_extra_armor_slots(self, amount, hp_to_mark, fight, kind)
-            marked_extra = min(max(wanted, 0), self.armor_unmarked)
+            marked_extra = min(max(wanted, 0), self.armor_spendable)
             if marked_extra:
                 self.mark_armor_slot(marked_extra)
                 hp_to_mark = max(hp_to_mark - marked_extra, 0)

@@ -30,10 +30,16 @@ Issues opened: [between-fight effects #61](https://github.com/bdbrwr/daggerheart
 | Model permanent companion choices and companion targeting | Beastbound damage is untyped; the player's physical/magic choice has no input. Companion targeting, Stress and the corresponding removal, Companion Experiences, and advancement choices are absent. Natural Familiar's pre-fight setup and damage rider run, but its attack-triggered expiry cannot because it is not targetable. See [Beastbound](../features/subclasses.py) and [Natural Familiar](../domain_cards/sage.py). |
 | Support equipped secondary-weapon effects | The secondary weapon loads without contributing mechanics. Paired does not add damage to a primary swing or to Rapid Riposte. Keep any decision about actively attacking with it separate from passive bonuses. See [equipment loading](../characters/player_character.py) and [weapon resolution](../items/weapons.py). |
 | Model authored transitions between fights | A Soldier's Bond, Mending Touch, Inspirational Words, Soothing Speech, Recovery, Forager, Safe Haven, Armorer downtime repair, Conjured Steeds conjuring, and Stone of Omens do not currently run. Overwhelming Aura, Full Surge, Magic Immunity, Thorn Skin, Darkfang Envenomation, and session-level tokens also need carry-over where their durations require it. See [sequenced combat](ROADMAP.md#sequenced-combat). |
-| Correct bounded content mismatches | Body Basher applies to non-Melee weapons; Frenzy's armor ban does not reach Grace-Touched and its threshold change does not reach all readers; Premonition does not restore prior state for a rescinded move. See [Valor](../domain_cards/valor.py), [Blade](../domain_cards/blade.py), and [Arcana](../domain_cards/arcana.py). |
 | Expand the supported content roster | Only a subset of classes, subclasses, ancestry/community features, gear, and consumables run. Examples with real combat mechanics include Beastform, Marked for Death, Thick Skin, Brave Face, Resilient, Shifting, Impenetrable, Painful, Hopeful, Burning, and weapon venoms. The Minor Health Potion title also differs from the simulator's Minor Healing Potion. This is separate from effects missing on already catalogued content. See the [item catalogue](../items/srd.json), [consumables](../items/consumables.py), and [porting scope](ROADMAP.md#srd-coverage). |
 
 ## Checked distinctions
+
+- **[#71](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/71):**
+  [Body Basher](../domain_cards/valor.py) checks the weapon that actually hit.
+  [Frenzy](../domain_cards/blade.py) blocks voluntary Armor Slot spends and
+  raises the effective Severe threshold. [Premonition](../domain_cards/arcana.py)
+  restores the state before an eligible failed move; success with Fear,
+  off-Spotlight rolls, and committed Tag Team remain excluded.
 
 - **#62:** Attack attempts, per-target successes, damage and defeat no longer
   use the PC turn's selected target as a proxy. See

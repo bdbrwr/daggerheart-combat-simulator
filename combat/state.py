@@ -8,6 +8,7 @@ small amount of memory targeting needs - who hit whom last.
 """
 
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass, field
 
 from adversaries.adversary import Adversary
@@ -198,6 +199,37 @@ class FightState:
 
     logging: bool = False
     log: list[str] = field(default_factory=list)
+
+    def checkpoint_move(self):
+        """Return a one-use restore operation for an ordinary PC move.
+
+        Copy mutable state together, but retain combatant and object identity:
+        ledgers are keyed by identity, and condition callbacks can close over
+        their holders. Dice draws and narration aren't combat state.
+        """
+        rosters = {
+            "party": self.party,
+            "adversaries": self.adversaries,
+            "removed": self.removed,
+            "attack_objects": self.attack_objects,
+        }
+        entities = {id(entity): entity for roster in rosters.values() for entity in roster}
+        memo = {id(self): self, **entities}
+        saved_fight = deepcopy(
+            {name: value for name, value in vars(self).items() if name != "log"}, memo,
+        )
+        saved_entities = [(entity, deepcopy(vars(entity), memo)) for entity in entities.values()]
+
+        def restore():
+            for entity, state in saved_entities:
+                vars(entity).clear()
+                vars(entity).update(state)
+            for name, roster in rosters.items():
+                roster[:] = saved_fight[name]
+                saved_fight[name] = roster
+            vars(self).update(saved_fight)
+
+        return restore
 
     @property
     def conscious_party(self) -> list[PlayerCharacter]:
@@ -528,6 +560,8 @@ class FightState:
         # `on_end` behaves any differently, which is every condition but one.
         self.clear_condition(holder, condition.name)
         self.conditions[(id(holder), condition.name)] = condition
+        if isinstance(holder, PlayerCharacter):
+            holder.set_damage_condition(condition.name, condition)
 
     def has_condition(self, holder, name: str) -> bool:
         return (id(holder), name) in self.conditions
@@ -558,6 +592,8 @@ class FightState:
         off. Nothing here knows what any of that is.
         """
         ending = self.conditions.pop((id(holder), name), None)
+        if ending is not None and isinstance(holder, PlayerCharacter):
+            holder.set_damage_condition(name, None)
         if ending is not None and ending.on_end is not None:
             ending.on_end(holder, self)
 
@@ -749,26 +785,6 @@ class FightState:
         """
         return any(
             holder_id == id(combatant) and condition.untargetable
-            for (holder_id, _), condition in self.conditions.items()
-        )
-
-    def armor_is_denied(self, combatant) -> bool:
-        """Whether a condition currently stops `combatant` marking Armor Slots.
-
-        Read off `Condition.denies_armor` rather than by name, exactly as
-        `cannot_act` and `cannot_be_targeted` are read off their own fields - so
-        nothing here or in the damage pipeline knows that Frenzied is what
-        answers, and a second such condition would need no change.
-
-        Asked by `PlayerCharacter.take_damage` at the one point a free slot would
-        be marked. Because the additional-slot hook is asked from inside that same
-        branch, content that marks *further* slots is shut off with it and needs
-        to know nothing about any of this.
-
-        Only PCs have Armor Slots at all, so this is never asked of an adversary.
-        """
-        return any(
-            holder_id == id(combatant) and condition.denies_armor
             for (holder_id, _), condition in self.conditions.items()
         )
 

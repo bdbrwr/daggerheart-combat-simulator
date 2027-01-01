@@ -947,6 +947,7 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
     The card shares the standard weapon pool preparation, so a Greatsword's
     Massive discards its lowest here exactly as it would on a swing.
 
+    The weapon pool includes eligible weapon-hit bonuses such as Body Basher.
     What is deliberately **not** asked is `total_damage_bonus` and
     `total_extra_damage`: the first is paid "before you make an attack" and this
     card's cost is a Hope rather than that decision, and the second keys on how an

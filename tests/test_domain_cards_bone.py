@@ -940,6 +940,21 @@ def test_a_roll_that_beats_nobody_keeps_the_per_rest_use():
 # --- Deathrun ----------------------------------------------------------------
 
 
+@pytest.mark.parametrize("attack,unboosted_damage", [(splintering_strike, 12), (deathrun, 16)])
+def test_body_basher_adds_strength_once_to_a_shared_melee_weapon_pool(attack, unboosted_damage):
+    holder = _make_level_8_pc(
+        primary_weapon="Broadsword", domain_cards_loadout=["Body Basher"],
+    )
+    target = _make_adversary(hp_max=10)
+    fight = _rested_state([holder], [target])
+    with (
+        patch("content.spellcast.roll_duality", return_value=_roll(10, 4, difficulty=10)),
+        patch("random.randint", return_value=4),
+    ):
+        result = attack(holder, target, fight)
+    assert result.damage_roll.total == unboosted_damage + holder.traits["strength"]
+
+
 def _running(*hit_points: int, **overrides):
     holder = _make_level_8_pc(level=10, domain_cards_loadout=[DEATHRUN], **overrides)
     field = [

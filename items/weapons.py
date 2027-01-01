@@ -49,6 +49,7 @@ from content.damage_types import rolled_damage_type
 from content.help import help_with_roll
 from content.offense import DamageOffer, play_attack
 from content.pc_resolution import begin_attack, compared, deflected_attack
+from content.rolls import rescinds_weapon_miss
 from content.registry import total_instance_dice
 from content.pc_attacks import finish_damage_dice
 from content.registry import (
@@ -63,6 +64,7 @@ from content.registry import (
     granted_attack_advantage,
     party_attack_is_hobbled,
     reroll_damage_dice,
+    total_weapon_hit_bonus,
     weapon_hit_counters,
 )
 from dice.common import AdvantageState, combined
@@ -132,6 +134,8 @@ def prepare_weapon_damage_pool(
         weapon, dice_count + damage_proficiency_bonus(attacker, fight, hits=hits, legacy=tag_team),
     )
     pool = adjust_damage_pool(attacker, weapon, pool, fight, roll=attack_roll)
+    if hits and attack_roll is not None:
+        pool = pool._replace(modifier=pool.modifier + total_weapon_hit_bonus(attacker, weapon))
     return adjust_damage_pool(
         attacker, weapon, pool, fight, names=weapon.named_features, roll=attack_roll
     )
@@ -206,7 +210,7 @@ def attack_with(
 
 
 def _weapon_miss(attacker, target, attack_roll, fight, *, tag_team=False):
-    if not tag_team:
+    if not tag_team and not rescinds_weapon_miss(attacker, attack_roll, fight):
         apply_attack_failed(attacker, target, attack_roll, fight)
         apply_attack_missed(target, attacker, attack_roll, fight)
     return AttackResult(attack_roll=attack_roll, damage_roll=None)

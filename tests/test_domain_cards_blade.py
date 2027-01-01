@@ -12,10 +12,8 @@ One piece of shared machinery is what several of these are really about:
 * **`attack_failed`** belongs to the attacker, where `attack_missed` belongs to
   whoever was swung at. The two are one word apart and must not be confused;
   Glancing Blow is the card on the first of them.
-* **`Condition.denies_armor`**, read through `FightState.armor_is_denied` at the
-  one point `take_damage` would mark a free slot. A field rather than a hook,
-  which is what `prevents_action` and `untargetable` already are. Frenzy is what
-  needed it.
+* **`Condition.denies_armor`**, which blocks voluntary slot spending rather than
+  changing how many slots are actually free.
 
 The rules readings these pin down are the ones the card module documents as
 choices rather than as SRD text - that Get Back Up triggers on the damage amount
@@ -29,6 +27,9 @@ fail.
 import random
 from contextlib import contextmanager
 from unittest.mock import Mock, patch
+
+import pytest
+
 from combat.policy import take_pc_turn
 from domain_cards.bone import BREAKING_BLOW_CHARGE
 
@@ -80,6 +81,7 @@ from domain_cards.blade import (
     reapers_strike,
     reckless,
 )
+from features.adversaries import spit_acid
 from items.registry import find_weapon
 from items.weapons import attack_with
 
@@ -732,13 +734,18 @@ def test_a_pc_who_is_not_frenzied_still_marks_their_armor():
 
 
 def test_frenzy_takes_a_band_off_a_hit_inside_the_severe_window():
-    """A 20 clears the printed Severe threshold; 28 is the first that still does."""
-    pc = _make_level_8_pc(domain_cards_loadout=[FRENZY], armor_max=0)
+    """Damage and Get Back Up agree on where Severe starts."""
+    pc = _make_level_8_pc(domain_cards_loadout=[FRENZY, GET_BACK_UP], armor_max=0)
     fight = _rested_state([pc], [_make_adversary()])
     use_free_abilities(pc, fight, 1)
 
-    assert soften_damage(pc, 20, 3, fight, DamageType.PHYSICAL) == 2
-    assert soften_damage(pc, 27, 3, fight, DamageType.PHYSICAL) == 2
+    assert pc.passive_damage_severity(27, fight, DamageType.PHYSICAL) == 2
+    assert pc.passive_damage_severity(28, fight, DamageType.PHYSICAL) == 3
+    assert pc.take_damage(27, fight, damage_type=DamageType.PHYSICAL) == 2
+    assert pc.stress_marked == 0
+    assert pc.take_damage(28, fight, damage_type=DamageType.PHYSICAL) == 2
+    assert pc.stress_marked == 1
+    assert pc.severe_threshold == 20
 
 
 def test_frenzy_leaves_a_hit_above_the_window_severe():
@@ -746,7 +753,7 @@ def test_frenzy_leaves_a_hit_above_the_window_severe():
     fight = _rested_state([pc], [_make_adversary()])
     use_free_abilities(pc, fight, 1)
 
-    assert soften_damage(pc, 28, 3, fight, DamageType.PHYSICAL) == 3
+    assert pc.take_damage(28, fight, damage_type=DamageType.PHYSICAL) == 3
 
 
 def test_frenzy_leaves_a_hit_below_the_severe_threshold_alone():
@@ -754,7 +761,7 @@ def test_frenzy_leaves_a_hit_below_the_severe_threshold_alone():
     fight = _rested_state([pc], [_make_adversary()])
     use_free_abilities(pc, fight, 1)
 
-    assert soften_damage(pc, 12, 2, fight, DamageType.PHYSICAL) == 2
+    assert pc.take_damage(12, fight, damage_type=DamageType.PHYSICAL) == 2
 
 
 def test_frenzy_does_nothing_before_it_is_entered():
@@ -763,6 +770,45 @@ def test_frenzy_does_nothing_before_it_is_entered():
 
     assert soften_damage(pc, 20, 3, fight, DamageType.PHYSICAL) == 3
     assert total_damage_bonus(pc, _make_adversary(), fight) == 0
+
+
+def test_frenzy_blocks_grace_touched_and_iron_will_but_not_forced_armor_marks():
+    pc = _make_level_8_pc(
+        domain_cards_loadout=[FRENZY, "Grace-Touched"], subclass="Stalwart",
+        armor_max=1, armor_marked=1, stress_marked=6,
+    )
+    adversary = _make_adversary()
+    fight = _rested_state([pc], [adversary])
+    assert use_free_abilities(pc, fight, 1) == [FRENZY]
+    pc.clear_armor_slot(1)
+
+    assert not pc.will_spend_stress()
+    assert not pc.spend_stress()
+    assert pc.take_damage(12, fight, damage_type=DamageType.PHYSICAL) == 2
+    assert pc.armor_unmarked == 1
+
+    with patch("random.randint", return_value=19):
+        spit_acid(adversary, pc, fight)
+    assert pc.armor_unmarked == 0
+    assert fight.fear_gained == 0  # No forced-mark fallback.
+
+
+@pytest.mark.parametrize(
+    "equipment", [
+        {"armor_max": 1, "armor_marked": 1, "armor_item": "Irontree Breastplate Armor"},
+        {"domain_cards_loadout": [FRENZY, "Eldritch Flesh"], "stress_marked": 2},
+    ],
+)
+def test_frenzy_composes_with_existing_severity_responses(equipment):
+    stats = dict(domain_cards_loadout=[FRENZY], armor_max=0)
+    stats.update(equipment)
+    pc = _make_level_8_pc(**stats)
+    fight = _rested_state([pc], [_make_adversary()])
+    assert use_free_abilities(pc, fight, 1) == [FRENZY]
+
+    assert pc.passive_damage_severity(29, fight, DamageType.PHYSICAL) == 2
+    assert pc.passive_damage_severity(30, fight, DamageType.PHYSICAL) == 3
+    assert pc.take_damage(29, fight, damage_type=DamageType.PHYSICAL) == 2
 
 
 # --- Gore and Glory ----------------------------------------------------------

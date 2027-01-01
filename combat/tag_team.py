@@ -52,7 +52,7 @@ def _weapon_option(pc, target, fight, available_hope, experience_bonus):
         DamagePool([DiceGroup(pc.proficiency, weapon.damage_die)], 0, weapon.damage_modifier),
         fight, names=weapon.named_features,
     )
-    extra_damage, stress_cost = projected_weapon_damage_bonus(pc, target, fight)
+    extra_damage, stress_cost = projected_weapon_damage_bonus(pc, target, fight, weapon)
     return OffensiveOption(
         start=lambda: staged_weapon_attack(
             pc, weapon, target, fight=fight, tag_team=True,

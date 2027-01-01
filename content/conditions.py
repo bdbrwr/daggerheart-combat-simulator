@@ -196,9 +196,8 @@ CLOAKED = "Cloaked"
 # the state runs to the end of it. That makes this the first condition on a PC
 # that is deliberately permanent for the fight.
 #
-# It is also the first user of `denies_armor`, which is the only one of the three
-# clauses that needed anything new; the other two are a damage bonus and a
-# damage response.
+# The condition carries the Armor Slot restriction and Severe threshold bonus.
+# The card's Damage Roll bonus is dispatched separately.
 FRENZIED = "Frenzied"
 
 # **Spectral**, from Midnight's *Specter of the Dark*: "mark a Stress to become
@@ -517,22 +516,10 @@ class Condition:
     # them - and a condition can carry either without the other.
     untargetable: bool = False
 
-    # Whether this condition stops its holder marking Armor Slots against damage.
-    # Data rather than a callable, for the reason its three neighbours are: it
-    # isn't something that *happens* at an announced moment but a standing fact
-    # about what the damage pipeline may do, read where that is decided
-    # (`PlayerCharacter.take_damage`, through `FightState.armor_is_denied`).
-    #
-    # Blade's *Frenzy* is the first and only user - "while Frenzied, you can't use
-    # Armor Slots" is what the card pays for its +10 damage with. A **field rather
-    # than a content hook**, because the answer belongs to the state the holder is
-    # in rather than to a piece of content that has to be consulted; the same
-    # argument that made `prevents_action` a field when Stunned arrived.
-    #
-    # It reaches the free slot and, through it, anything that marks *additional*
-    # slots off the back of one - so Bone's Brace is correctly unusable while
-    # Frenzied without knowing this exists.
+    # Standing modifiers on a PC, read even by costs outside incoming damage.
+    # The armor ban prevents voluntary spending, not forced marks or clearing.
     denies_armor: bool = False
+    severe_threshold_bonus: int = 0
 
     def ended_by_healing(self, holder) -> bool:
         return (

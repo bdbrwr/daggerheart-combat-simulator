@@ -66,7 +66,7 @@ from content import (
     granted_attack_advantage,
     hope_die_choice_for,
     is_immune_to,
-    move_is_rescinded,
+    available_move_rescind,
     remake_action_roll,
     skips_spotlight,
     standard_attack_area,
@@ -90,6 +90,7 @@ from content.rolls import (
     EXPERIENCE_HOPE_FLOOR,
     clear_experience_utilised,
     note_experience_utilised,
+    resolving_rescindable_move,
 )
 from dice.common import AdvantageState, combined
 from dice.duality import roll_duality
@@ -272,16 +273,8 @@ def take_pc_turn(pc: PlayerCharacter, state: FightState) -> AttackResult | None:
     Returns the roll that closed it, or None if there was nothing left to
     attack (which only happens if the fight is already over).
 
-    **A move that came to nothing can be taken back.** Content may rescind it and
-    send the PC through the whole choice again - Arcana's *Premonition* is the
-    first, and the choice is genuinely re-made rather than the dice re-thrown, so
-    the second attempt can be an entirely different card. Asked generically;
-    nothing here knows what any of it is, or that any of it exists.
-
-    Offered at most once, so the second attempt stands however it comes out. The
-    move is re-made rather than resumed, which means a condition charging its
-    holder for making an action roll charges again - correctly, since the second
-    attempt is a second action roll.
+    A rescind restores the state after free actions, then chooses again.
+    Only the replacement's costs, consequences, and result stand.
     """
     target = choose_pc_target(state, pc)
     _use_free_actions(pc, state, roll_to_follow=target is not None)
@@ -289,23 +282,31 @@ def take_pc_turn(pc: PlayerCharacter, state: FightState) -> AttackResult | None:
     if target is None:
         return None
 
-    result = _make_the_roll(pc, target, state)
+    offer = available_move_rescind(pc, state)
+    if offer is None:
+        return _make_the_roll(pc, target, state)
+
+    restore = state.checkpoint_move()
+    with resolving_rescindable_move(pc, state, offer) as move:
+        result = _make_the_roll(pc, target, state)
     if (
         result is None or result.damage_roll is not None or not result.made_an_attack
         or result.tag_team_rolls
     ):
+        move.publish()
         return result
-    if not move_is_rescinded(pc, result.attack_roll, state):
+    commit = move.rescind_for(result.attack_roll)
+    if commit is None:
+        move.publish()
         return result
 
+    restore()
+    commit()
     state.note(f"{pc.name} takes the move back, and it never happened")
-    # The party's focus may have moved while the first attempt resolved - a
-    # condition it applied could have finished something off - so who to act
-    # against is asked again rather than carried over.
     target = choose_pc_target(state, pc)
     if target is None:
-        return result
-    return _make_the_roll(pc, target, state) or result
+        return None
+    return _make_the_roll(pc, target, state)
 
 
 def _use_free_actions(
@@ -473,7 +474,7 @@ def _search_for_hidden(pc: PlayerCharacter, state: FightState) -> AttackResult |
 
 
 def _make_the_roll(
-    pc: PlayerCharacter, target: Adversary, state: FightState
+    pc: PlayerCharacter, target: Adversary, state: FightState,
 ) -> AttackResult | None:
     """The one roll that can pass the spotlight, with its aftermath applied.
 
