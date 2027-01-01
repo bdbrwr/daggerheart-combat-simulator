@@ -30,7 +30,7 @@ from enum import Enum
 from typing import Callable, Iterable, Literal, NamedTuple, Protocol
 
 from content.attack_targets import AttackObject
-from content.damage_types import IMMUNE, DamageDefense, strongest, types_in
+from content.damage_types import IMMUNE, DamageDefense, DamageType, strongest, types_in
 from content.names import base_name, canonical, parameter
 from content.rolls import defer_failed_spellcast, is_tag_team_roll
 from content.attack_preview import AttackPreview
@@ -224,6 +224,9 @@ class Fight(Protocol):
     # Paid grants follow the usual Fear cost and GM turn cap; free grants bypass both.
     def grant_activation(self, holder) -> None: ...
     def grant_free_activation(self, holder) -> None: ...
+    def can_buy_another_activation(self, holder) -> bool: ...
+    def add_spotlight_hazard(self, targets, on_entry: Callable, *, ends_on_roll: Callable) -> None: ...
+    def observe_spotlight_hazard_roll(self, roll) -> None: ...
 
     def consume_activation(self, holder) -> None: ...
     def apply_condition(self, holder, condition) -> None: ...
@@ -233,6 +236,7 @@ class Fight(Protocol):
     def condition_on(self, holder, name: str): ...
     def conditions_on(self, holder) -> list: ...
     def clear_condition(self, holder, name: str) -> None: ...
+    def finish_action_roll(self, holder) -> None: ...
     def summon(self, adversary) -> None: ...
     def summon_ally(self, combatant) -> None: ...
     def remove(self, adversary) -> None: ...
@@ -241,6 +245,7 @@ class Fight(Protocol):
     def is_hidden(self, combatant, *, attack=True) -> bool: ...
 
     def disadvantaged_on(self, holder, trait: str) -> bool: ...
+    def disadvantaged_on_actions(self, holder) -> bool: ...
     def token_count(self, holder, name: str) -> int: ...
     def add_token(self, holder, name: str, cap: int) -> bool: ...
     def set_token(self, holder, name: str, value: int) -> None: ...
@@ -335,6 +340,7 @@ _attack_areas: dict[str, Callable] = {}
 _on_damaged: dict[str, Callable] = {}
 _difficulty_bonuses: dict[str, Callable] = {}
 _standard_damage: dict[str, Callable] = {}
+_standard_hit_replacements: dict[str, Callable] = {}
 _standard_damage_types: dict[str, Callable] = {}
 _on_attacked: dict[str, Callable] = {}
 _before_attacked: dict[str, Callable] = {}
@@ -2813,7 +2819,11 @@ def on_final_party_roll(name: str):
     return _register_hook(_final_party_rolls, name, ())
 
 
-def apply_final_party_roll(roller, roll, fight):
+def apply_final_party_roll(roller, roll, fight, *, reaction=False):
+    if fight is None:
+        return
+    if not reaction:
+        fight.observe_spotlight_hazard_roll(roll)
     _discover()
     for adversary, observe in _gm_offers(fight, _final_party_rolls, shuffled=False):
         observe(adversary, roller, roll, fight)
@@ -4060,6 +4070,7 @@ def remake_action_roll(
     that rolls its own attack is expected to offer it here, the same contract
     that already applies to `total_roll_bonus` - and for a Spellcast Roll that is
     free, since `content/spellcast.py` does it for every card in every domain.
+    Once the final roll stands, clear conditions that disadvantaged this roll only.
     """
     _discover()
     offers = _party_offers(fight, _rerolls, shuffled=only is None)
@@ -4070,7 +4081,10 @@ def remake_action_roll(
     for holder, offer in offers:
         replacement = offer(holder, roller, roll, remake, fight)
         if replacement is not None:
-            return replacement
+            roll = replacement
+            break
+    if fight is not None:
+        fight.finish_action_roll(roller)
     return roll
 
 
@@ -5023,6 +5037,28 @@ def spotlights_while_defeated(holder, fight=None) -> bool:
         if allows is not None and allows(holder, fight):
             return True
     return False
+
+
+def standard_hit_replacement(name: str):
+    """Offer fixed damage after a successful standard attack comparison."""
+    return _register_hook(_standard_hit_replacements, name, ())
+
+
+class StandardHitReplacement(NamedTuple):
+    amount: int
+    damage_type: DamageType
+    commit: Callable
+
+
+def offer_standard_hit_replacement(holder, target, roll, fight):
+    """Forecast the damage now; commit costs only if defenses let the hit stand."""
+    if fight is not None:
+        _discover()
+        for offer in _available_hooks(_standard_hit_replacements, holder, fight):
+            replacement = offer(holder, target, roll, fight)
+            if replacement is not None:
+                return replacement
+    return None
 
 
 def standard_attack_damage(holder, target, roll=None, fight=None):

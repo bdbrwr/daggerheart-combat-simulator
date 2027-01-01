@@ -84,7 +84,7 @@ from content.help import help_with_roll
 from content.incoming import finish_adversary_attack
 from content.names import canonical
 from content.registry import attack_target_kind, preview_object_attack
-from content.spellcast import target_disadvantage, trait_disadvantage
+from content.spellcast import action_disadvantage, target_disadvantage
 from content.pc_resolution import compared, finish_pc_action
 from content.rolls import (
     EXPERIENCE_HOPE_FLOOR,
@@ -439,7 +439,7 @@ def _search_for_hidden(pc: PlayerCharacter, state: FightState) -> AttackResult |
         help_offered = help_with_roll(pc, state)
         hope_die = hope_die_choice_for(pc, state)
         advantage = combined(
-            trait_disadvantage(pc, trait, state),
+            action_disadvantage(pc, trait, state),
             target_disadvantage(adversary, state),
         )
 
@@ -744,7 +744,7 @@ def _resolve_adversary_action(
             )
             return result
 
-        return attacker.attack(at, adversary_attack_advantage(attacker, at, fight), fight)
+        return attacker.attack(at, adversary_attack_advantage(attacker, at, fight), fight, standard=True)
 
     if isinstance(attack_target, AttackObject):
         return _resolve_object_attack(adversary, attack_target, state, standard_attack), attack_target

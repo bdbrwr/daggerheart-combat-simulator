@@ -38,7 +38,6 @@ from content import (
     apply_on_roll,
     apply_party_spotlight,
     converted_party_roll,
-    extra_spotlight_cost,
     fear_is_converted,
     spotlights_while_defeated,
 )
@@ -73,8 +72,8 @@ def run_fight(encounter, logging: bool = False) -> FightResult:
         session=encounter.session,
         logging=logging,
     )
-    for pc in party:
-        apply_fight_start(pc, state)
+    for combatant in (*party, *adversaries):
+        apply_fight_start(combatant, state)
     state.note(
         f"{encounter.name}: {len(party)} PC(s) vs {len(adversaries)} adversaries, "
         f"GM starts with {state.fear} Fear, {state.spotlight.value} hold the spotlight"
@@ -156,6 +155,10 @@ def _take_pc_spotlight(state: FightState) -> None:
         return
 
     state.acted_this_pass.add(id(pc))
+
+    state.enter_spotlight_hazards(pc)
+    if not pc.is_conscious:
+        return
 
     # GM-side content that answers a PC taking the spotlight - the Phantom's Fear
     # Aura, whose face is the first thing anybody standing near it has to deal
@@ -339,16 +342,15 @@ def _take_gm_turn(state: FightState) -> None:
         state.expire_conditions(adversary, ON_A_GM_TURN, narrate=True)
 
     taken: dict[int, int] = {}
-    paid = 0
-    out_of_fear = False
+    state.paid_activations_this_turn = 0
+    state.paid_activations_closed = False
 
     while True:
         # Whether the turn can still take an activation it has to pay for. Once
         # it can't, the loop keeps going for *free* ones only rather than
         # stopping - a rallied ally's spotlight was bought by the feature that
         # granted it, not by this turn's budget.
-        room = not out_of_fear and paid < state.max_activations_per_gm_turn
-        adversary = _next_adversary(state, taken, paid_allowed=room)
+        adversary = _next_adversary(state, taken, paid_allowed=state.regular_activation_room)
         if adversary is None:
             break
 
@@ -362,14 +364,14 @@ def _take_gm_turn(state: FightState) -> None:
             # a Fear. Some adversaries cost extra on top, even for the first -
             # the Cave Ogre's Ramp Up. Asked generically; nothing here knows the
             # feature.
-            owed = (0 if not paid else 1) + extra_spotlight_cost(adversary, state)
+            owed = state.regular_activation_cost(adversary)
             if owed and not state.spend_fear(owed):
                 # Can't afford this one, so not any other paid one either - but
                 # a free spotlight elsewhere on the field is still owed.
-                out_of_fear = True
+                state.paid_activations_closed = True
                 continue
             bought = bool(owed)
-            paid += 1
+            state.paid_activations_this_turn += 1
 
         taken[id(adversary)] = taken.get(id(adversary), 0) + 1
         state.adversary_activations += 1
@@ -386,6 +388,10 @@ def _take_gm_turn(state: FightState) -> None:
         # acting.
         state.spotlighted = adversary
         try:
+            was_defeated = adversary.is_defeated
+            state.enter_spotlight_hazards(adversary)
+            if not was_defeated and adversary.is_defeated:
+                continue
             # Party content that answers the GM *buying* a spotlight - Dread's
             # Avatar of Terror feeds on it. Asked before the activation resolves,
             # and told whether Fear was actually spent, so the turn's free

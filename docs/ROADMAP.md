@@ -27,8 +27,8 @@ belong in their own issues, not in the coverage state vocabulary.
 
 ### Adversaries
 
-Tier 1 is complete under the current porting scope; Tiers 2–4 remain.
-Continue with Tier 2 in the small, reviewable batches described by the
+Tier 1 is complete under the current porting scope, and the first Tier 2
+batch is ported. Continue with Tier 2 in the small, reviewable batches described by the
 [adversary porting ledger](../adversaries/PORTED.md). Identify shared mechanics
 that block multiple stat blocks so they can be specified once, with a concrete
 adversary to verify them against.

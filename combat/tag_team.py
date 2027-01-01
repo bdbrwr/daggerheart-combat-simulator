@@ -32,7 +32,8 @@ from content.rolls import (
     EXPERIENCE_HOPE_FLOOR, clear_experience_utilised, participating_in_tag_team,
     rolling_tag_team_component,
 )
-from dice.common import AdvantageState
+from content.spellcast import action_disadvantage, target_disadvantage
+from dice.common import combined
 from dice.damage import DamageRollResult, DiceGroup
 from dice.duality import DualityOutcome
 from items.weapons import staged_weapon_attack
@@ -65,10 +66,8 @@ def _weapon_option(pc, target, fight, available_hope, experience_bonus):
         difficulty=target.difficulty + total_live_difficulty_bonus(target, pc, fight),
         dice=tuple(pool.dice_groups), damage_bonus=pool.modifier + extra_damage,
         drop_lowest=pool.drop_lowest,
-        advantage=(
-            AdvantageState.DISADVANTAGE
-            if fight.disadvantaged_on(pc, weapon.trait) or fight.is_hidden(target)
-            else AdvantageState.NONE
+        advantage=combined(
+            action_disadvantage(pc, weapon.trait, fight), target_disadvantage(target, fight, attack=True),
         ),
         hope_cost=int(uses_experience), stress_cost=stress_cost, weapon=weapon,
         hope_die=preview_tag_team_hope_die(pc, fight),

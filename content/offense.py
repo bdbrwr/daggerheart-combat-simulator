@@ -14,7 +14,7 @@ from .damage_types import damage_type_named
 from .pc_resolution import finish_pc_action
 from .registry import apply_damage_dealt, projected_roll_bonus
 from .rolls import is_tag_team_participant
-from .spellcast import target_disadvantage, trait_disadvantage
+from .spellcast import action_disadvantage, target_disadvantage
 
 
 def offensive_area(caster, target, band, fight):
@@ -245,7 +245,7 @@ def offensive_spell(profile):
                 ),
                 difficulty=stats.pop("difficulty", target.difficulty),
                 advantage=combined(
-                    trait_disadvantage(caster, caster.spellcast_trait, fight),
+                    action_disadvantage(caster, caster.spellcast_trait, fight),
                     target_disadvantage(target, fight, attack=True),
                 ),
                 **stats,

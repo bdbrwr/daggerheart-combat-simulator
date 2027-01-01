@@ -74,6 +74,12 @@ def trait_disadvantage(actor, trait, fight):
     return AdvantageState.NONE
 
 
+def action_disadvantage(actor, trait, fight):
+    if fight is not None and fight.disadvantaged_on_actions(actor):
+        return AdvantageState.DISADVANTAGE
+    return trait_disadvantage(actor, trait, fight)
+
+
 def _area_comparison(opponents, fight, *, attack):
     defenses = [
         (foe, foe.difficulty, target_disadvantage(foe, fight, attack=attack))
@@ -117,7 +123,7 @@ def pc_reaction_roll(
         ),
         **hope_die,
     )
-    apply_final_party_roll(actor, roll, fight)
+    apply_final_party_roll(actor, roll, fight, reaction=True)
     return roll
 
 
@@ -145,7 +151,7 @@ def prepared_action_roll(
     advantage_state = combined(
         (AdvantageState.NONE if secondary or basic
          else granted_action_roll_advantage(actor, target, fight)),
-        trait_disadvantage(actor, trait, fight),
+        action_disadvantage(actor, trait, fight),
         target_disadvantage(target if opposed else None, fight, attack=attack),
     )
 

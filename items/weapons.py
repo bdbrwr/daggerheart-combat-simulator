@@ -52,6 +52,7 @@ from content.pc_resolution import begin_attack, compared, deflected_attack
 from content.rolls import rescinds_weapon_miss
 from content.registry import total_instance_dice
 from content.pc_attacks import finish_damage_dice
+from content.spellcast import action_disadvantage
 from content.registry import (
     DamageTrigger,
     ally_granted_attack_advantage,
@@ -265,8 +266,7 @@ def _weapon_attack(
     # Hobbling Shot leaves its target with disadvantage on Agility Rolls. Folded
     # in rather than overwriting, so a PC attacking with Advantage and hobbled at
     # once ends up where the SRD puts them: the two cancel.
-    if fight is not None and fight.disadvantaged_on(attacker, weapon.trait):
-        advantage_state = combined(advantage_state, AdvantageState.DISADVANTAGE)
+    advantage_state = combined(advantage_state, action_disadvantage(attacker, weapon.trait, fight))
 
     # And a condition on the *target* can hobble the roll too: every roll against
     # a Hidden combatant has Disadvantage. The mirror of the Vulnerable check the

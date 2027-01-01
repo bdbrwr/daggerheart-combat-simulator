@@ -1,6 +1,6 @@
 {
   "publication": "Daggerheart SRD",
-  "notes": "Adversaries as printed in the SRD. Numbers here match the book exactly - per-encounter tuning belongs in encounters/, so these stay checkable against the printed page. Entries were read from SRD 1.0 and are in that book's tier-then-print order; the current book is SRD 2.0 (.reference/DH_SRD_2_2026_08_25.pdf), whose roster runs to 264. Four tier 1 entries were spot-checked against 2.0 and matched exactly. PORTED.md tracks which are in and which are still out. Every entry states the damage_type printed beside its standard attack; the field accepts the book's own 'phy' and 'mag' too, and an entry that omitted it would simply never have anyone's resistance applied to it.",
+  "notes": "Adversaries as printed in the SRD. Per-encounter tuning belongs in encounters/. The original Tier 1 entries follow SRD 1.0 print order; the Tier 2 entries use SRD 2.0 (.reference/DH_SRD_2_2026_08_25.pdf). PORTED.md tracks verification, Coverage, and the batches still outstanding. Every entry states the damage_type printed beside its standard attack; the field accepts the book's own 'phy' and 'mag' too.",
 
   "adversaries": [
     {
@@ -1508,6 +1508,91 @@
       "damage_type": "physical",
       "features": ["Horde (1d4+2)", "Overwhelm"],
       "notes": "Bite: Melee, 1d10+2 physical. No Experience printed. Horde (X) reads its own 1d4+2 here, as the Giant Mosquitoes', the Pirate Raiders', the Swarm of Rats' and the Tangle Bramble Swarm's do. Overwhelm is the counterattack shape the Harrier's Fall Back has, keyed on being wounded rather than on somebody closing in - and it swings the printed attack, so a worn-down Pack hits back with the Horde damage instead. The type's '2/HP' is the Battle Points shorthand and carries no mechanics."
+    },
+    {
+      "name": "Archer Squadron",
+      "tier": 2,
+      "type": "Horde (2/HP)",
+      "difficulty": 13,
+      "major_threshold": 8,
+      "severe_threshold": 16,
+      "hp_max": 4,
+      "stress_max": 3,
+      "attack_modifier": 0,
+      "range": "Far",
+      "damage_dice": "2d6",
+      "damage_modifier": 3,
+      "damage_type": "physical",
+      "features": ["Horde (1d6+3)", "Focused Volley", "Suppressing Fire"],
+      "notes": "Longbow: Far, 2d6+3 physical. SRD 2.0 p. 114."
+    },
+    {
+      "name": "Apprentice Assassin",
+      "tier": 2,
+      "type": "Minion",
+      "difficulty": 13,
+      "major_threshold": null,
+      "severe_threshold": null,
+      "hp_max": 1,
+      "stress_max": 1,
+      "attack_modifier": -1,
+      "range": "Very Close",
+      "damage_dice": "",
+      "damage_modifier": 4,
+      "damage_type": "physical",
+      "features": ["Minion (6)", "Group Attack"],
+      "notes": "Thrown Dagger: Very Close, 4 physical. Experience: Intrusion +2. SRD 2.0 p. 114."
+    },
+    {
+      "name": "Assassin Poisoner",
+      "tier": 2,
+      "type": "Skulk",
+      "difficulty": 14,
+      "major_threshold": 8,
+      "severe_threshold": 16,
+      "hp_max": 4,
+      "stress_max": 4,
+      "attack_modifier": 3,
+      "range": "Close",
+      "damage_dice": "2d8",
+      "damage_modifier": 1,
+      "damage_type": "physical",
+      "features": ["Grindletooth Venom", "Out of Nowhere", "Fumigation"],
+      "notes": "Poisoned Throwing Dagger: Close, 2d8+1 physical. Experience: Intrusion +2. SRD 2.0 p. 114."
+    },
+    {
+      "name": "Master Assassin",
+      "tier": 2,
+      "type": "Leader",
+      "difficulty": 15,
+      "major_threshold": 12,
+      "severe_threshold": 25,
+      "hp_max": 7,
+      "stress_max": 5,
+      "attack_modifier": 5,
+      "range": "Close",
+      "damage_dice": "2d10",
+      "damage_modifier": 2,
+      "damage_type": "physical",
+      "features": ["Won’t See It Coming", "Strike as One", "The Subtle Blade", "Momentum"],
+      "notes": "Serrated Dagger: Close, 2d10+2 physical. Experiences: Command +3, Intrusion +3. SRD 2.0 p. 114."
+    },
+    {
+      "name": "Banshee",
+      "tier": 2,
+      "type": "Skulk",
+      "difficulty": 14,
+      "major_threshold": 9,
+      "severe_threshold": 18,
+      "hp_max": 5,
+      "stress_max": 3,
+      "attack_modifier": 2,
+      "range": "Melee",
+      "damage_dice": "2d6",
+      "damage_modifier": 1,
+      "damage_type": "magic",
+      "features": ["Specter", "Terrifying", "Scare Tactic", "Wail of Despair"],
+      "notes": "Fingernails: Melee, 2d6+1 magic. Experiences: Vain +3, Wrathful +3. SRD 2.0 p. 114."
     }
   ]
 }

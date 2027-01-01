@@ -65,6 +65,7 @@ from content.registry import (
     resistance_to,
     soften_damage,
     standard_attack_damage,
+    offer_standard_hit_replacement,
     standard_attack_damage_type,
     total_ally_damage_bonus,
     total_attack_roll_bonus,
@@ -688,6 +689,7 @@ class Adversary:
         deals_damage: bool = True,
         action_actor=None,
         fixed_damage: int | None = None,
+        standard: bool = False,
     ) -> AttackResult:
         """Standard attack: d20 + attack_modifier against the target's Evasion.
 
@@ -719,6 +721,8 @@ class Adversary:
         so it cannot claim a pending substitution from the spotlight action.
         `fixed_damage` supplies an already determined amount, with no damage
         dice, bonuses to the pool, or critical dice bonus.
+        `standard` identifies the printed attack, rather than a feature attack
+        that happens to use the printed damage dice.
         """
         def attack_damage(roll):
             if fixed_damage is not None:
@@ -795,7 +799,13 @@ class Adversary:
             incoming_attack_halved(self, fight)  # A successful condition-only attack spends it.
             return AttackResult(attack_roll, None, incoming_hit=True, incoming_attack=incoming)
 
-        damage_roll = attack_damage(attack_roll)
+        replacement = None
+        if standard:
+            replacement = offer_standard_hit_replacement(self, target, attack_roll, fight)
+        damage_roll = (
+            DamageRollResult([], [], replacement.amount) if replacement is not None
+            else attack_damage(attack_roll)
+        )
         # Whether this attack is direct - no Armor Slot may be marked against it -
         # is a question for the attacker's features, asked generically. Nothing
         # here knows that the Cave Ogre's Bone Breaker is what answers it.
@@ -806,9 +816,9 @@ class Adversary:
         # interfere - the same arrangement `area_attack` already uses.
         if direct is None:
             direct = deals_direct_damage(self, fight)
-        kind = self.type_of_damage(damage_type)
+        kind = replacement.damage_type if replacement is not None else self.type_of_damage(damage_type)
         multiplier = incoming_damage_multiplier(target, self, fight)
-        if fixed_damage is None:
+        if fixed_damage is None and replacement is None:
             preview_divisor = 2 if incoming_attack_halved(self, fight, preview=True) else 1
             damage_roll = force_adversary_damage_reroll(
                 self, damage_roll, [target], fight, kind,
@@ -822,6 +832,8 @@ class Adversary:
             return AttackResult(attack_roll, None, interrupted=True, incoming_attack=incoming)
         if threat.prevents_hit(fight):
             return AttackResult(attack_roll, None, incoming_hit=False, incoming_attack=incoming)
+        if replacement is not None:
+            replacement.commit(incoming)
         if incoming_attack_halved(self, fight):
             amount //= 2
         marked = threat.deal(
