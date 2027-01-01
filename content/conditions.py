@@ -434,6 +434,9 @@ class Condition:
     `hp_cleared_at_application` lets a condition stop applying as soon as its
     PC clears HP, even if they took more damage after the condition landed.
 
+    `next_action_roll_disadvantage` affects one action roll, including any
+    rerolls of it, and does not apply to Reaction Rolls.
+
     `source` is whoever applied it, when that matters. Most content only asks
     whether a condition is present, but some asks whose it is: the Jagged Knife
     Kneebreaker doubles damage against creatures **it** has Restrained, which is
@@ -475,6 +478,7 @@ class Condition:
     # Frenzied) needs nothing here, which is all of them but one.
     on_end: Callable | None = None
     disadvantage_on: tuple[str, ...] = ()
+    next_action_roll_disadvantage: bool = False
     hidden_from_attacks_only: bool = False
     hp_cleared_at_application: int | None = None
     source: object | None = None

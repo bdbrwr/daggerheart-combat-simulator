@@ -815,6 +815,8 @@ class PlayerCharacter:
         before = self.hp_marked
         self.mark_hp(amount)
         marked = min(self.hp_marked, self.hp_max) - min(before, self.hp_max)
+        if incoming_attack is not None and marked:
+            incoming_attack.record_hp_marked(self)
         if self.hp_marked >= self.hp_max and not self.unconscious:
             if not death_move_prevented(self, fight):
                 self.avoid_death()

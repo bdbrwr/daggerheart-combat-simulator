@@ -7,9 +7,10 @@ Holds the Fear pool, the running counters the report is built from, and the
 small amount of memory targeting needs - who hit whom last.
 """
 
+from collections.abc import Callable
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
@@ -19,12 +20,19 @@ from combat.session import Session
 from content.attack_targets import AttackObject
 from content.conditions import HIDDEN, UNNERVED, UNSEEN, Condition
 from content.names import canonical
-from content.registry import ArmorSlotPolicy, Interception, refuses_condition
+from content.registry import ArmorSlotPolicy, Interception, extra_spotlight_cost, refuses_condition
 
 # Per the SRD the GM can hold up to 12 Fear at once. Fear generated past the
 # cap is simply lost, which matters for balance: a party that rolls badly for
 # a long stretch doesn't bank an unlimited GM turn later on.
 MAX_FEAR = 12
+
+
+@dataclass(frozen=True)
+class _SpotlightHazard:
+    pending: frozenset[int]
+    on_entry: Callable
+    ends_on_roll: Callable
 
 
 @dataclass
@@ -125,6 +133,9 @@ class FightState:
     # tokens because a condition is a record rather than a count - it carries the
     # predicate that says when it's over.
     conditions: dict[tuple[int, str], Condition] = field(default_factory=dict)
+    _spotlight_hazards: list[_SpotlightHazard] = field(default_factory=list)
+    paid_activations_this_turn: int = 0
+    paid_activations_closed: bool = False
     attack_objects: list[AttackObject] = field(default_factory=list)
 
     @property
@@ -384,6 +395,46 @@ class FightState:
         """
         self.granted[id(holder)] = self.granted_activations(holder) + 1
 
+    @property
+    def regular_activation_room(self) -> bool:
+        return (
+            not self.paid_activations_closed
+            and self.paid_activations_this_turn < self.max_activations_per_gm_turn
+        )
+
+    def regular_activation_cost(self, holder) -> int:
+        return int(self.paid_activations_this_turn > 0) + extra_spotlight_cost(holder, self)
+
+    def can_buy_another_activation(self, holder) -> bool:
+        return self.regular_activation_room and self.fear >= self.regular_activation_cost(holder)
+
+    def add_spotlight_hazard(self, targets, on_entry: Callable, *, ends_on_roll: Callable) -> None:
+        """A sampled zone that catches each entrant once on their spotlight."""
+        self._spotlight_hazards.append(_SpotlightHazard(
+            frozenset(map(id, targets)), on_entry, ends_on_roll,
+        ))
+
+    def enter_spotlight_hazards(self, holder) -> None:
+        if not self._spotlight_hazards:
+            return
+        key = id(holder)
+        reached = [zone for zone in self._spotlight_hazards if key in zone.pending]
+        self._spotlight_hazards = [
+            replace(zone, pending=pending) if key in zone.pending else zone
+            for zone in self._spotlight_hazards if (pending := zone.pending - {key})
+        ]
+        for zone in reached:
+            down = not holder.is_conscious if isinstance(holder, PlayerCharacter) else holder.is_defeated
+            if down:
+                break
+            zone.on_entry(holder, self)
+
+    def observe_spotlight_hazard_roll(self, roll) -> None:
+        if self._spotlight_hazards:
+            self._spotlight_hazards = [
+                zone for zone in self._spotlight_hazards if not zone.ends_on_roll(roll)
+            ]
+
     def grant_free_activation(self, holder) -> None:
         """Grant `holder` one extra spotlight that bypasses Fear and the GM turn cap."""
         self.free_granted[id(holder)] = self.free_activations(holder) + 1
@@ -436,6 +487,7 @@ class FightState:
         to know which feature did it.
         """
         self.consumed[id(holder)] = self.consumed.get(id(holder), 0) + 1
+        self.enter_spotlight_hazards(holder)
 
     def consumed_activations(self, holder) -> int:
         return self.consumed.get(id(holder), 0)
@@ -621,15 +673,15 @@ class FightState:
         Called whenever an adversary leaves the fight, by either route: defeated,
         or removed outright by something like the Green Ooze's *Split*.
 
-        The discriminator is a condition with a `source` and **no `end` of its
-        own**. Such a condition is written to be lifted by something happening to
+        The discriminator is a condition with a `source` and **no way to end
+        on its own**. Such a condition is written to be lifted by something happening to
         whoever applied it - Envelop ends when the Ooze takes Severe damage, Grab
         and Drag when the Defender does - and once that adversary is off the
         field it can never take any damage again. Without this the condition
         would sit on the PC for the rest of the fight with no way out, which is
         harsher than anything the SRD prints.
 
-        **A condition that carries its own `end` is left alone**, and that is the
+        **A condition that can end on its own is left alone**, and that is the
         important half. The Minor Chaos Elemental's Sickening Flux makes a PC
         Vulnerable "until their next rest or they clear a HP" - it names its own
         exit, so killing the Elemental must not cure it. Same for the holds that
@@ -643,7 +695,11 @@ class FightState:
             for (holder_id, name), condition in list(self.conditions.items()):
                 if holder_id != id(holder):
                     continue
-                if condition.source is not source or condition.end is not None:
+                if (
+                    condition.source is not source or condition.end is not None
+                    or condition.hp_cleared_at_application is not None
+                    or condition.next_action_roll_disadvantage
+                ):
                     continue
                 self.clear_condition(holder, name)
                 self.note(
@@ -716,6 +772,16 @@ class FightState:
             and any(canonical(hobbled) == wanted for hobbled in condition.disadvantage_on)
             for (holder_id, _), condition in self.conditions.items()
         )
+
+    def disadvantaged_on_actions(self, holder) -> bool:
+        return any(condition.next_action_roll_disadvantage for condition in self.conditions_on(holder))
+
+    def finish_action_roll(self, holder) -> None:
+        """Consume conditions that disadvantaged this roll, not escape checks."""
+        for condition in self.conditions_on(holder):
+            if condition.next_action_roll_disadvantage:
+                self.clear_condition(holder, condition.name)
+                self.note(f"{holder.name} is no longer {condition.name}")
 
     def is_hidden(self, combatant, *, attack=True) -> bool:
         """Check concealment for an attack or an opposed non-attack roll."""
@@ -819,7 +885,9 @@ class FightState:
         holds the list so this reader never grows a branch.
         """
         return combatant.is_vulnerable or any(
-            self.has_condition(combatant, name) for name in UNNERVED
+            not condition.ended_by_healing(combatant)
+            for name in UNNERVED
+            if (condition := self.condition_on(combatant, name)) is not None
         )
 
     def token_count(self, holder, name: str) -> int:

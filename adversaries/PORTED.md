@@ -8,7 +8,8 @@ blocks. This ledger tracks which ones are in [srd.json](srd.json).
 **Tier 1 is complete.** Of the 86 indexed stat blocks, 82 are ported and four are
 Socials skipped by rule: Courtier, Petty Noble, Merchant, and Yufo. The catalogue
 has one extra entry, Enraged Mountain Troll, an Evolution that is not listed in
-the index. [Tiers 2–4](#outstanding) have not been started.
+the index. [Tier 2 batch 1](#tier-2-batch-1) is ported; later Tier 2 batches and
+Tiers 3–4 are [outstanding](#outstanding).
 
 The batch notes below record what was checked or decided at the time. For
 current effect coverage use the [four glossary states](../GLOSSARY.md#simulation-scope);
@@ -701,6 +702,22 @@ Rulings worth carrying forward:
 
 ---
 
+## Tier 2 batch 1
+
+[#92](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/92):
+five stat blocks verified against SRD 2.0 p. 114, in print order.
+
+| Adversary | Type | Feature Coverage |
+|---|---|---|
+| Archer Squadron | Horde (2/HP) | **Modelled:** Horde (1d6+3), Focused Volley (Close sweep), Suppressing Fire (spotlight entry proxy until the next roll with Fear). **Movement:** forced movement and repeat crossings are not modelled. |
+| Apprentice Assassin | Minion | **Modelled:** Minion (6) (existing same-stat-block spillover proxy), Group Attack (Close sweep of Apprentices, one combined attack). **Movement:** moving the Apprentices into Melee does not change tracked position. |
+| Assassin Poisoner | Skulk | **Modelled:** Grindletooth Venom (HP mark until an HP is cleared), Out of Nowhere (opening Hidden), Fumigation (Dizzied until the next action roll). |
+| Master Assassin | Leader | **Modelled:** Won’t See It Coming (opening Hidden), Strike as One (post-payment Stress count; regular spotlights), The Subtle Blade (fixed Severe damage replacement), Momentum. |
+| Banshee | Skulk | **Modelled:** Specter (physical resistance), Terrifying, Scare Tactic (teleport delivers the scare), Wail of Despair (Presence Reaction Roll and damage). **Movement:** Specter’s passage through solid objects, Scare Tactic’s change in position, and Wail of Despair’s knockback are not modelled. |
+
+See [Tier 2 batch 1 rulings](../SIMULATION-RULES.md#tier-2-batch-1-rulings)
+for the approved policies and code pointers.
+
 ## Outstanding
 
 Counts for tiers 2–4 come from the SRD 2.0 **Adversaries by Tier** index
@@ -712,18 +729,10 @@ Counts for tiers 2–4 come from the SRD 2.0 **Adversaries by Tier** index
 | 3 | 5-7 | 55 | p. 96 col. 1 → col. 2 |
 | 4 | 8-10 | 45 | p. 96 col. 3 |
 
-Tier 2 still starts at the Archer Squadron, and its first five in print order are
-unchanged from what SRD 1.0 printed:
-
-1. Archer Squadron
-2. Apprentice Assassin
-3. Assassin Poisoner
-4. Master Assassin
-5. Battle Box
-
-Types and stats are read off the printed page as each batch is taken, so the rest
-are enumerated here when their batch comes up rather than listing a hundred and
-seventy-eight rows nobody is working from yet.
+[#91](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/91) tracks
+Tiers 2–4. The next Tier 2 entries in print order are **Basilisk** and
+**Battle Box** (p. 115). [#95](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/95)
+tracks the remaining Tier 2 work; later batch boundaries are not yet specified.
 
 ---
 

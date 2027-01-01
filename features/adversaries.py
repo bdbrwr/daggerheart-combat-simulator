@@ -79,7 +79,9 @@ from content.party import is_party_pc
 from content.spellcast import pc_reaction_roll, target_disadvantage
 from content.names import ADVERSARY, canonical, qualified
 from content.registry import (
+    StandardHitReplacement,
     apply_attack_missed,
+    adversary_attack_is_hobbled,
     incoming_attack_halved,
     prevents_incoming_attack,
     movement_effect,
@@ -119,6 +121,7 @@ from content.registry import (
     on_damaged,
     on_defeated,
     on_hit,
+    on_fight_start,
     on_resolved_damage_taken,
     on_party_attack_roll,
     on_party_spotlight,
@@ -136,6 +139,7 @@ from content.registry import (
     spotlight_while_defeated,
     standard_damage,
     standard_damage_type,
+    standard_hit_replacement,
     stress_refusal,
     total_attack_roll_bonus,
     total_evasion_bonus,
@@ -399,6 +403,12 @@ def momentum(adversary, target, result, fight: Fight) -> None:
     thing in the simulator that hands the GM Fear from anywhere other than a PC
     rolling with Fear.
     """
+    if result and result.incoming_attack and MOMENTUM in result.incoming_attack.resolved_hit_riders:
+        return
+    _gain_momentum(adversary, fight)
+
+
+def _gain_momentum(adversary, fight: Fight) -> None:
     gained = fight.gain_fear()
     if gained:
         fight.note(f"{adversary.name} presses the advantage (Momentum: GM gains a Fear)")
@@ -1596,6 +1606,10 @@ def minion(adversary, damage, fight) -> None:
 
 GROUP_ATTACK = qualified(ADVERSARY, "Group Attack")
 GROUP_ATTACK_FEAR = 1
+movement_effect(
+    GROUP_ATTACK, "Moving into Melee does not change tracked position.",
+    effect="Move into Melee",
+)
 
 # SIMULATION RULE - policy. How many of the swarm have to be in range before the
 # GM spends the Fear. Below this the feature buys nothing a plain standard attack
@@ -1641,11 +1655,6 @@ def _preview_group_attack(adversary, target, fight):
     GROUP_ATTACK,
     attack_target="object_allowed",
     preview=_preview_group_attack,
-    unmodelled=[
-        "Group Attack: the Minions moving into Melee range of the target, which "
-        "is positioning and has no representation here. Which of them are within "
-        "Close range of the target is stood in for by the area rule",
-    ],
 )
 def group_attack(adversary, target, fight: Fight):
     """Spend a Fear: the whole swarm makes one shared attack for combined damage.
@@ -1684,6 +1693,14 @@ def group_attack(adversary, target, fight: Fight):
         return None
 
     fight.spend_fear(GROUP_ATTACK_FEAR)
+    # Resolve each swept Minion's entry before the shared attack. The holder's
+    # own spotlight has already resolved entry and is charged by the loop.
+    for minion in swarm:
+        if minion is not adversary:
+            fight.consume_activation(minion)
+    swarm = [minion for minion in swarm if not minion.is_defeated]
+    if not swarm:
+        return AttackResult(None, None)
     fight.note(
         f"{len(swarm)} {adversary.name}s swarm {target.name} "
         f"(Group Attack: GM spends a Fear)"
@@ -1699,11 +1716,6 @@ def group_attack(adversary, target, fight: Fight):
         target, fight=fight, damage_dice=dice, damage_modifier=modifier, action_actor=adversary,
     )
 
-    # The holder's own activation is the loop's to charge; the rest of the swarm
-    # has been spotlighted by this feature and is done for the turn.
-    for minion in swarm:
-        if minion is not adversary:
-            fight.consume_activation(minion)
     return result
 
 
@@ -4133,6 +4145,215 @@ def deadly_shot(adversary, target, fight: Fight):
     adversary.spend_stress(1)
     fight.note(f"{adversary.name} looses a deadly shot at {target.name}")
     return result
+
+
+# --- Tier 2: Archer Squadron through Banshee ---------------------------------
+
+FOCUSED_VOLLEY = qualified(ADVERSARY, "Focused Volley")
+SUPPRESSING_FIRE = qualified(ADVERSARY, "Suppressing Fire")
+movement_effect(
+    SUPPRESSING_FIRE, "Spotlights proxy entry; forced movement and repeat crossings are not modelled.",
+    effect="Forced movement and repeat crossings",
+)
+
+
+@action(FOCUSED_VOLLEY, attack_target="creature")
+def focused_volley(adversary, target, fight: Fight):
+    """Spend 1 Fear for a shared advantaged attack over a Close sweep."""
+    caught = adversary_area_targets(Range.CLOSE, fight, include_cloaked=False)
+    if not caught or not fight.spend_fear():
+        return None
+    advantage = combined(
+        AdvantageState.ADVANTAGE,
+        AdvantageState.DISADVANTAGE if adversary_attack_is_hobbled(adversary, caught[0], fight)
+        else AdvantageState.NONE,
+    )
+    result, _ = adversary.area_attack(
+        caught, advantage, fight, damage_dice=[DiceGroup(1, 10)], damage_modifier=4,
+        damage_type=DamageType.PHYSICAL, defer_miss_reactions=True,
+    )
+    return result
+
+
+@action(SUPPRESSING_FIRE)
+def suppressing_fire(adversary, target, fight: Fight):
+    """Use each sampled creature's next spotlight as its entry into the zone."""
+    caught = targets_in_area(
+        Range.CLOSE, list(fight.conscious_party)
+        + [ally for ally in fight.living_adversaries if ally is not adversary],
+    )
+    if not _try_pay_stress_for_area_action(adversary, caught):
+        return None
+
+    def enter(creature, state):
+        save = _reaction_roll(creature, "agility", adversary.difficulty, state)
+        if save.is_critical:
+            return
+        divisor = 2 if save.is_success else 1
+        damage = roll_damage(dice_groups=[DiceGroup(2, 6)], modifier=3)
+        damage = force_adversary_damage_reroll(
+            adversary, damage, [creature] if is_party_pc(creature, state) else [], state,
+            DamageType.PHYSICAL, amount_for=lambda pool, _: pool.total // divisor,
+        )
+        amount = damage.total // divisor
+        state.note(f"{creature.name} enters Suppressing Fire for {amount} physical damage")
+        DamageOffer(creature, amount, DamageType.PHYSICAL, source=adversary).apply(state)
+
+    fight.add_spotlight_hazard(
+        caught, enter, ends_on_roll=lambda roll: roll.outcome is DualityOutcome.FEAR,
+    )
+    fight.note(f"{adversary.name} lays down Suppressing Fire")
+    return AttackResult(None, None)
+
+
+GRINDLETOOTH_VENOM = qualified(ADVERSARY, "Grindletooth Venom")
+OUT_OF_NOWHERE = qualified(ADVERSARY, "Out of Nowhere")
+FUMIGATION = qualified(ADVERSARY, "Fumigation")
+DIZZIED = "Dizzied"
+WONT_SEE_IT_COMING = qualified(ADVERSARY, "Won’t See It Coming")
+STRIKE_AS_ONE = qualified(ADVERSARY, "Strike as One")
+THE_SUBTLE_BLADE = qualified(ADVERSARY, "The Subtle Blade")
+ASSASSIN_STAT_BLOCKS = frozenset(map(canonical, (
+    "Apprentice Assassin", "Assassin Poisoner", "Master Assassin",
+)))
+
+
+@on_hit(GRINDLETOOTH_VENOM)
+def grindletooth_venom(adversary, target, result, fight: Fight) -> None:
+    incoming = result.incoming_attack
+    if incoming is not None:
+        for pc in result.area_pc_hits or (target,):
+            if incoming.marked_hp(pc):
+                fight.apply_condition(pc, Condition(
+                    VULNERABLE, source=adversary, hp_cleared_at_application=pc.hp_cleared,
+                ))
+
+
+@on_fight_start(OUT_OF_NOWHERE)
+@on_fight_start(WONT_SEE_IT_COMING)
+def assassin_ambush(adversary, fight: Fight) -> None:
+    fight.apply_condition(adversary, Condition(HIDDEN, end=when_they_act, source=adversary))
+
+
+@attack_advantage(OUT_OF_NOWHERE)
+def out_of_nowhere(adversary, target, fight=None):
+    if fight is not None and fight.is_hidden(adversary):
+        return AdvantageState.ADVANTAGE
+    return None
+
+
+@direct_damage(WONT_SEE_IT_COMING)
+def wont_see_it_coming(adversary, fight=None) -> bool:
+    return fight is not None and fight.is_hidden(adversary)
+
+
+@action(FUMIGATION)
+def fumigation(adversary, target, fight: Fight):
+    caught = [
+        pc for pc in adversary_area_targets(Range.CLOSE, fight)
+        if not fight.has_condition(pc, DIZZIED)
+    ]
+    if not caught:
+        return None
+    for pc in caught:
+        fight.apply_condition(pc, Condition(
+            DIZZIED, source=adversary, next_action_roll_disadvantage=True,
+        ))
+    fight.note(f"{adversary.name} dizzies {len(caught)} target(s) with Fumigation")
+    return AttackResult(None, None)
+
+
+@action(STRIKE_AS_ONE)
+def strike_as_one(adversary, target, fight: Fight):
+    count = adversary.stress_max - adversary.stress_marked - 1
+    if count <= 0 or not adversary.will_spend_stress(1):
+        return None
+    eligible = [
+        ally for ally in fight.living_adversaries
+        if ally is not adversary and canonical(ally.name) in ASSASSIN_STAT_BLOCKS
+    ]
+    if not any(fight.can_buy_another_activation(ally) for ally in eligible):
+        return None
+    selected = random.sample(eligible, min(count, len(eligible)))
+    adversary.spend_stress(1)
+    for ally in selected:
+        fight.grant_activation(ally)
+    fight.note(f"{adversary.name} directs {len(selected)} assassin(s) with Strike as One")
+    return AttackResult(None, None)
+
+
+@standard_hit_replacement(THE_SUBTLE_BLADE)
+@adversary_reaction
+def the_subtle_blade(adversary, target, roll, fight: Fight):
+    if roll.is_critical or not fight.is_vulnerable(target):
+        return None
+    has_momentum = any(canonical(name) == canonical(MOMENTUM) for name in adversary.named_features)
+    if not has_momentum and fight.fear < 1:
+        return None
+
+    def commit(incoming):
+        if has_momentum:
+            _gain_momentum(adversary, fight)
+            incoming.resolved_hit_riders.add(MOMENTUM)
+        fight.spend_fear()
+        fight.note(f"{adversary.name} deals Severe damage instead (The Subtle Blade)")
+
+    return StandardHitReplacement(target.effective_severe_threshold, DamageType.PHYSICAL, commit)
+
+
+SCARE_TACTIC = qualified(ADVERSARY, "Scare Tactic")
+WAIL_OF_DESPAIR = qualified(ADVERSARY, "Wail of Despair")
+SCARE_TACTIC_USES = 3
+movement_effect(
+    SCARE_TACTIC, "The teleport delivers the scare but does not change tracked position.",
+    effect="Teleport repositioning",
+)
+
+
+@action(SCARE_TACTIC)
+def scare_tactic(adversary, target, fight: Fight):
+    if fight.token_count(adversary, SCARE_TACTIC) >= SCARE_TACTIC_USES or not fight.spend_fear():
+        return None
+    fight.add_token(adversary, SCARE_TACTIC, SCARE_TACTIC_USES)
+    # Include any HP immediately cleared by a ward, but not HP transferred to an ally.
+    before = target.hp_marked + target.hp_cleared
+    stress = random.randint(1, 4)
+    target.mark_stress(stress, fight)
+    if target.hp_marked + target.hp_cleared > before:
+        target.spend_hope(1)
+    fight.note(f"{adversary.name} frightens {target.name} for {stress} Stress (Scare Tactic)")
+    return AttackResult(None, None)
+
+
+@action(WAIL_OF_DESPAIR)
+def wail_of_despair(adversary, target, fight: Fight):
+    caught = adversary_area_targets(Range.CLOSE, fight)
+    if not _try_pay_stress_for_area_action(adversary, caught):
+        return None
+    damage = roll_damage(dice_groups=[DiceGroup(1, 12)], modifier=1)
+    saves = {id(pc): _reaction_roll(pc, "presence", adversary.difficulty, fight) for pc in caught}
+
+    def amount_for(pool, pc):
+        save = saves[id(pc)]
+        if save.is_critical:
+            return 0
+        return pool.total if save.is_success else 2 * pool.total
+
+    damage = force_adversary_damage_reroll(
+        adversary, damage, [pc for pc in caught if amount_for(damage, pc) > 0],
+        fight, DamageType.MAGIC, amount_for=amount_for,
+    )
+    for pc in caught:
+        if (amount := amount_for(damage, pc)) > 0:
+            DamageOffer(pc, amount, DamageType.MAGIC, source=adversary).apply(fight)
+    fight.note(f"{adversary.name} wails at {len(caught)} PC(s) (Wail of Despair)")
+    return AttackResult(None, None)
+
+
+movement_effect(
+    WAIL_OF_DESPAIR, "Knockback on a failed save is not modelled because it is a movement effect.",
+    effect="Knockback",
+)
 
 
 # --- Skeleton Knight ---------------------------------------------------------
@@ -9007,15 +9228,12 @@ def incorporeal(adversary, damage_type, fight=None) -> float | None:
 
 SPECTER = qualified(ADVERSARY, "Specter")
 
-
-@damage_resistance(
-    SPECTER,
-    unmodelled=[
-        "'Mark a Stress to move up to Close range through solid objects' is "
-        "movement, and none is tracked - so the Poltergeist's Stress is never "
-        "spent on it",
-    ],
+movement_effect(
+    SPECTER, "Moving through solid objects for 1 Stress is not modelled because it is a movement effect.",
+    effect="Move through solid objects",
 )
+
+@damage_resistance(SPECTER)
 def specter(adversary, damage_type, fight=None) -> float | None:
     """This adversary is resistant to physical damage, being made of nothing.
 
@@ -9602,6 +9820,8 @@ def feeding_frenzy(adversary, target, amount: int, hp_marked: int, fight=None) -
     try:
         for fish in biting:
             fight.consume_activation(fish)
+            if fish.is_defeated:
+                continue
 
             if pc_target:
                 beat = target.evasion + total_evasion_bonus(target, fish, fight)

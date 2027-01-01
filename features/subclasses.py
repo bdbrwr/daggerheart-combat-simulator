@@ -68,7 +68,7 @@ from content.registry import (
     total_roll_bonus,
 )
 from content.rolls import commit_move_before_followup, note_experience_utilised
-from content.spellcast import target_disadvantage, trait_disadvantage
+from content.spellcast import action_disadvantage, target_disadvantage
 from dice.common import AdvantageState, combined
 from dice.damage import DiceGroup, roll_damage
 from dice.duality import DualityOutcome, roll_duality
@@ -441,7 +441,7 @@ def companion(ranger: Holder, target, fight: Fight) -> AttackResult | None:
     )
     hope_die = hope_die_choice_for(ranger, fight)
     advantage = combined(
-        trait_disadvantage(ranger, trait, fight),
+        action_disadvantage(ranger, trait, fight),
         target_disadvantage(target, fight, attack=True),
     )
 

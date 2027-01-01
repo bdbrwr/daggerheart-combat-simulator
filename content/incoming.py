@@ -70,6 +70,8 @@ class IncomingAttack:
     targets: tuple
     other_attackers: tuple = ()
     _damaged: list = field(default_factory=list)
+    _hp_marked: set[int] = field(default_factory=set)
+    resolved_hit_riders: set[str] = field(default_factory=set)
     _finished: bool = field(default=False, init=False)
 
     def includes(self, target) -> bool:
@@ -81,6 +83,12 @@ class IncomingAttack:
 
     def damaged(self, target) -> bool:
         return any(recipient is target for recipient in self._damaged)
+
+    def record_hp_marked(self, target) -> None:
+        self._hp_marked.add(id(target))
+
+    def marked_hp(self, target) -> bool:
+        return id(target) in self._hp_marked
 
     def finish(self, fight) -> None:
         if self._finished:
