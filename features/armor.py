@@ -76,11 +76,12 @@ def reinforced(
     if wearer.armor_marked < wearer.armor_max:
         return hp_to_mark
 
-    reduction = _severity(amount, wearer.major_threshold, wearer.severe_threshold) - (
+    severe = wearer.effective_severe_threshold
+    reduction = _severity(amount, wearer.major_threshold, severe) - (
         _severity(
             amount,
             wearer.major_threshold + REINFORCED_THRESHOLD_BONUS,
-            wearer.severe_threshold + REINFORCED_THRESHOLD_BONUS,
+            severe + REINFORCED_THRESHOLD_BONUS,
         )
     )
     return max(hp_to_mark - reduction, 0)

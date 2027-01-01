@@ -25,10 +25,11 @@ import pytest
 
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
+from combat.common import Side
 from combat.fight import _take_pc_spotlight
 from combat.policy import take_pc_turn
 from combat.state import FightState
-from content import apply_on_roll, assess, find_guard, find_severity_response
+from content import action_options, apply_on_roll, assess, find_guard, find_severity_response, registry
 from content.registry import assess_effects
 from content.conditions import CLOAKED
 from content.spellcast import spellcast, trait_action_roll
@@ -318,7 +319,7 @@ def _fixed_roll(hope, fear, difficulty=15):
     return DualityRollResult(hope, fear, 0, AdvantageState.NONE, None, None, difficulty)
 
 
-def test_premonition_replaces_a_failed_cast_with_a_swing_without_cloaking():
+def test_premonition_can_try_the_same_cast_again_and_pays_only_for_the_replacement():
     caster = _make_caster(
         domain_cards_loadout=[
             "Unleash Chaos", "Premonition", CLOAKING_BLAST, CODEX_TOUCHED
@@ -326,23 +327,98 @@ def test_premonition_replaces_a_failed_cast_with_a_swing_without_cloaking():
         stress_max=2,
         stress_marked=1,
     )
-    target = _make_adversary(difficulty=15)
+    target = _make_adversary(difficulty=15, features=["Terrifying (Miss)"])
     fight = _state([caster], [target])
 
-    # Try Unleash Chaos first. After it spends its tokens and Codex-Touched
-    # marks the last Stress, the second attempt cannot refill and must swing.
+    # The first attempt empties the tokens and marks the last Stress. Those
+    # costs must be undone or the same cast isn't available for the replacement.
     with (
         patch("combat.policy.random.shuffle"),
-        patch("content.spellcast.roll_duality", return_value=_fixed_roll(2, 3)) as cast,
-        patch("items.weapons.roll_duality", return_value=_fixed_roll(10, 7)) as swing,
+        patch("content.spellcast.roll_duality", side_effect=[_fixed_roll(2, 3), _fixed_roll(10, 7)]) as cast,
+        patch("items.weapons.roll_duality") as swing,
     ):
         _take_pc_spotlight(fight)
 
-    cast.assert_called_once()
-    swing.assert_called_once()
+    assert cast.call_count == 2
+    swing.assert_not_called()
     assert not fight.can_use_once_per_rest(caster, "Premonition", long=True)
-    assert caster.stress_marked == 2  # The rescinded cast's cost is not refunded.
+    assert caster.stress_marked == 2
+    assert fight.pc_actions == 1
+    assert fight.fear_gained == 0
+
+
+@pytest.mark.parametrize("replacement_misses", [False, True])
+@pytest.mark.parametrize("weapon_cards", [[], ["Forceful Push"]], ids=["swing", "forceful-push"])
+def test_premonition_erases_the_first_miss_and_its_costs(replacement_misses, weapon_cards):
+    caster = _make_caster(domain_cards_loadout=["Premonition", "Glancing Blow", *weapon_cards])
+    helper = _make_caster(name="Helper", hope_marked=6)
+    target = _make_adversary(difficulty=15, features=["Terrifying (Miss)"])
+    fight = _state([caster, helper], [target])
+    replacement = _fixed_roll(2, 3) if replacement_misses else _fixed_roll(10, 7)
+
+    with (
+        patch("combat.policy.random.choice", side_effect=lambda choices: choices[0]),
+        patch("combat.policy.random.shuffle"),
+        patch("items.weapons.roll_duality", side_effect=[_fixed_roll(2, 3), replacement]),
+        patch("random.randint", side_effect=lambda low, high: min(high, 7)) as damage_die,
+    ):
+        _take_pc_spotlight(fight)
+
+    assert fight.pc_actions == 1
+    assert helper.hope_marked == 5
+    assert helper.hope_spent == 1
+    assert caster.stress_marked == int(replacement_misses)
+    assert fight.fear_gained == (2 if replacement_misses else 0)
+    assert target.hp_marked > 0
+    expected_damage_dice = 2 if replacement_misses else 3 + bool(weapon_cards)
+    assert damage_die.call_count == expected_damage_dice
+
+
+@pytest.mark.parametrize("with_weapon", [True, False])
+def test_premonition_does_not_publish_a_rescinded_cast(with_weapon, monkeypatch):
+    caster = _make_caster(
+        primary_weapon="Broadsword" if with_weapon else None,
+        domain_cards_loadout=["Unleash Chaos", "Premonition", CLOAKING_BLAST, FANE_OF_THE_WILDS],
+    )
+    target = _make_adversary(difficulty=15)
+    fight = _state([caster], [target])
+    erased_casts = []
+    monkeypatch.setitem(
+        registry._final_spellcasts, FANE_OF_THE_WILDS.casefold(),
+        lambda holder, roll, fight: erased_casts.append(roll),
+    )
+
+    with (
+        patch("combat.policy.action_options", side_effect=[action_options(caster), []]),
+        patch("combat.policy.random.shuffle"),
+        patch("content.spellcast.roll_duality", return_value=_fixed_roll(2, 3)),
+        patch("items.weapons.roll_duality", return_value=_fixed_roll(10, 7)),
+    ):
+        _take_pc_spotlight(fight)
+
+    assert fight.pc_actions == int(with_weapon)
+    assert fight.fear_gained == 0
+    assert fight.spotlight is Side.PCS
     assert not fight.has_condition(caster, CLOAKED)
+    assert not fight.can_use_once_per_rest(caster, "Premonition", long=True)
+    assert not erased_casts
+
+
+def test_premonition_cannot_erase_the_successful_companion_attack_before_a_missed_followup():
+    caster = _make_caster(character_class="Ranger", subclass="Beastbound", domain_cards_loadout=["Premonition"])
+    target = _make_adversary(difficulty=15)
+    fight = _state([caster], [target])
+    with (
+        patch("combat.policy.random.shuffle"),
+        patch("features.subclasses.roll_duality", return_value=_fixed_roll(10, 7)),
+        patch("items.weapons.roll_duality", return_value=_fixed_roll(2, 3)),
+        patch("random.randint", return_value=5),
+    ):
+        _take_pc_spotlight(fight)
+
+    assert target.hp_marked > 0
+    assert fight.pc_actions == 1
+    assert fight.can_use_once_per_rest(caster, "Premonition", long=True)
 
 
 def test_luckbender_reuses_cast_preparation_and_cannot_pass_fane_to_a_swing():

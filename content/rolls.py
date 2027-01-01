@@ -1,11 +1,9 @@
 """What was true of the action roll currently being made.
 
-At the moment there is exactly one such fact, and it exists because
-`Adaptability` triggers on failing "a roll that utilized one of your
-Experiences": something has to remember whether the roll being re-made was one of
-those.
+This module tracks Experience use, Tag Team roll context, and whether a move can
+still be taken back before its miss effects or final roll are published.
 
-It's recorded as a per-fight token on the roller rather than threaded through
+Experience use is recorded as a per-fight token on the roller rather than threaded through
 every attack signature, because a parameter on shared machinery that exists for
 one named feature is the coupling the content registry is here to prevent -
 `items/weapons.py` gaining a `used_experience` flag would be the same mistake as
@@ -28,13 +26,74 @@ own copy of it. That is still `roll_duality` called from the site that knows wha
 to roll - there is now one such site for spells instead of six.
 """
 
+from collections.abc import Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass, field
 
 _tag_team_participants = ContextVar("tag_team_participants", default=frozenset())
 _tag_team_roller = ContextVar("tag_team_roller", default=None)
 _tag_team_stress_reserved = ContextVar("tag_team_stress_reserved", default=0)
 _tag_team_main = ContextVar("tag_team_main", default=None)
+_pending_move = ContextVar("pending_move", default=None)
+
+
+@dataclass
+class _PendingMove:
+    holder: object
+    fight: object
+    offer: Callable
+    decided: bool = False
+    acceptance: Callable | None = None
+    deferred: list[Callable] = field(default_factory=list)
+
+    def rescind_for(self, roll):
+        if not self.decided:
+            self.decided = True
+            self.acceptance = self.offer(roll)
+        return self.acceptance
+
+    def publish(self):
+        for notify in self.deferred:
+            notify()
+
+
+@contextmanager
+def resolving_rescindable_move(holder, fight, offer):
+    """Keep weapon misses and final-roll notices inside the same move boundary."""
+    move = _PendingMove(holder, fight, offer)
+    token = _pending_move.set(move)
+    try:
+        yield move
+    finally:
+        _pending_move.reset(token)
+
+
+def _move_for(holder, fight):
+    move = _pending_move.get()
+    if move is not None and move.holder is holder and move.fight is fight:
+        return move
+    return None
+
+
+def rescinds_weapon_miss(holder, roll, fight) -> bool:
+    move = _move_for(holder, fight)
+    return move is not None and move.rescind_for(roll) is not None
+
+
+def defer_failed_spellcast(holder, roll, fight, notify) -> bool:
+    move = _move_for(holder, fight)
+    if move is None or move.decided or roll.is_success is not False or is_tag_team_participant(holder):
+        return False
+    move.deferred.append(notify)
+    return True
+
+
+def commit_move_before_followup(holder, fight) -> None:
+    """A subsequent roll cannot erase a successful move already resolved."""
+    move = _move_for(holder, fight)
+    if move is not None:
+        move.decided = True
 
 
 @contextmanager

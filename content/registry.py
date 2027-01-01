@@ -32,7 +32,7 @@ from typing import Callable, Iterable, Literal, NamedTuple, Protocol
 from content.attack_targets import AttackObject
 from content.damage_types import IMMUNE, DamageDefense, strongest, types_in
 from content.names import base_name, canonical, parameter
-from content.rolls import is_tag_team_roll
+from content.rolls import defer_failed_spellcast, is_tag_team_roll
 from content.attack_preview import AttackPreview
 from dice.common import AdvantageState, combined
 from dice.damage import mean_damage, roll_damage
@@ -97,6 +97,7 @@ class Holder(Protocol):
     proficiency: int
     major_threshold: int
     severe_threshold: int
+    effective_severe_threshold: int
     hp_marked: int
     hp_unmarked: int
     is_near_death: bool
@@ -111,6 +112,7 @@ class Holder(Protocol):
     armor_marked: int
     armor_max: int
     armor_unmarked: int
+    armor_spendable: int
     traits: dict[str, int]
     spellcast_trait: str
     experiences: list[dict]
@@ -238,11 +240,6 @@ class Fight(Protocol):
     def is_vulnerable(self, combatant) -> bool: ...
     def is_hidden(self, combatant, *, attack=True) -> bool: ...
 
-    # Whether a condition currently stops this combatant marking Armor Slots -
-    # Blade's *Frenzy*. On the protocol because `PlayerCharacter.take_damage` asks
-    # it, and that module reaches a fight only through this shape.
-    def armor_is_denied(self, combatant) -> bool: ...
-
     def disadvantaged_on(self, holder, trait: str) -> bool: ...
     def token_count(self, holder, name: str) -> int: ...
     def add_token(self, holder, name: str, cap: int) -> bool: ...
@@ -322,6 +319,7 @@ _fight_starts: dict[str, Callable] = {}
 _free_abilities: dict[str, Callable] = {}
 _ally_free_abilities: dict[str, Callable] = {}
 _damage_bonuses: dict[str, Callable] = {}
+_weapon_hit_bonuses: dict[str, Callable] = {}
 _damage_proficiency: dict[str, Callable] = {}
 _extra_damage: dict[str, Callable] = {}
 _on_hits: dict[str, Callable] = {}
@@ -1393,6 +1391,20 @@ def damage_bonus(
         return _with_preview(register, preview)(handler)
 
     return decorate
+
+
+def weapon_hit_bonus(name: str):
+    """Register a flat, side-effect-free bonus to a successful weapon's pool.
+
+    The hook receives `(holder, weapon)` and is shared by resolution and
+    forecasts. It cannot spend resources or depend on an individual recipient.
+    """
+    return _register_hook(_weapon_hit_bonuses, name, ())
+
+
+def total_weapon_hit_bonus(holder, weapon) -> int:
+    _discover()
+    return sum(bonus(holder, weapon) for bonus in _available_hooks(_weapon_hit_bonuses, holder, None))
 
 
 def damage_proficiency(name: str, unmodelled: Iterable[str] = ()):
@@ -2789,6 +2801,8 @@ def on_final_spellcast(name: str):
 def apply_final_spellcast(caster, roll, fight):
     if fight is None:
         return
+    if defer_failed_spellcast(caster, roll, fight, lambda: apply_final_spellcast(caster, roll, fight)):
+        return
     _discover()
     for observe in _available_hooks(_final_spellcasts, caster, fight):
         observe(caster, roll, fight)
@@ -2805,45 +2819,21 @@ def apply_final_party_roll(roller, roll, fight):
         observe(adversary, roller, roll, fight)
 
 
-def move_rescind(name: str, unmodelled: Iterable[str] = ()):
-    """Register content that takes its holder's move back and lets them act again.
+def move_rescind(name: str, unmodelled: Iterable[str] = (), *, available):
+    """Offer to undo a move, rather than keep its preparation and reroll dice.
 
-    Signature: `(holder, roll, fight) -> bool` - True to rescind the move, in
-    which case the PC takes their spotlight over from the start. Holder-scoped on
-    whoever rolled, because that is how the SRD writes it: Arcana's *Premonition*
-    rescinds "a roll **you** made".
-
-    **Not `reroll` next door, which cannot say this.** That hook replaces the
-    *dice* of the roll that was made, so content registered there always re-makes
-    the same move - a Cinder Grasp that missed is a Cinder Grasp thrown again.
-    This one discards the move itself and the PC's options are shuffled afresh, so
-    the second attempt can be a different card or a weapon swing. That difference
-    is the whole of what the card says, and folding it into the reroll hook would
-    have been an existing simplification swallowing a card that disagrees with it.
-
-    **Asked only of a move that resolved without damage.** That is the outcome the
-    simulator can genuinely take back: nothing has been dealt, and everything a
-    roll's outcome feeds is spent by the loop *after* the move returns. So a
-    rescinded roll hands the GM no Fear, never passes the spotlight, and is never
-    seen by the GM-side content that watches or rewrites a party roll
-    (`converted_party_roll`, `apply_on_party_attack_roll`) or by the party's own
-    `apply_ally_on_roll` - all four are called from `combat/fight.py`, one step
-    outside this. Content that means a **failed** move - which is where the GM
-    conveys consequences - checks `roll.is_success` for itself.
-
-    **The second attempt stands.** It is asked once per spotlight, so a chain of
-    rescinds off one move is impossible even if something offered one.
-
-    **What the rescinded move spent is not refunded.** Stress marked and Hope paid
-    for the first attempt are gone; only the move is taken back. Nothing reports
-    what an option spent, so refunding would mean every option growing a receipt,
-    and it is declared as a gap where content registers instead.
-
-    Being asked is the commitment - the move goes back as soon as anything says so
-    - which means content may spend a per-rest use on the spot.
+    Check `available(holder, fight)` before the move so only eligible PCs need
+    a checkpoint. The handler receives `(holder, roll, fight)` and returns a
+    no-argument commitment, or None to decline. The commitment runs *after*
+    the move's state is restored, so the rescinding feature stays spent.
     """
+    register = _register_hook(_move_rescinds, name, unmodelled)
 
-    return _register_hook(_move_rescinds, name, unmodelled)
+    def decorate(handler):
+        handler.available = available
+        return register(handler)
+
+    return decorate
 
 
 def force_reroll(name: str, unmodelled: Iterable[str] = ()):
@@ -3520,12 +3510,13 @@ def projected_roll_bonus(holder, target, fight, trait, *, names=None, spellcast=
     return bonus
 
 
-def projected_weapon_damage_bonus(holder, target, fight):
+def projected_weapon_damage_bonus(holder, target, fight, weapon):
     """Forecast flat weapon damage and any Stress those bonuses will cost."""
     _discover()
-    bonus = stress = 0
+    bonus, stress = total_weapon_hit_bonus(holder, weapon), 0
     for name in holder.named_features:
-        forecast = getattr(_available_hook(_damage_bonuses, name, holder, fight), "projection", None)
+        hook = _available_hook(_damage_bonuses, name, holder, fight)
+        forecast = getattr(hook, "projection", None)
         if forecast is not None:
             estimate = forecast(holder, target, fight)
             extra, cost = estimate if isinstance(estimate, tuple) else (estimate, 0)
@@ -4083,35 +4074,27 @@ def remake_action_roll(
     return roll
 
 
-def move_is_rescinded(roller: Holder, roll, fight: Fight = None) -> bool:
-    """Whether anything the roller carries takes their move back to be made again.
-
-    False unless something says so, and the **first** answer wins - a move is
-    rescinded once, not twice. Holder-scoped, unlike the reroll hooks either side
-    of it: this is content acting on its own roll rather than on an ally's. See
-    `move_rescind`.
-
-    Candidates are shuffled when there is more than one, for the reason
-    `_party_offers` shuffles: which of two cards spends itself must not be decided
-    by the order a sheet was typed in. The shuffle is skipped otherwise, so a
-    party carrying none of this content draws nothing from the global RNG.
-
-    One call site, in `combat/policy.py`'s `take_pc_turn`, where the move has
-    resolved without damage and its Hope or Fear outcome has not yet been spent.
-    """
+def available_move_rescind(roller: Holder, fight: Fight):
+    """Return a roll-specific offer, or None if no feature can undo this move."""
     _discover()
     candidates = [
         found
         for name in roller.named_features
         if (found := _registered(_move_rescinds, name)) is not None
+        and found.available(roller, fight)
     ]
-    if len(candidates) > 1:
-        random.shuffle(candidates)
+    if not candidates:
+        return None
 
-    for rescind in candidates:
-        if rescind(roller, roll, fight):
-            return True
-    return False
+    def offer(roll):
+        if len(candidates) > 1:
+            random.shuffle(candidates)
+        for rescind in candidates:
+            if (commit := rescind(roller, roll, fight)) is not None:
+                return commit
+        return None
+
+    return offer
 
 
 def force_adversary_reroll(

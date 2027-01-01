@@ -1463,7 +1463,7 @@ def eclipse_breaks(
 ) -> None:
     """The caster taking Severe damage, which is the card's other ender.
 
-    Read off the damage **amount** against the printed Severe threshold rather than
+    Read off the damage **amount** against the effective Severe threshold rather than
     off the Hit Points it finally marked - Get Back Up's and Shrug It Off's reading
     of the same phrase, so a hit an Armor Slot softened still puts the lights back
     on.
@@ -1473,7 +1473,7 @@ def eclipse_breaks(
     """
     if fight is None or not fight.token_count(holder, ECLIPSE_STANDING):
         return
-    if amount < holder.severe_threshold:
+    if amount < holder.effective_severe_threshold:
         return
 
     fight.set_token(holder, ECLIPSE_STANDING, 0)

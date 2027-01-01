@@ -11,14 +11,17 @@ properties true of every call - which trait was read, how many dice were rolled
 - rather than for a total, since a total needs dice.
 """
 
+from dataclasses import replace
 import random
+from unittest.mock import patch
 
 from adversaries.adversary import Adversary
 from characters.player_character import PlayerCharacter
+from combat.state import FightState
 from dice.common import AdvantageState
 from dice.damage import DamageRollResult, DiceGroup
 from items.registry import find_weapon
-from items.weapons import attack_with
+from items.weapons import attack_with, attack_with_holder_preparation
 
 
 def _make_character(**overrides) -> PlayerCharacter:
@@ -65,6 +68,21 @@ def _make_adversary(**overrides) -> Adversary:
     )
     defaults.update(overrides)
     return Adversary(**defaults)
+
+
+def test_body_basher_uses_the_range_of_the_weapon_that_hit():
+    pc = _make_character(domain_cards_loadout=["Body Basher"])
+    melee = find_weapon("Broadsword")
+    close = replace(melee, range="Close")
+
+    def damage(weapon):
+        target = _make_adversary()
+        fight = FightState("Weapon reach", [pc], [target])
+        with patch("random.randint", side_effect=[8, 4, 5, 5]):
+            return attack_with_holder_preparation(pc, weapon, target, fight=fight).damage_roll.total
+
+    assert damage(melee) == damage(close) + 3
+    assert damage(replace(melee, range=" melee ")) == damage(melee)
 
 
 # --- Discarding the lowest die -----------------------------------------------

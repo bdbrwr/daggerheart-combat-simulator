@@ -22,6 +22,7 @@ from combat.report import FightResult
 from combat.rest import Rest
 from combat.session import Session
 from combat.state import MAX_FEAR, FightState
+from combat.tag_team import try_tag_team
 from content.conditions import BEFORE_AN_ACTION_ROLL, ON_A_GM_TURN, WHEN_THEY_ACT, Condition
 from dice.damage import DiceGroup
 from encounters.encounter import Encounter, Group
@@ -165,6 +166,38 @@ def test_tag_team_hits_once_and_both_participants_gain_hope(monkeypatch):
     assert initiator.hope_marked == 1
     assert partner.hope_marked == 1
     assert len(observed) == 1
+
+
+def test_body_basher_in_a_mixed_weapon_tag_team_uses_each_participants_weapon(monkeypatch):
+    leader = _make_character(hope_marked=3, domain_cards_loadout=["Body Basher"])
+    archer = _make_character(primary_weapon="Shortbow", domain_cards_loadout=["Body Basher"])
+    target = _make_adversary(hp_max=3, major_threshold=13, severe_threshold=15)
+    state = _make_state([leader, archer], [target])
+
+    # 5 + 5 dice, the Shortbow's +3, and the leader's +2 from Body Basher.
+    faces = iter([10, 4, 9, 4, 5, 5])
+    monkeypatch.setattr(random, "randint", lambda low, high: next(faces))
+    result = try_tag_team(leader, target, state, lambda *_: 0)
+    assert result.damage_roll.total == 15
+    assert target.hp_marked == 3
+
+
+def test_tag_team_does_not_project_body_basher_on_a_bow_when_choosing_an_action(monkeypatch):
+    leader = _make_character(hope_marked=3, domain_cards_loadout=["Body Basher"])
+    archer = _make_character(
+        primary_weapon="Shortbow", spellcast_trait="agility", hope_marked=1,
+        domain_cards_loadout=["Body Basher", "Bolt Beacon"],
+    )
+    target = _make_adversary()
+    state = _make_state([leader, archer], [target])
+    faces = iter([10, 4, 9, 4, 5, 5])
+    monkeypatch.setattr(random, "randint", lambda low, high: next(faces))
+
+    result = try_tag_team(leader, target, state, lambda *_: 0)
+
+    assert [(pc.name, roll.is_spellcast) for pc, roll in result.tag_team_rolls] == [
+        (leader.name, False), (archer.name, True),
+    ]
 
 
 def test_tag_team_credits_combined_magic_damage_to_the_initiator(monkeypatch):

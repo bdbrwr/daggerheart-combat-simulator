@@ -1572,17 +1572,9 @@ def eldritch_flesh(
     Additionally, when you roll with Fear, you can spend 2 Hope to clear an Armor
     Slot."
 
-    **The first threshold bonus in the project that moves during a fight.** Every
-    other one is a number a character sheet carries already resolved - the standing
-    rule - and Blade's *Frenzy* is the only card with a threshold clause at all,
-    which it can express as a constant because its +8 is fixed. This one is the
-    caster's marked Stress, so it changes with every cost they pay.
-
-    Expressed as a **severity response** rather than by writing the thresholds: the
-    hook is handed the damage and what it currently marks, so the band can simply be
-    re-read against raised numbers. Taking the smaller of the two answers means the
-    card can only ever help, and it composes safely with an Armor Slot that has
-    already had its say.
+    In its **severity response**, re-read the damage against the effective
+    thresholds plus the caster's current marked Stress. Taking the smaller
+    HP cost preserves any reduction already granted by armor.
 
     No policy to rule on: it costs nothing, has no limit and states its own trigger.
     It is inert at no Stress marked, which is the card doing what it says rather
@@ -1593,7 +1585,7 @@ def eldritch_flesh(
 
     bonus = holder.stress_marked
     major = holder.major_threshold + bonus
-    severe = holder.severe_threshold + bonus
+    severe = holder.effective_severe_threshold + bonus
     hardened = 3 if amount >= severe else 2 if amount >= major else 1
 
     if hardened >= hp_to_mark:

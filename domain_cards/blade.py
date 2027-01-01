@@ -151,7 +151,7 @@ def get_back_up(
     3 unmarked HP taking a hit that would mark all 3 now goes down rather than
     paying, because the last slot is held until 2 or fewer are unmarked.
     """
-    if amount < character.severe_threshold:
+    if amount < character.effective_severe_threshold:
         return hp_to_mark
     if hp_to_mark <= 0:
         return hp_to_mark  # armor already took it to nothing; don't buy nothing
@@ -855,13 +855,7 @@ FRENZY_SEVERE_THRESHOLD = 8
     unmodelled=[
         "'until there are no more adversaries within sight' - a fight ends with "
         "the field cleared either way, so the Frenzied condition carries no `end` "
-        "and runs to the end of the fight. Nothing carries between fights: a PC is "
-        "spawned fresh from their sheet each time",
-        "Grace's *Grace-Touched* can still pay a Stress cost with an Armor Slot "
-        "while Frenzied. That substitution is asked from "
-        "`PlayerCharacter._pays_with_armor`, which has no fight to read the "
-        "condition off - the same reason `armor_instead_of_stress` takes no "
-        "`fight`. So the ban reaches the damage pipeline and not that one path",
+        "and runs to the end of the fight",
     ],
 )
 def frenzy(holder: Holder, fight: Fight) -> bool:
@@ -879,8 +873,8 @@ def frenzy(holder: Holder, fight: Fight) -> bool:
     carries no `end`, which is how "until there are no more adversaries within
     sight" comes out here.
 
-    The armor ban rides `Condition.denies_armor`, the one piece of machinery this
-    card needed. Everything else it does was already expressible.
+    The armor ban and temporary Severe threshold bonus are standing modifiers
+    of the condition, not changes to the Character Sheet.
 
     SIMULATION RULE - policy, ruled. **Not until every Armor Slot is already
     marked.** The ban is what the card pays with, so a Blade frenzies once there
@@ -903,7 +897,10 @@ def frenzy(holder: Holder, fight: Fight) -> bool:
         return False
 
     fight.apply_condition(
-        holder, Condition(name=FRENZIED, source=holder, denies_armor=True)
+        holder, Condition(
+            name=FRENZIED, source=holder, denies_armor=True,
+            severe_threshold_bonus=FRENZY_SEVERE_THRESHOLD,
+        ),
     )
     fight.note(f"{holder.name} throws their armor aside and goes into a Frenzy")
     return True
@@ -928,48 +925,6 @@ def frenzy_damage(holder: Holder, target, fight: Fight = None) -> int:
     if fight is None or not fight.has_condition(holder, FRENZIED):
         return 0
     return FRENZY_DAMAGE
-
-
-@severity_response(
-    FRENZY,
-    unmodelled=[
-        "The threshold is not actually moved: the bonus is expressed as one band "
-        "taken off a hit that lands inside the window it opens, which is exactly "
-        "equivalent for the damage pipeline and invisible to everything else. So "
-        "content that reads `severe_threshold` directly - Get Back Up's trigger, "
-        "Rune Ward's decision about whether a d8 could save an HP - sees the "
-        "printed number while its holder is Frenzied. Moving the number instead "
-        "would mean a resolved value on the sheet changing mid-fight, which every "
-        "reader of one assumes cannot happen",
-    ],
-)
-def frenzy_endures(
-    holder: Holder, amount: int, hp_to_mark: int, fight: Fight = None, damage_type=None
-) -> int:
-    """The +8 Severe threshold, as the HP it saves. Returns what the hit now marks.
-
-    A hit at or above the printed Severe threshold but below it plus 8 would have
-    marked 3 HP and should mark 2, which is one band off. A hit above the whole
-    window is Severe either way, and a hit below the printed threshold never
-    reached Severe at all - so those two are returned untouched.
-
-    Runs alongside the free Armor Slot rather than instead of it, except that a
-    Frenzied PC has no slot to mark: the ban above sees to that, so in practice
-    this is the only softening a Frenzy has left.
-
-    `damage_type` is ignored - the card names no type, so it answers for both.
-    """
-    if fight is None or not fight.has_condition(holder, FRENZIED):
-        return hp_to_mark
-    if hp_to_mark <= 0:
-        return hp_to_mark
-    if not (
-        holder.severe_threshold
-        <= amount
-        < holder.severe_threshold + FRENZY_SEVERE_THRESHOLD
-    ):
-        return hp_to_mark
-    return hp_to_mark - 1
 
 
 # --- Gore and Glory --------------------------------------------------------------

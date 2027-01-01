@@ -1390,10 +1390,9 @@ def _thorns_worth_spending(target, amount: int, tokens: int) -> int:
     threshold, the Major threshold, and 1.
 
     Returns the smallest such `n`, or 0 when the pool could not move the hit
-    across any line - arithmetic on numbers already printed on the sheet and on
-    the damage the GM just announced, and on nothing else.
+    across any line, using the thresholds that apply to the announced damage.
     """
-    lines = (target.severe_threshold, target.major_threshold, 1)
+    lines = (target.effective_severe_threshold, target.major_threshold, 1)
     for spending in range(1, tokens + 1):
         if any(
             line <= amount and amount - spending * THORN_DIE < line for line in lines

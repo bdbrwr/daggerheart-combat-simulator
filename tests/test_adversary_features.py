@@ -7160,7 +7160,7 @@ def test_archers_bane_applies_hit_only_bonuses_only_if_the_original_hit_stands(c
         assert fight.can_use_once_per_rest(attacker, DEADLY_FOCUS)
     else:
         assert result.hit
-        assert result.damage_roll.total == 20  # 4 + 3, plus 5, 2, the Fear Die's 4, and two +1s.
+        assert result.damage_roll.total == 19  # 4 + 3, plus 5, 2, the Fear Die's 4, and Cruel Precision's +1.
         assert attacker.hp_marked == 0
         assert attacker.stress_marked == 1
         assert fight.token_count(attacker, SPELLCHARGE_TOKENS) == 0

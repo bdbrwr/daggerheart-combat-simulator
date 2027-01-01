@@ -206,7 +206,7 @@ def _could_save_an_hp(target, amount: int) -> bool:
     """
     return any(
         line <= amount < line + WARD_DIE
-        for line in (target.severe_threshold, target.major_threshold, 1)
+        for line in (target.effective_severe_threshold, target.major_threshold, 1)
     )
 
 
@@ -744,22 +744,17 @@ PREMONITION = "Premonition"
 
 @move_rescind(
     PREMONITION,
+    available=lambda holder, fight: fight.can_use_once_per_rest(holder, PREMONITION, long=True),
     unmodelled=[
         "'immediately after the GM conveys the consequences of a roll you made' "
-        "reaches a **failed** move only. A success with Fear has consequences "
-        "conveyed too, and its damage has already landed - the simulator cannot "
-        "un-deal it, so that half of the trigger is out of reach",
-        "'like they never happened' does not refund what the rescinded move "
-        "spent. Stress marked and Hope paid for the first attempt are gone; only "
-        "the move itself is taken back. Refunding was offered and would mean "
-        "every option reporting what it cost, which nothing does",
+        "reaches a failed move only; success with Fear is outside the simulator's trigger",
         "Rolls made outside the spotlight's one move - a Reaction Roll, a "
         "Counterspell - are not offered to this hook, so a vision cannot rescue "
         "one of those",
     ],
 )
-def premonition(holder: Holder, roll, fight: Fight) -> bool:
-    """Premonition (Arcana, level 5). Whether the move that just failed is taken back.
+def premonition(holder: Holder, roll, fight: Fight):
+    """Premonition (Arcana, level 5). Take back the first eligible failed move.
 
     SRD: "You can channel arcane energy to have visions of the future. Once per
     long rest, immediately after the GM conveys the consequences of a roll you
@@ -773,24 +768,22 @@ def premonition(holder: Holder, roll, fight: Fight) -> bool:
     the PC back through the whole spotlight, options shuffled afresh, so a Wizard
     whose Cinder Grasp missed may swing their staff the second time.
 
-    **The consequences that can be taken back are a failure's.** The move's Hope
-    or Fear outcome is spent by the loop after the move returns, so a rescinded
-    failure costs the party nothing - no Fear handed over, no spotlight passed.
-    That is the whole of what the card buys here, and it is a large thing: a roll
-    with Fear is how the GM's turn arrives.
+    The erased move costs the party nothing. The replacement can be the same
+    move or another, and pays its own costs.
 
     No policy of its own to rule on. The card has one trigger, one use per long
     rest, and no cost, so it fires on the first move of the fight that fails -
     holding it back would mostly mean not using it, which is the Deadly Focus
     reading of a free once-per-rest.
     """
-    if fight is None or roll is None or roll.is_success:
-        return False
-    if not fight.use_once_per_rest(holder, PREMONITION, long=True):
-        return False
+    if roll is None or roll.is_success is not False:
+        return None
 
-    fight.note(f"{holder.name} foresaw this, and the move is unmade ({roll})")
-    return True
+    def commit():
+        fight.use_once_per_rest(holder, PREMONITION, long=True)
+        fight.note(f"{holder.name} foresaw this, and the move is unmade ({roll})")
+
+    return commit
 
 
 # --- Telekinesis -------------------------------------------------------------

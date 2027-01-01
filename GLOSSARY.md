@@ -158,6 +158,10 @@ or deals magic damage.
 **Damage instance**:
 Damage dealt together to one target, even when it has more than one type.
 
+**Effective damage threshold**:
+The damage threshold that applies when checked, including any temporary
+bonuses that apply at that moment.
+
 **Adversary defeat**:
 The moment an adversary goes down, whether from a **Damage instance** or another
 effect. An immediate revival can return the adversary to the **Fight** without
@@ -205,6 +209,6 @@ Describes an effect that takes place outside a **Fight**, not whether it is
 **Encounter sequence**.
 
 **Character Sheet**:
-The source of resolved starting values, including all applicable permanent
-bonuses. Those bonuses are **Modelled** without being applied again during a
-**Fight**; temporary bonuses granted by an ability are not starting values.
+The read-only source of resolved starting values, including applicable
+permanent bonuses. Simulated changes, including temporary bonuses and changes
+carried between **Fights**, never write back to the **Character Sheet**.

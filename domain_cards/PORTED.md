@@ -87,6 +87,11 @@ measuring. Expect a longer ruling table per batch than the adversary batches had
 **28 Modelled, 9 No effect, 1 Movement, 2 Insignificant, 3 Out of combat,
 2 Character Sheet.**
 
+**Body Basher** adds current Strength (minimum zero) only on a hit with an
+actual Melee weapon. In Tag Team, each participant's own weapon controls
+eligibility in both projection and resolution
+([#71](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/71)).
+
 **Levels 1 and 2 are complete across all nine domains.** Every card a level 2
 party of any class combination could hold has an entry.
 
@@ -1331,12 +1336,12 @@ One piece of shared machinery, and it is the batch:
   card that disagrees with it - the trap Support Tank walked into one batch ago.
   One call site, in `combat/policy.py` → `take_pc_turn`, asked once per spotlight.
 
-**What a rescind can take back is narrower than the card, and the boundary is
-where the value is.** Only a move that dealt no damage is offered, because the
-roll's Hope or Fear is spent by the loop *after* the move returns - so a rescinded
-failure hands the GM no Fear and does not pass the spotlight, which is most of
-what the card is worth. A success with Fear cannot be unmade, and nothing the
-first attempt spent comes back; both are declared as gaps.
+**Premonition restores the state before the failed move** ([#71](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/71)).
+That includes the move's costs and consequences, but not earlier Spotlight
+effects or free actions. An erased miss does not trigger Glancing Blow. The
+same move is still a legal choice, and the replacement gets fresh preparation
+and dice. Success with Fear, off-Spotlight rolls, and committed Tag Team are
+still excluded.
 
 **Chain Lightning is the first ability whose reach depends on where the
 *adversaries* are relative to each other** rather than relative to the caster.
@@ -1816,7 +1821,7 @@ missing rather than only count it.
 | **Arcane Reflection** (Ar 8) | Modelled. Every banked Hope buys that many d6s against an incoming magic hit; a 6 negates it outright **and** deals the same damage back to whoever is spotlighted |
 | **Confusing Aura** (Ar 8) | Modelled. A Spellcast Roll (14) raises one layer, up to two more bought with Stress. When targeted before an Attack Roll, roll a d6 per layer: a 5+ costs a layer and makes the attack fail against the holder, and all 4s or lower ends the spell |
 | **Battle Cry** (Bl 8) | Modelled. Once per long rest: every ally clears a Stress, gains a Hope, and swings with Advantage until any PC fails with Fear |
-| **Frenzy** (Bl 8) | Modelled. Once every Armor Slot is marked, the Blade becomes *Frenzied* for the rest of the fight - no Armor Slots, +10 damage, +8 Severe threshold |
+| **Frenzy** (Bl 8) | Modelled. Once every Armor Slot is marked, the Blade becomes *Frenzied* for the rest of the fight: no voluntary Armor Slot spending, +10 to Damage Rolls, +8 to the effective Severe threshold |
 | **Breaking Blow** (Bo 8) | Modelled. A Stress on a landed hit; the next successful attack on that creature, **by anybody**, deals an extra 2d12 |
 | **Wrangle** (Bo 8) | No combat effect - an Agility Roll and a Hope that move both sides around, and no positions are tracked |
 
@@ -1828,13 +1833,10 @@ Two pieces of shared machinery, one of each kind the project has:
   swing; party-side content could hobble an adversary's swing and aid its own
   holder's. Nothing could aid an ally's, which is the whole of Battle Cry.
   Folded with `combined` in `items/weapons.py` beside the holder-scoped hook.
-- **`Condition.denies_armor`**, plus `FightState.armor_is_denied` and one call in
-  `PlayerCharacter.take_damage`. A **field rather than a hook**, which is the
-  cheaper of the two shapes and the one `prevents_action` and `untargetable`
-  already take: the answer belongs to the state a combatant is in rather than to
-  content that has to be consulted. Because the additional-slot hook is asked
-  inside the same branch, Bone's *Brace* is correctly shut off while Frenzied
-  without knowing any of this exists.
+- **`Condition.denies_armor`** limits `PlayerCharacter.armor_spendable`, not how
+  many slots are physically free. This shuts off mitigation, including Brace
+  and Iron Will, and Grace-Touched's Stress substitution. Armor clearing and
+  hostile forced marks continue to work.
 
 **Frenzied is a condition, and that was the batch's correction.** *Frenzy* was
 planned as a per-fight token on the holder, which would have worked; the user's
@@ -1846,13 +1848,11 @@ first condition on a PC that carries no ender at all: "until there are no more
 adversaries within sight" is the whole fight in a simulator where a fight ends
 with the field cleared either way.
 
-**Frenzy's +8 Severe threshold is expressed as a band rather than as a number.**
-Nothing reads a PC's thresholds through a hook - a sheet carries them resolved,
-and every reader assumes a resolved value does not move mid-fight - so the card
-registers on `severity_response` and takes one HP off a hit that lands inside the
-window the bonus opens. That is exactly equivalent for the damage pipeline and
-invisible to everything else, which is declared as a gap: Get Back Up's trigger
-and Rune Ward's arithmetic both still see the printed number.
+**Frenzy's +8 is a temporary bonus to the effective Severe threshold**, shared
+by damage resolution, forecasts, and effects such as Get Back Up and Rune Ward
+([#71](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/71)). The
+Character Sheet remains read-only. Eldritch Flesh and Reinforced still apply
+in their own windows.
 
 **Breaking Blow is Chokehold's shape at four times the size.** Both mark a
 creature and pay out on whoever hits it next, and both therefore need

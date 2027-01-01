@@ -84,7 +84,6 @@ from content.conditions import (
 )
 from content.damage_types import DamageType, rolled_damage_type
 from content.registry import (
-    DamageTrigger,
     character_sheet_effect,
     insignificant_combat_effect,
     movement_effect,
@@ -96,7 +95,6 @@ from content.registry import (
     adversary_target_override,
     ally_on_roll,
     condition_refusal,
-    damage_bonus,
     death_move_ward,
     extra_damage,
     free,
@@ -110,7 +108,9 @@ from content.registry import (
     out_of_combat_ability,
     reroll,
     severity_response,
+    weapon_hit_bonus,
 )
+from content.names import canonical
 from content.party import is_party_pc
 from content.spellcast import trait_action_roll
 from content.pc_attacks import PCAttack
@@ -146,16 +146,8 @@ insignificant_combat_effect(
 )
 
 
-@damage_bonus(
-    "Body Basher",
-    projection=True,
-    trigger=DamageTrigger.WEAPON_HIT,
-    unmodelled=[
-        "The Melee-only restriction - weapon range bands aren't recorded "
-        "anywhere, so this applies to any weapon the holder is carrying",
-    ],
-)
-def body_basher(attacker: Holder, target, fight: Fight) -> int:
+@weapon_hit_bonus("Body Basher")
+def body_basher(attacker: Holder, weapon) -> int:
     """Body Basher (Valor, level 2).
 
     SRD: on a successful attack using a weapon with a Melee range, gain a bonus
@@ -164,11 +156,9 @@ def body_basher(attacker: Holder, target, fight: Fight) -> int:
     Applied before the target's thresholds are consulted, so it can change how
     many HP the hit marks rather than only the number printed - which is the
     whole reason it's a damage bonus hook rather than something bolted on after.
-
-    The Melee restriction isn't enforced, and that's declared above. It happens
-    to be correct for the only holder so far (a Greatsword is Melee), but it
-    would quietly overstate a Body Basher on a bow.
     """
+    if canonical(weapon.range) != canonical(Range.MELEE.value):
+        return 0
     return max(attacker.traits["strength"], 0)
 
 
@@ -933,7 +923,7 @@ def shrug_it_off(
     """
     if fight is None or fight.token_count(holder, SHRUG_IT_OFF_VAULTED):
         return hp_to_mark
-    if amount < holder.severe_threshold:
+    if amount < holder.effective_severe_threshold:
         return hp_to_mark
     if hp_to_mark <= 0:
         return hp_to_mark  # armor already took it to nothing; don't buy nothing
