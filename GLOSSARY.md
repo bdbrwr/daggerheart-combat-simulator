@@ -100,9 +100,9 @@ An outcome in which every PC dies. It is not the same as a party defeat in
 which all PCs are unconscious.
 
 **Death move**:
-The move a PC makes when they mark their last unmarked Hit Point, unless an
-effect prevents the move. Making a **Death move** does not necessarily mean
-the PC dies.
+The move a PC makes when they mark their last unmarked Hit Point or an effect
+directly requires it, unless another effect prevents the move. Making a
+**Death move** does not necessarily mean the PC dies.
 
 **Barely survived**:
 A PC ended the **Session** with exactly one unmarked Hit Point and no unmarked

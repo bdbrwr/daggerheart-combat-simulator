@@ -72,6 +72,7 @@ from content.registry import (
     total_damage_bonus,
     total_difficulty_bonus,
     total_evasion_bonus,
+    total_extra_damage,
     total_instance_dice,
 )
 from content.spellcast import target_disadvantage
@@ -181,6 +182,11 @@ class Adversary:
 
     hp_marked: int = 0
     stress_marked: int = 0
+    # None before the first full track, otherwise whether that moment allowed
+    # a Reaction. Clearing Stress cannot recreate that first trigger.
+    first_stress_fill_allows_reaction: bool | None = field(
+        default=None, init=False, repr=False, compare=False,
+    )
 
     # What content has added to (or taken off) this combatant's Difficulty during
     # the fight. `difficulty` above is the *effective* number and always has been -
@@ -422,7 +428,10 @@ class Adversary:
             else 0
         )
         return roll_damage(
-            dice_groups=self.damage_dice if dice is None else dice,
+            dice_groups=[
+                *(self.damage_dice if dice is None else dice),
+                *total_extra_damage(self, target, attack_roll, fight),
+            ],
             modifier=(self.damage_modifier if modifier is None else modifier) + bonus,
             is_critical=attack_roll is not None and attack_roll.is_critical,
         )
@@ -944,7 +953,7 @@ class Adversary:
 
         free = self.stress_max - self.stress_marked
         was_defeated = self.is_defeated
-        self.stress_marked = min(self.stress_marked + amount, self.stress_max)
+        self._mark_available_stress(min(amount, free), fight)
         if amount > free:
             self.mark_hp(1)
 
@@ -1039,12 +1048,17 @@ class Adversary:
         """
         return self.hp_unmarked - amount >= 1
 
-    def spend_stress(self, amount: int = 1) -> bool:
+    def spend_stress(self, amount: int = 1, fight=None) -> bool:
         """Pay a feature's Stress cost; return whether it went through."""
         if not self.can_spend_stress(amount):
             return False
-        self.stress_marked += amount
+        self._mark_available_stress(amount, fight)
         return True
+
+    def _mark_available_stress(self, amount: int, fight) -> None:
+        self.stress_marked += amount
+        if amount > 0 and self.stress_unmarked == 0 and self.first_stress_fill_allows_reaction is None:
+            self.first_stress_fill_allows_reaction = fight is None or not fight.cannot_react(self)
 
     @property
     def is_vulnerable(self) -> bool:

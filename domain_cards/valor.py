@@ -1134,7 +1134,7 @@ UNBREAKABLE_DIE = 6
 UNBREAKABLE_VAULTED = "Unbreakable vaulted"
 
 
-@death_move_ward(UNBREAKABLE)
+@death_move_ward(UNBREAKABLE, requires_last_hp=True)
 def unbreakable(holder: Holder, target, fight: Fight) -> bool:
     """Unbreakable (Valor, level 10). The death move that turns into a recovery.
 

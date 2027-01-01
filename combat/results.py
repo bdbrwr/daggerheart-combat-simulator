@@ -100,6 +100,7 @@ class AttackResult:
     incoming_attack: "IncomingAttack | None" = None
     resolution_dispatched: bool = False
     damage_roll_targets: tuple[object, ...] | None = None
+    action_effects_applied: bool = False
 
     @property
     def copyable_hit(self) -> AttackDamage | None:

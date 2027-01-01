@@ -49,14 +49,17 @@ from content.aoe import (
     targets_reached,
 )
 from content.attack_preview import AttackPreview
-from content.attack_targets import AttackObject, adversary_area_targets
+from content.attack_targets import AttackObject, adversary_area_targets, exposed_pcs, targetable_pcs
 from content.conditions import (
+    AFTER_PC_ACTION,
+    AFTER_PARTY_VICTORY,
     BEFORE_AN_ACTION_ROLL,
     COVERED_IN_SPIDERS,
     ENCHANTED,
     ENVENOMATED,
     EXHAUSTED,
     HIDDEN,
+    ON_ROLL_WITH_HOPE,
     PINNED,
     POISONED,
     RESTRAINED,
@@ -68,6 +71,7 @@ from content.conditions import (
     WEAPON_STUCK,
     WHEN_THEY_ACT,
     Condition,
+    ConditionApplication,
     until_they_clear_hp,
     until_they_take_damage,
     when_they_act,
@@ -110,6 +114,7 @@ from content.registry import (
     deals_direct_damage,
     difficulty_bonus,
     direct_damage,
+    extra_damage,
     feature_parameter,
     force_adversary_reroll,
     force_adversary_damage_reroll,
@@ -1148,7 +1153,7 @@ DEATH_QUAKE = qualified(ADVERSARY, "Death Quake")
 @on_defeated(DEATH_QUAKE)
 @adversary_reaction
 def death_quake(adversary, defeat, fight) -> None:
-    """When this adversary marks their last HP, explode for 1d12+2 at Very Close.
+    """When the holder marks their last HP, resolve their printed Death Quake.
 
     SRD: "When the Construct marks their last HP, the magic powering them ruptures
     in an explosion of force. Make an attack with advantage against all targets
@@ -1166,6 +1171,10 @@ def death_quake(adversary, defeat, fight) -> None:
     something, so a party that focuses it down takes the blast at exactly the
     moment they thought the fight was won.
     """
+    if canonical(feature_parameter(adversary, DEATH_QUAKE) or "") == canonical("Battle Box"):
+        _battle_box_death_quake(adversary, fight)
+        return
+
     caught = adversary_area_targets(Range.VERY_CLOSE, fight)
     if not caught:
         return
@@ -4145,6 +4154,264 @@ def deadly_shot(adversary, target, fight: Fight):
     adversary.spend_stress(1)
     fight.note(f"{adversary.name} looses a deadly shot at {target.name}")
     return result
+
+
+# --- Tier 2: Basilisk through Berserker Initiate -----------------------------
+
+PETRIFY = qualified(ADVERSARY, "Petrify")
+CRONCH = qualified(ADVERSARY, "CRONCH!")
+STIFF = "Stiff"
+PETRIFIED = "Petrified"
+
+
+def _pcs_in_range(band: Range, pcs: list) -> list:
+    """Draw reach before a feature filters its eligible targets."""
+    count = targets_reached(band, len(pcs))
+    return pcs if count == len(pcs) else random.sample(pcs, count)
+
+
+def _stiff_stress(holder, fight, moment):
+    if moment == AFTER_PC_ACTION:
+        holder.mark_stress(1, fight)
+
+
+def _saliva_cure(source):
+    def cured(holder, fight, moment):
+        if moment != AFTER_PARTY_VICTORY or not source.is_defeated:
+            return False
+        if not any(pc is not holder and not fight.has_condition(pc, PETRIFIED)
+                   for pc in fight.conscious_party):
+            return False
+        fight.note(f"An ally treats {holder.name} with {source.name} saliva")
+        return True
+
+    return cured
+
+
+@action(PETRIFY)
+def petrify(adversary, target, fight: Fight):
+    if fight is None or not fight.fear:
+        return None
+    caught = [pc for pc in _pcs_in_range(Range.FAR, targetable_pcs(fight))
+              if not fight.has_condition(pc, PETRIFIED)]
+    if not caught:
+        return None
+    stiff = [pc for pc in caught if fight.has_condition(pc, STIFF)]
+    target = random.choice(stiff or caught)
+    fight.spend_fear()
+    roll = _reaction_roll(target, "instinct", adversary.difficulty, fight, source=adversary)
+    fight.note(f"{adversary.name} fixes its gaze on {target.name} (Petrify)")
+    if not roll.is_success:
+        if fight.has_condition(target, STIFF):
+            fight.apply_condition(target, Condition(
+                PETRIFIED, source=adversary, end=_saliva_cure(adversary),
+                prevents_action=True, prevents_contesting_fight=True, requires_specific_cure=True,
+                persists_after_fight=True,
+            ))
+            if fight.has_condition(target, PETRIFIED):
+                fight.clear_condition(target, STIFF)
+                fight.note(f"{target.name} becomes Petrified")
+        else:
+            fight.apply_condition(target, Condition(
+                STIFF, source=adversary, effect=_stiff_stress,
+                persists_after_fight=True, release_on_source_exit=False,
+            ))
+            if fight.has_condition(target, STIFF):
+                fight.note(f"{target.name} becomes Stiff")
+    elif not roll.is_critical:
+        target.mark_stress(1, fight)
+    return AttackResult(None, None)
+
+
+@on_defeated(PETRIFY)
+def basilisk_defeat_ends_stiff(adversary, defeat, fight: Fight):
+    for pc in fight.party:
+        if (stiff := fight.condition_on(pc, STIFF)) is not None and stiff.source is adversary:
+            fight.clear_condition(pc, STIFF)
+            fight.note(f"{pc.name} is no longer Stiff")
+
+
+@action(CRONCH)
+def cronch(adversary, target, fight: Fight):
+    if fight is None or not adversary.will_spend_stress(1):
+        return None
+    prey = [pc for pc in _pcs_in_range(Range.MELEE, targetable_pcs(fight))
+            if fight.has_condition(pc, PETRIFIED)]
+    if not prey:
+        return None
+    target = random.choice(prey)
+    adversary.spend_stress(fight=fight)
+    fight.note(f"{adversary.name} forces {target.name} to make a death move (CRONCH!)")
+    target.make_death_move(fight)
+    return AttackResult(None, None)
+
+
+OVERCHARGE = qualified(ADVERSARY, "Overcharge")
+RANDOMIZED_TACTICS = qualified(ADVERSARY, "Randomized Tactics")
+STUNNING_CLAP = "Stunning Clap"
+
+
+@extra_damage(OVERCHARGE)
+@adversary_reaction
+def overcharge(adversary, target, roll, fight: Fight):
+    """Spend on the landed attack's dice pool, once for a shared damage roll."""
+    if fight is None or not adversary.spend_stress(fight=fight):
+        return []
+    fight.gain_fear()
+    fight.note(f"{adversary.name} Overcharges (+1d6 damage, gains 1 Fear)")
+    return [DiceGroup(1, 6)]
+
+
+def _box_save_damage(adversary, targets, trait, dice, modifier, fight, *, direct=False, magical=False):
+    if not targets:
+        return AttackResult(None, None)
+
+    damage = roll_damage(dice_groups=[dice], modifier=modifier)
+    if magical and MagicalEffect(adversary).interrupted(
+        fight, ((pc, damage.total) for pc in targets), DamageType.MAGIC,
+    ):
+        return AttackResult(None, None, interrupted=True)
+
+    failed = [
+        pc for pc in targets if not _reaction_roll(pc, trait, adversary.difficulty, fight).is_success
+    ]
+    if not failed:
+        return AttackResult(None, None)
+
+    damage = force_adversary_damage_reroll(adversary, damage, failed, fight, DamageType.MAGIC)
+    for pc in failed:
+        pc.take_damage(damage.total, fight, direct=direct, damage_type=DamageType.MAGIC)
+        fight.note(f"{pc.name} takes {damage.total} {'direct ' if direct else ''}magic damage")
+    return AttackResult(None, damage)
+
+
+def _battle_box_death_quake(adversary, fight: Fight):
+    caught = targets_in_area(Range.CLOSE, fight.conscious_party)
+    fight.note(f"{adversary.name} ruptures (Death Quake)")
+    _box_save_damage(adversary, caught, "instinct", DiceGroup(2, 8), 1, fight, magical=True)
+
+
+def _box_vulnerability(adversary, pc, fight, move, *, end=None):
+    fight.apply_condition(pc, Condition(
+        VULNERABLE, end=end, source=adversary, application_key=ConditionApplication(move, id(adversary)),
+        release_on_source_exit=False,
+    ))
+
+
+def _until_roll_with_hope(holder, fight, moment):
+    return moment == ON_ROLL_WITH_HOPE
+
+
+@on_defeated(RANDOMIZED_TACTICS)
+def battle_box_defeat_ends_clap(adversary, defeat, fight: Fight):
+    for pc in fight.party:
+        fight.clear_condition(pc, ConditionApplication(STUNNING_CLAP, id(adversary)))
+
+
+@action(RANDOMIZED_TACTICS, attack_target="mixed")
+def randomized_tactics(adversary, target, fight: Fight, *, aim_attack=None, aim_effect=None):
+    from combat.policy import adversary_attack_advantage
+
+    if fight is None or not adversary.will_spend_stress(1):
+        return None
+
+    adversary.spend_stress(fight=fight)
+    face = random.randint(1, 6)
+    moves = ("Mana Beam", "Fire Jets", "Trample", "Shocking Gas", STUNNING_CLAP, "Psionic Whine")
+    move = moves[face - 1]
+    fight.note(f"{adversary.name} uses {move} (Randomized Tactics)")
+
+    if face == 1:  # Mana Beam
+        caught = _pcs_in_range(Range.FAR, exposed_pcs(fight))
+        if not caught:
+            return AttackResult(None, None)
+        aimed = aim_attack() if aim_attack is not None else target
+        victim = aimed if any(aimed is pc for pc in caught) else random.choice(caught)
+        return adversary.attack(
+            victim, adversary_attack_advantage(adversary, victim, fight), fight,
+            damage_dice=[DiceGroup(2, 10)], damage_modifier=2, damage_type=DamageType.MAGIC,
+        )
+
+    if face in (2, 3):
+        caught = adversary_area_targets(Range.CLOSE, fight, include_cloaked=False)
+    else:
+        band = Range.VERY_CLOSE if face == 5 else Range.CLOSE
+        caught = targets_in_area(band, fight.conscious_party)
+    if not caught:
+        return AttackResult(None, None)
+
+    match face:
+        case 2 | 3:  # Fire Jets and Trample
+            result, hits = adversary.area_attack(
+                caught, adversary_attack_advantage(adversary, caught[0], fight), fight,
+                damage_dice=[DiceGroup(2, 8) if face == 2 else DiceGroup(1, 6)],
+                damage_modifier=0 if face == 2 else 5, damage_type=DamageType.PHYSICAL,
+                defer_miss_reactions=True,
+            )
+            if face == 3:
+                for pc in hits:
+                    _box_vulnerability(adversary, pc, fight, move, end=_until_roll_with_hope)
+            return result
+        case 4:  # Shocking Gas
+            for pc in caught:
+                if not _reaction_roll(pc, "finesse", adversary.difficulty, fight).is_success:
+                    pc.mark_stress(3, fight)
+        case 5:  # Stunning Clap
+            for pc in caught:
+                if not _reaction_roll(pc, "strength", adversary.difficulty, fight).is_success:
+                    _box_vulnerability(adversary, pc, fight, move)
+        case 6:  # Psionic Whine
+            return _box_save_damage(adversary, caught, "presence", DiceGroup(2, 4), 9, fight, direct=True)
+    return AttackResult(None, None)
+
+
+PACK_FURY = qualified(ADVERSARY, "Pack Fury")
+BARK_AT_THE_MOON = qualified(ADVERSARY, "Bark at the Moon")
+BERSERKER_RAGE = qualified(ADVERSARY, "Berserker Rage")
+
+
+@attack_roll_bonus(PACK_FURY)
+def pack_fury(adversary, target, fight: Fight) -> int:
+    if fight is None:
+        return 0
+    reached = targets_reached(Range.VERY_CLOSE, len(fight.living_adversaries))
+    return max(0, reached - 1)  # The attacker occupies a place but grants no bonus.
+
+
+@action(BARK_AT_THE_MOON)
+def bark_at_the_moon(adversary, target, fight: Fight):
+    if fight is None or not fight.fear or fight.token_count(adversary, BARK_AT_THE_MOON):
+        return None
+
+    allies = [ally for ally in fight.living_adversaries if ally is not adversary]
+    caught = random.sample(allies, targets_reached(Range.CLOSE, len(allies)))
+    if not any(ally.hp_marked and ally.stress_marked for ally in caught):
+        return None
+
+    fight.spend_fear()
+    fight.set_token(adversary, BARK_AT_THE_MOON, 1)
+    for ally in caught:
+        ally.clear_hp(1)
+        ally.clear_stress(1)
+    fight.note(f"{adversary.name} restores {len(caught)} ally/allies (Bark at the Moon)")
+    return AttackResult(None, None)
+
+
+def _rage_bonus(adversary) -> int:
+    if not adversary.first_stress_fill_allows_reaction:
+        return 0
+    parameter = feature_parameter(adversary, BERSERKER_RAGE)
+    return int(parameter) if parameter and parameter.isdecimal() else 0
+
+
+def _preview_berserker_rage(adversary, target, fight, stress_available, checks_advantage):
+    return _rage_bonus(adversary), 0
+
+
+@damage_bonus(BERSERKER_RAGE, preview=_preview_berserker_rage)
+def berserker_rage(adversary, target, fight: Fight) -> int:
+    """The first final Stress mark grants a bonus for the rest of the Fight."""
+    return _rage_bonus(adversary)
 
 
 # --- Tier 2: Archer Squadron through Banshee ---------------------------------

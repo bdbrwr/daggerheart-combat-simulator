@@ -991,8 +991,9 @@ def restoration(caster: Holder, fight: Fight) -> bool:
     "any number" is what lets a *second* touch happen next spotlight.
 
     SIMULATION RULE - policy, ruled. The condition clause is read at the card's
-    flat price for **any** condition rather than only Vulnerable, which is the
-    user's ruling and the simpler rule: a token clears one. Which of the three
+    flat price for **any** ordinarily clearable affliction rather than only
+    Vulnerable: a token clears one. A condition with an exclusive cure, such
+    as Petrified, is not eligible. Which of the three
     kinds of touch happens is picked at random among those that would do
     something, the standing rule for a choice with no policy of its own - so
     nothing here scores a Vulnerable against a marked Hit Point.
@@ -1093,7 +1094,7 @@ def _afflictions(pc: Holder, fight: Fight) -> list:
     return [
         condition
         for condition in fight.conditions_on(pc)
-        if not any(condition.source is ally for ally in party)
+        if not condition.requires_specific_cure and not any(condition.source is ally for ally in party)
     ]
 
 

@@ -42,7 +42,7 @@ from dataclasses import replace
 
 from combat.results import AttackResult
 from content.aoe import Range, targets_in_area
-from content.conditions import VULNERABLE, Condition, when_the_gm_pays
+from content.conditions import AFTER_PC_ACTION, VULNERABLE, Condition, when_the_gm_pays
 from content.damage_types import DamageType, includes
 from content.offense import DamageOffer
 from content.grimoire import FeatureSet
@@ -50,6 +50,7 @@ from content.party import in_trouble
 from content.registry import (
     apply_ally_on_hit,
     apply_attack_missed,
+    apply_final_party_roll,
     apply_final_spellcast,
     Fight,
     Holder,
@@ -517,14 +518,18 @@ def _press_the_advantage(
     if fight.cannot_swing(ranger):
         return commanded
 
-    apply_on_roll(ranger, commanded.attack_roll, fight)
-    ranger.gain_hope(1)
-
     swung = getattr(ranger, "equipped_primary_weapon", None)
     if swung is None:
         return commanded
 
     commit_move_before_followup(ranger, fight)
+    fight.apply_condition_effects(ranger, AFTER_PC_ACTION)
+    if not ranger.is_conscious:
+        return replace(commanded, action_effects_applied=True)
+
+    apply_final_party_roll(ranger, commanded.attack_roll, fight)
+    apply_on_roll(ranger, commanded.attack_roll, fight)
+    ranger.gain_hope(1)
     apply_ally_on_hit(ranger, target, commanded, fight, copies_only=True)
     fight.note(f"{ranger.name} presses the companion's advantage")
     return attack_with_holder_preparation(
