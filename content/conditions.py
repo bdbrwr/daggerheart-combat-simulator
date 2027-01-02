@@ -394,6 +394,9 @@ DISTRACTED = "Distracted"
 # fire. The same vocabulary serves both, so a condition that costs something at a
 # particular moment and one that ends at a particular moment are written alike.
 WHEN_THEY_ACT = "when they act"
+AFTER_PC_ACTION = "after a PC action"
+AFTER_PARTY_VICTORY = "after party victory"
+ON_ROLL_WITH_HOPE = "on a roll with Hope"
 ON_A_GM_TURN = "on a GM turn"
 BEFORE_AN_ACTION_ROLL = "before an action roll"
 
@@ -403,6 +406,17 @@ BEFORE_AN_ACTION_ROLL = "before an action roll"
 # breaks on the one spent swinging - and nothing else in the loop could tell the
 # two apart from inside a condition.
 WHEN_THEY_ATTACK = "when they attack"
+
+
+@dataclass(frozen=True)
+class ConditionApplication:
+    """Identity of one source's application of an independently ending effect."""
+
+    effect: str
+    source_id: int
+
+
+type ConditionKey = str | ConditionApplication
 
 
 @dataclass(frozen=True)
@@ -494,6 +508,17 @@ class Condition:
     # weight the Green Ooze's `Slow` carries.
     prevents_action: bool = False
 
+    # Unlike temporary action denial, this leaves the PC unable to contest the
+    # fight even if still conscious.
+    prevents_contesting_fight: bool = False
+    requires_specific_cure: bool = False
+    persists_after_fight: bool = False
+    release_on_source_exit: bool = True
+
+    # Opt-in identity for applications that must not replace one another.
+    # The name still identifies the effect and is used in play-by-play.
+    application_key: ConditionApplication | None = None
+
     # Separate from actions: Silenced can block an activation without blocking
     # Reaction features. This does not prevent making a required Reaction Roll.
     prevents_reaction: bool = False
@@ -524,6 +549,10 @@ class Condition:
     # The armor ban prevents voluntary spending, not forced marks or clearing.
     denies_armor: bool = False
     severe_threshold_bonus: int = 0
+
+    @property
+    def key(self) -> ConditionKey:
+        return self.name if self.application_key is None else self.application_key
 
     def ended_by_healing(self, holder) -> bool:
         return (

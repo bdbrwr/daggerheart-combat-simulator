@@ -78,8 +78,9 @@ from content.attack_targets import (
     adversary_area_targets,
     exposed_pcs,
     focus_fire_target,
+    targetable_pcs,
 )
-from content.conditions import BEFORE_AN_ACTION_ROLL, VULNERABLE
+from content.conditions import AFTER_PC_ACTION, BEFORE_AN_ACTION_ROLL, VULNERABLE
 from content.help import help_with_roll
 from content.incoming import finish_adversary_attack
 from content.names import canonical
@@ -222,25 +223,6 @@ def _choose_adversary_target(adversary, state, standing, objects=(), *, preferre
     return standing[0]
 
 
-def _targetable(state: FightState) -> list[PlayerCharacter]:
-    """The conscious PCs an adversary is allowed to aim at.
-
-    SIMULATION RULE - simplification. **A cloak protects an individual, not the
-    party.** When every conscious PC is out of reach the whole list is handed back
-    rather than nothing, so the adversary swings at somebody anyway. The
-    alternative - an activation that finds nobody and is spent on air - would make
-    one card, held by one PC in a party of one, a total defence; and it would need
-    a rule for what an adversary does with a spotlight it cannot use, which
-    nothing in the loop has. Declared as a gap where the content registers.
-
-    In a party of the size this simulator is built around the fallback is
-    unreachable, since cloaking every PC at once is not something any card does.
-    """
-    conscious = state.conscious_party
-    unseen = [pc for pc in conscious if not state.cannot_be_targeted(pc)]
-    return unseen or conscious
-
-
 def _shield(
     target: PlayerCharacter, state: FightState, *, attack: bool = True,
     attacker: Adversary | None = None,
@@ -278,10 +260,18 @@ def take_pc_turn(pc: PlayerCharacter, state: FightState) -> AttackResult | None:
     """
     target = choose_pc_target(state, pc)
     _use_free_actions(pc, state, roll_to_follow=target is not None)
-
-    if target is None:
+    if target is None or not pc.is_conscious:
         return None
 
+    result = _resolve_rolled_action(pc, target, state)
+    if result is not None and not result.action_effects_applied:
+        for actor, _ in result.tag_team_rolls or ((pc, None),):
+            state.apply_condition_effects(actor, AFTER_PC_ACTION)
+    return result
+
+
+def _resolve_rolled_action(pc, target, state):
+    """Resolve the action that closes the spotlight, including a possible rescind."""
     offer = available_move_rescind(pc, state)
     if offer is None:
         return _make_the_roll(pc, target, state)
@@ -711,7 +701,7 @@ def _resolve_adversary_action(
     def aim_effect():
         nonlocal effect_target
         if effect_target is None:
-            pc = _choose_adversary_target(adversary, state, _targetable(state))
+            pc = _choose_adversary_target(adversary, state, targetable_pcs(state))
             if pc is not None:
                 effect_target = _shield(pc, state, attack=False)
         return effect_target
@@ -801,9 +791,12 @@ def _finish_adversary_action(
     result: AttackResult, state: FightState,
 ) -> AttackResult:
     """Report the action and offer its reactions after the substitution expires."""
+    incoming = result.incoming_attack
+    if incoming is not None and result.area_misses is None and len(incoming.targets) == 1:
+        # A feature can select a target after the spotlight's initial choice.
+        target = incoming.targets[0]
     finish_adversary_attack(adversary, target, result, state)
 
-    incoming = result.incoming_attack
     if incoming is not None:
         for announced in incoming.targets:
             if not isinstance(announced, AttackObject):

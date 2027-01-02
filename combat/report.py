@@ -67,9 +67,10 @@ class CombatantState:
     hope_at_start: int = 0
     hope_gained: int = 0
     hope_spent: int = 0
+    persistent_conditions: tuple[str, ...] = ()
 
     @classmethod
-    def of(cls, pc) -> "CombatantState":
+    def of(cls, pc, *, persistent_conditions=()) -> "CombatantState":
         """A snapshot of `pc` exactly as they are now."""
         return cls(
             name=pc.name,
@@ -86,6 +87,7 @@ class CombatantState:
             hope_at_start=pc.hope_at_start,
             hope_gained=pc.hope_gained,
             hope_spent=pc.hope_spent,
+            persistent_conditions=persistent_conditions,
         )
 
 
@@ -111,6 +113,7 @@ class FightResult:
     scars_gained: int
 
     log: list[str] = field(default_factory=list)
+    persistent_conditions: dict[int, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def party_size(self) -> int:
@@ -124,7 +127,10 @@ class FightResult:
         describes. The simulation layer copies it into its own record, which is
         where it has to survive the party being dropped.
         """
-        return tuple(CombatantState.of(pc) for pc in self.party)
+        return tuple(
+            CombatantState.of(pc, persistent_conditions=self.persistent_conditions.get(index, ()))
+            for index, pc in enumerate(self.party)
+        )
 
     @property
     def death_moves(self) -> int:

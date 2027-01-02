@@ -35,7 +35,7 @@ from content import (
     soften_damage,
 )
 from content.damage_types import damage_type_named, reduced
-from content.conditions import Condition
+from content.conditions import Condition, ConditionKey
 from content.names import CONSUMABLE, qualified
 from content.registry import (
     ArmorSlotPolicy, apply_incoming_attack_hp, damage_defense, prevents_incoming_attack_damage,
@@ -134,7 +134,7 @@ class PlayerCharacter:
     stress_marked: int = 0
     hope_marked: int = 0
     armor_marked: int = 0
-    _damage_conditions: dict[str, Condition] = field(
+    _damage_conditions: dict[ConditionKey, Condition] = field(
         default_factory=dict, init=False, repr=False, compare=False,
     )
 
@@ -572,7 +572,7 @@ class PlayerCharacter:
         """Armor Slots still free - the inverse of `armor_marked`."""
         return self.armor_max - self.armor_marked
 
-    def set_damage_condition(self, name: str, condition: Condition | None) -> None:
+    def set_damage_condition(self, name: ConditionKey, condition: Condition | None) -> None:
         """Track standing damage modifiers when the Fight applies or clears a condition."""
         if condition is not None and (condition.denies_armor or condition.severe_threshold_bonus):
             self._damage_conditions[name] = condition
@@ -818,10 +818,14 @@ class PlayerCharacter:
         if incoming_attack is not None and marked:
             incoming_attack.record_hp_marked(self)
         if self.hp_marked >= self.hp_max and not self.unconscious:
-            if not death_move_prevented(self, fight):
-                self.avoid_death()
+            self.make_death_move(fight, last_hp_marked=True)
         if incoming_attack is not None:
             apply_incoming_attack_hp(self, marked, fight)
+
+    def make_death_move(self, fight=None, *, last_hp_marked=False) -> None:
+        """Resolve a death move without modifying or transferring any HP marks."""
+        if self.is_conscious and not death_move_prevented(self, fight, last_hp_marked=last_hp_marked):
+            self.avoid_death()
 
     def avoid_death(self) -> bool:
         """Take the Avoid Death death move; return whether it left a scar.

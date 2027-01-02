@@ -41,7 +41,13 @@ from content import (
     fear_is_converted,
     spotlights_while_defeated,
 )
-from content.conditions import ON_A_GM_TURN, WHEN_THEY_ACT, WHEN_THEY_ATTACK
+from content.conditions import (
+    AFTER_PARTY_VICTORY,
+    ON_A_GM_TURN,
+    ON_ROLL_WITH_HOPE,
+    WHEN_THEY_ACT,
+    WHEN_THEY_ATTACK,
+)
 from dice.duality import DualityOutcome
 
 # Safety net for a matchup that can't resolve - PCs who can't beat a
@@ -81,6 +87,10 @@ def run_fight(encounter, logging: bool = False) -> FightResult:
 
     outcome = _resolve(state)
 
+    if outcome is FightOutcome.PARTY_VICTORY:
+        for pc in party:
+            state.expire_conditions(pc, AFTER_PARTY_VICTORY, narrate=True)
+
     state.note(f"Fight ends: {outcome.value}")
     return FightResult(
         encounter_name=encounter.name,
@@ -96,6 +106,10 @@ def run_fight(encounter, logging: bool = False) -> FightResult:
         unconscious_pcs=sum(1 for pc in party if not pc.is_conscious),
         scars_gained=sum(pc.scars for pc in party),
         log=state.log,
+        persistent_conditions={
+            index: conditions for index, pc in enumerate(party)
+            if (conditions := tuple(c.name for c in state.conditions_on(pc) if c.persists_after_fight))
+        },
     )
 
 
@@ -116,10 +130,10 @@ def _resolve(state: FightState) -> FightOutcome:
 
 
 def _check_finished(state: FightState) -> FightOutcome | None:
-    """Victory when every adversary is down, defeat when every PC is.
+    """Victory when every adversary is down, defeat when no PC can contest it.
 
-    Defeat is "everyone unconscious", not "everyone dead" - simulated PCs
-    always take Avoid Death, so a party is beaten when nobody is left standing.
+    A PC who is conscious but unable to contest the fight need not be down.
+    Temporary action denial does not qualify.
 
     **There is deliberately no third ending.** Spotting the point where the rest
     of a fight is a formality - every adversary that could still threaten the
@@ -136,7 +150,7 @@ def _check_finished(state: FightState) -> FightOutcome | None:
     """
     if state.adversaries_are_cleared:
         return FightOutcome.PARTY_VICTORY
-    if state.party_is_down:
+    if state.party_is_defeated:
         return FightOutcome.PARTY_DEFEAT
     return None
 
@@ -217,6 +231,8 @@ def _take_pc_spotlight(state: FightState) -> None:
         apply_final_party_roll(pc, roll, state)
     if result.tag_team_rolls:
         for actor, personal in result.tag_team_rolls:
+            if actor is not pc and roll.outcome is DualityOutcome.HOPE:
+                state.expire_conditions(actor, ON_ROLL_WITH_HOPE, narrate=True)
             applied = replace(
                 roll, trait=personal.trait, is_spellcast=personal.is_spellcast,
                 spell_domain=personal.spell_domain,
@@ -420,7 +436,7 @@ def _take_gm_turn(state: FightState) -> None:
         state.apply_condition_effects(adversary, WHEN_THEY_ACT)
         state.expire_conditions(adversary, WHEN_THEY_ACT, narrate=True)
 
-        if state.party_is_down:
+        if state.party_is_defeated:
             break
 
     state.spotlight = Side.PCS

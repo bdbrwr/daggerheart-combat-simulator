@@ -30,13 +30,14 @@ from enum import Enum
 from typing import Callable, Iterable, Literal, NamedTuple, Protocol
 
 from content.attack_targets import AttackObject
+from content.conditions import AFTER_PC_ACTION, ON_ROLL_WITH_HOPE, ConditionKey
 from content.damage_types import IMMUNE, DamageDefense, DamageType, strongest, types_in
 from content.names import base_name, canonical, parameter
 from content.rolls import defer_failed_spellcast, is_tag_team_roll
 from content.attack_preview import AttackPreview
 from dice.common import AdvantageState, combined
 from dice.damage import mean_damage, roll_damage
-from dice.duality import HopeDie
+from dice.duality import DualityOutcome, HopeDie
 
 # Packages holding content definitions. Adding a content type is adding a line
 # here plus the package; nothing else in the codebase changes.
@@ -235,7 +236,9 @@ class Fight(Protocol):
     def cannot_react(self, holder) -> bool: ...
     def condition_on(self, holder, name: str): ...
     def conditions_on(self, holder) -> list: ...
-    def clear_condition(self, holder, name: str) -> None: ...
+    def clear_condition(self, holder, name: ConditionKey) -> None: ...
+    def expire_conditions(self, holder, moment: str, *, narrate: bool = False) -> list[str]: ...
+    def apply_condition_effects(self, holder, moment: str) -> None: ...
     def finish_action_roll(self, holder) -> None: ...
     def summon(self, adversary) -> None: ...
     def summon_ally(self, combatant) -> None: ...
@@ -1778,7 +1781,7 @@ def on_weapon_attack_attempt(name: str):
     return _register_hook(_weapon_attack_attempts, name, ())
 
 
-def death_move_ward(name: str, unmodelled: Iterable[str] = ()):
+def death_move_ward(name: str, unmodelled: Iterable[str] = (), *, requires_last_hp=False):
     """Register party content that can stop a PC's death move happening at all.
 
     Signature: `(holder, target, fight) -> bool` - True if the death move is
@@ -1791,9 +1794,10 @@ def death_move_ward(name: str, unmodelled: Iterable[str] = ()):
     says the target "clears a Hit Point instead", so the card does the clearing
     before returning True. This hook only decides whether `avoid_death` runs.
 
-    Asked at the moment the last HP is marked and before the death move is taken,
-    which makes **being asked the commitment** - a card here has a trigger that
-    has genuinely happened, so it may spend its ward on the spot.
+    Asked before a death move, whether the last HP was marked or a feature
+    forced the move directly. Set `requires_last_hp` for the narrower trigger.
+    Being asked means the trigger has genuinely happened: a card may spend its
+    ward on the spot.
 
     `fight` may be None, and content should decline on it. That is not a
     formality: HP is marked from several places and only some of them carry a
@@ -1801,7 +1805,13 @@ def death_move_ward(name: str, unmodelled: Iterable[str] = ()):
     one would raise on the paths that don't.
     """
 
-    return _register_hook(_death_move_wards, name, unmodelled)
+    register = _register_hook(_death_move_wards, name, unmodelled)
+
+    def decorate(handler):
+        handler.requires_last_hp = requires_last_hp
+        return register(handler)
+
+    return decorate
 
 
 def adversary_attack_disadvantage(name: str, unmodelled: Iterable[str] = ()):
@@ -2824,6 +2834,8 @@ def apply_final_party_roll(roller, roll, fight, *, reaction=False):
         return
     if not reaction:
         fight.observe_spotlight_hazard_roll(roll)
+        if roll.outcome is DualityOutcome.HOPE:
+            fight.expire_conditions(roller, ON_ROLL_WITH_HOPE, narrate=True)
     _discover()
     for adversary, observe in _gm_offers(fight, _final_party_rolls, shuffled=False):
         observe(adversary, roller, roll, fight)
@@ -3349,10 +3361,12 @@ def use_free_abilities(holder: Holder, fight: Fight, limit: int) -> list[str]:
 
     used: list[str] = []
     for name, ability in candidates:
-        if len(used) >= limit:
+        if len(used) >= limit or not getattr(holder, "is_conscious", True):
             break
         if ability(holder, fight):
             used.append(name)
+            if fight is not None:
+                fight.apply_condition_effects(holder, AFTER_PC_ACTION)
     return used
 
 
@@ -3390,10 +3404,11 @@ def use_ally_free_abilities(actor: Holder, fight: Fight, limit: int) -> list[str
 
     used: list[str] = []
     for holder, name, ability in candidates:
-        if len(used) >= limit:
+        if len(used) >= limit or not getattr(actor, "is_conscious", True):
             break
         if ability(holder, actor, fight):
             used.append(name)
+            fight.apply_condition_effects(actor, AFTER_PC_ACTION)
     return used
 
 
@@ -4232,9 +4247,8 @@ def total_extra_damage(holder: Holder, target, roll, fight=None, *, proficiency_
     """
     _discover()
     groups: list = []
-    for name in holder.named_features:
-        contribute = _registered(_extra_damage, name)
-        if contribute is not None and not (
+    for contribute in _available_hooks(_extra_damage, holder, fight):
+        if not (
             proficiency_in_pool and getattr(contribute, "legacy_proficiency", False)
         ):
             groups.extend(contribute(holder, target, roll, fight))
@@ -4455,7 +4469,7 @@ def activations_allowed(holder, fight=None) -> int:
     return allowed
 
 
-def death_move_prevented(target, fight: Fight = None) -> bool:
+def death_move_prevented(target, fight: Fight = None, *, last_hp_marked=True) -> bool:
     """Whether party content stops `target` taking their death move right now.
 
     False unless something answers, and the first answer wins - see
@@ -4466,7 +4480,7 @@ def death_move_prevented(target, fight: Fight = None) -> bool:
     """
     _discover()
     for holder, ward in _party_offers(fight, _death_move_wards):
-        if ward(holder, target, fight):
+        if (last_hp_marked or not ward.requires_last_hp) and ward(holder, target, fight):
             return True
     return False
 

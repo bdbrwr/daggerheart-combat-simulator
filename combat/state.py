@@ -18,7 +18,7 @@ from combat.common import Side
 from combat.rest import Rest
 from combat.session import Session
 from content.attack_targets import AttackObject
-from content.conditions import HIDDEN, UNNERVED, UNSEEN, Condition
+from content.conditions import HIDDEN, UNNERVED, UNSEEN, Condition, ConditionKey
 from content.names import canonical
 from content.registry import ArmorSlotPolicy, Interception, extra_spotlight_cost, refuses_condition
 
@@ -132,7 +132,7 @@ class FightState:
     # Temporary conditions on either side, keyed the same way. Separate from
     # tokens because a condition is a record rather than a count - it carries the
     # predicate that says when it's over.
-    conditions: dict[tuple[int, str], Condition] = field(default_factory=dict)
+    conditions: dict[tuple[int, ConditionKey], Condition] = field(default_factory=dict)
     _spotlight_hazards: list[_SpotlightHazard] = field(default_factory=list)
     paid_activations_this_turn: int = 0
     paid_activations_closed: bool = False
@@ -280,6 +280,13 @@ class FightState:
     @property
     def party_is_down(self) -> bool:
         return not self.conscious_party
+
+    @property
+    def party_is_defeated(self) -> bool:
+        return not any(
+            not any(condition.prevents_contesting_fight for condition in self.conditions_on(pc))
+            for pc in self.conscious_party
+        )
 
     @property
     def adversaries_are_cleared(self) -> bool:
@@ -586,11 +593,11 @@ class FightState:
     # --- Conditions ----------------------------------------------------------
 
     def apply_condition(self, holder, condition: Condition) -> None:
-        """Put `condition` on `holder`, replacing any of the same name.
+        """Put `condition` on `holder`, replacing the same application.
 
         Replacing rather than stacking: nothing in the SRD makes being Vulnerable
-        twice worse than once, and a re-application refreshes how long it lasts,
-        which is what the later of two overlapping effects should do.
+        twice worse than once. Most applications refresh by name; ones with
+        different explicit keys expire on their own terms.
 
         **Content the holder carries can refuse it outright** - the Valor card
         Bold Presence shrugs one off per rest - so this is the moment "when you
@@ -606,17 +613,17 @@ class FightState:
         ):
             self.note(f"{holder.name} shrugs off {condition.name}")
             return
-        # A replacement goes through `clear_condition` rather than overwriting the
+        # A replacement goes through `_clear_condition_key` rather than overwriting the
         # entry, so a condition that changed a number gets to put it back before
         # the new one changes it again - see `Condition.on_end`. Nothing without an
         # `on_end` behaves any differently, which is every condition but one.
-        self.clear_condition(holder, condition.name)
-        self.conditions[(id(holder), condition.name)] = condition
+        self._clear_condition_key(holder, condition.key)
+        self.conditions[(id(holder), condition.key)] = condition
         if isinstance(holder, PlayerCharacter):
-            holder.set_damage_condition(condition.name, condition)
+            holder.set_damage_condition(condition.key, condition)
 
     def has_condition(self, holder, name: str) -> bool:
-        return (id(holder), name) in self.conditions
+        return self.condition_on(holder, name) is not None
 
     def condition_on(self, holder, name: str) -> Condition | None:
         """The condition record itself, for content that needs more than its name.
@@ -626,15 +633,15 @@ class FightState:
         Knife Kneebreaker's `I've Got 'Em` doubles damage against creatures
         *it* has Restrained, not against anyone who happens to be held.
         """
-        return self.conditions.get((id(holder), name))
+        return self.conditions.get((id(holder), name)) or next(
+            (condition for condition in self.conditions_on(holder) if condition.name == name), None,
+        )
 
-    def clear_condition(self, holder, name: str) -> None:
+    def clear_condition(self, holder, name: ConditionKey) -> None:
         """Take a condition off, letting it undo anything it did on the way.
 
-        **The one choke point every removal passes through** - `expire_conditions`,
-        `release_conditions_from`, a card clearing one by name, and a replacement
-        in `apply_condition` all come here - which is why `Condition.on_end` is
-        called from this method and nowhere else.
+        Clearing by name removes every application of that condition. Expiration
+        and source exit instead remove a single application by its key.
 
         Most conditions have no `on_end` and nothing changes for them. It exists
         for a condition whose effect is a *number it moved* rather than a state
@@ -643,9 +650,17 @@ class FightState:
         sees it, and something has to put it back when the GM shakes the condition
         off. Nothing here knows what any of that is.
         """
-        ending = self.conditions.pop((id(holder), name), None)
+        if isinstance(name, str):
+            for condition in self.conditions_on(holder):
+                if condition.name == name:
+                    self._clear_condition_key(holder, condition.key)
+        else:
+            self._clear_condition_key(holder, name)
+
+    def _clear_condition_key(self, holder, key) -> None:
+        ending = self.conditions.pop((id(holder), key), None)
         if ending is not None and isinstance(holder, PlayerCharacter):
-            holder.set_damage_condition(name, None)
+            holder.set_damage_condition(key, None)
         if ending is not None and ending.on_end is not None:
             ending.on_end(holder, self)
 
@@ -692,20 +707,22 @@ class FightState:
         """
         released: list[str] = []
         for holder in [*self.party, *self.adversaries]:
-            for (holder_id, name), condition in list(self.conditions.items()):
+            for (holder_id, key), condition in list(self.conditions.items()):
                 if holder_id != id(holder):
                     continue
                 if (
-                    condition.source is not source or condition.end is not None
+                    condition.source is not source or not condition.release_on_source_exit
+                    or condition.end is not None
                     or condition.hp_cleared_at_application is not None
                     or condition.next_action_roll_disadvantage
                 ):
                     continue
-                self.clear_condition(holder, name)
-                self.note(
-                    f"{holder.name} is no longer {name} - {source.name} is gone"
-                )
-                released.append(name)
+                self._clear_condition_key(holder, key)
+                if self.has_condition(holder, condition.name):
+                    self.note(f"{holder.name}'s {condition.name} from {source.name} ends")
+                else:
+                    self.note(f"{holder.name} is no longer {condition.name} - {source.name} is gone")
+                released.append(condition.name)
         return released
 
     def expire_conditions(self, holder, moment: str, *, narrate: bool = False) -> list[str]:
@@ -722,17 +739,18 @@ class FightState:
         is expressed.
         """
         ended = []
-        for (holder_id, name), condition in list(self.conditions.items()):
+        for (holder_id, key), condition in list(self.conditions.items()):
             if holder_id != id(holder):
                 continue
             if condition.ended_by_healing(holder) or (
                 condition.end is not None and condition.end(holder, self, moment)
             ):
-                self.clear_condition(holder, name)
-                ended.append(name)
+                self._clear_condition_key(holder, key)
+                ended.append(condition.name)
         if narrate:
-            for name in ended:
-                self.note(f"{holder.name} is no longer {name}")
+            for name in dict.fromkeys(ended):
+                if not self.has_condition(holder, name):
+                    self.note(f"{holder.name} is no longer {name}")
         return ended
 
     def apply_condition_effects(self, holder, moment: str) -> None:
@@ -885,9 +903,8 @@ class FightState:
         holds the list so this reader never grows a branch.
         """
         return combatant.is_vulnerable or any(
-            not condition.ended_by_healing(combatant)
-            for name in UNNERVED
-            if (condition := self.condition_on(combatant, name)) is not None
+            condition.name in UNNERVED and not condition.ended_by_healing(combatant)
+            for condition in self.conditions_on(combatant)
         )
 
     def token_count(self, holder, name: str) -> int:

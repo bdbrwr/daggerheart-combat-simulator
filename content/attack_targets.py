@@ -57,6 +57,17 @@ class AttackObject:
         return marked
 
 
+def targetable_pcs(fight) -> list:
+    """Conscious PCs available for a non-attack action's target selection.
+
+    As with exposed attack targets without a dome, a cloak protects the
+    individual, not the whole party: if everyone is cloaked, use the whole list.
+    """
+    conscious = fight.conscious_party
+    visible = [pc for pc in conscious if not fight.cannot_be_targeted(pc)]
+    return visible or conscious
+
+
 def exposed_pcs(fight, *, include_cloaked=False) -> list:
     """Keep the caller's Cloaked policy unless a dome is available instead."""
     pcs = [pc for pc in fight.conscious_party if not fight.attack_targeting_is_blocked(pc)]

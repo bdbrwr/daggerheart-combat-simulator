@@ -8,8 +8,8 @@ blocks. This ledger tracks which ones are in [srd.json](srd.json).
 **Tier 1 is complete.** Of the 86 indexed stat blocks, 82 are ported and four are
 Socials skipped by rule: Courtier, Petty Noble, Merchant, and Yufo. The catalogue
 has one extra entry, Enraged Mountain Troll, an Evolution that is not listed in
-the index. [Tier 2 batch 1](#tier-2-batch-1) is ported; later Tier 2 batches and
-Tiers 3–4 are [outstanding](#outstanding).
+the index. [Tier 2 batch 1](#tier-2-batch-1) and [batch 2](#tier-2-batch-2) are
+ported; later Tier 2 batches and Tiers 3–4 are [outstanding](#outstanding).
 
 The batch notes below record what was checked or decided at the time. For
 current effect coverage use the [four glossary states](../GLOSSARY.md#simulation-scope);
@@ -17,8 +17,8 @@ for known missing mechanics use the [#25 audit](../docs/EFFECT-COVERAGE-AUDIT.md
 
 ## How porting works
 
-- **Batches of five**, so a change stays reviewable - a batch is usually five
-  stat blocks plus whatever features they need.
+- **Batch rosters are fixed.** Take the roster from its existing batch issue;
+  review unresolved rulings and Coverage without reopening the roster. See [#91](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/91).
 - **Tier ascending**, and within a tier the book's own print order, which is what
   `srd.json` is ordered by too.
 - **Social adversaries are skipped.** They aren't used in combat encounters, and
@@ -718,6 +718,21 @@ five stat blocks verified against SRD 2.0 p. 114, in print order.
 See [Tier 2 batch 1 rulings](../SIMULATION-RULES.md#tier-2-batch-1-rulings)
 for the approved policies and code pointers.
 
+## Tier 2 batch 2
+
+[#96](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/96):
+four stat blocks verified against SRD 2.0 p. 115, in print order.
+
+| Adversary | Type | Feature Coverage |
+|---|---|---|
+| Basilisk | Standard | **Modelled:** Petrify (Stiff, Petrified, and the post-victory saliva cure), CRONCH! (forced Death move). Uncured conditions are recorded at Fight end; Encounter sequences do not yet restore them in the next Fight. |
+| Battle Box | Solo | **Modelled:** Relentless (2), all six Randomized Tactics results, Overcharge (an extra damage die), Death Quake (Battle Box). |
+| Berserker Alpha | Leader | **Modelled:** Pack Fury (Very Close reach estimate), Bark at the Moon (sample then check both marks), Berserker Rage (6). |
+| Berserker Initiate | Standard | **Modelled:** Pack Fury (same estimate as Alpha), Berserker Rage (4). |
+
+See [Tier 2 batch 2 rulings](../SIMULATION-RULES.md#tier-2-batch-2-rulings)
+for the approved policies and code pointers.
+
 ## Outstanding
 
 Counts for tiers 2–4 come from the SRD 2.0 **Adversaries by Tier** index
@@ -730,9 +745,9 @@ Counts for tiers 2–4 come from the SRD 2.0 **Adversaries by Tier** index
 | 4 | 8-10 | 45 | p. 96 col. 3 |
 
 [#91](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/91) tracks
-Tiers 2–4. The next Tier 2 entries in print order are **Basilisk** and
-**Battle Box** (p. 115). [#95](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/95)
-tracks the remaining Tier 2 work; later batch boundaries are not yet specified.
+Tiers 2–4. The next Tier 2 entry in print order is **Centaur Warden**
+(p. 115). [#95](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/95)
+tracks the remaining Tier 2 work.
 
 ---
 
