@@ -87,6 +87,8 @@ from content.registry import (
     apply_attack_missed,
     adversary_attack_is_hobbled,
     incoming_attack_halved,
+    incoming_damage_multiplier,
+    is_immune_to,
     prevents_incoming_attack,
     movement_effect,
     Fight,
@@ -115,11 +117,13 @@ from content.registry import (
     difficulty_bonus,
     direct_damage,
     extra_damage,
+    expand_standard_attack,
     feature_parameter,
     force_adversary_reroll,
     force_adversary_damage_reroll,
     insignificant_combat_effect,
     live_difficulty_bonus,
+    modify_standard_attack_targets,
     no_combat_effect,
     on_ally_defeated,
     on_attacked,
@@ -4412,6 +4416,260 @@ def _preview_berserker_rage(adversary, target, fight, stress_available, checks_a
 def berserker_rage(adversary, target, fight: Fight) -> int:
     """The first final Stress mark grants a bonus for the rest of the Fight."""
     return _rage_bonus(adversary)
+
+
+# --- Tier 2: Centaur Warden through Conscript -------------------------------
+
+FLANKING_MANEUVER = qualified(ADVERSARY, "Flanking Maneuver")
+EYE_OF_THE_SAGE = qualified(ADVERSARY, "Eye of the Sage")
+QUICK_VOLLEY = qualified(ADVERSARY, "Quick Volley")
+
+
+@modify_standard_attack_targets(FLANKING_MANEUVER)
+def flanking_maneuver(adversary, targets, fight: Fight):
+    """Each other living ally samples Melee once; the +2 does not stack."""
+    pcs = exposed_pcs(fight)
+    flanked = {
+        id(pc)
+        for ally in fight.living_adversaries if ally is not adversary
+        for pc in _pcs_in_range(Range.MELEE, pcs)
+    }
+    return {id(target): 2 for target in targets if id(target) in flanked}
+
+
+@expand_standard_attack(QUICK_VOLLEY)
+@adversary_reaction
+def quick_volley(adversary, targets, fight: Fight):
+    """Spend only on additional targets, retaining the original target."""
+    if not targets or isinstance(targets[0], AttackObject) or not adversary.can_spend_stress(1):
+        return targets
+    pcs = exposed_pcs(fight)
+    reach = targets_reached(adversary.attack_band, len(pcs))
+    count = min(max(0, reach - len(targets)), adversary.stress_max - adversary.stress_marked)
+    if not count:
+        return targets
+    targeted = {id(pc) for pc in targets}
+    extra = [pc for pc in pcs if id(pc) not in targeted]
+    chosen = random.sample(extra, min(count, len(extra)))
+    if chosen:
+        adversary.spend_stress(len(chosen), fight)
+    return targets + chosen
+
+
+_EYE_OF_THE_SAGE = _ObjectAttack(stress=1, checks_advantage=True)
+
+
+@_EYE_OF_THE_SAGE.action(EYE_OF_THE_SAGE)
+def eye_of_the_sage(adversary, target, fight: Fight):
+    """Pay the Action's cost before Quick Volley can spend the remaining Stress."""
+    from combat.policy import standard_attack
+
+    if not adversary.will_spend_stress(1):
+        return None
+    adversary.spend_stress(1, fight)
+    return standard_attack(
+        adversary, target, fight, advantage=AdvantageState.ADVANTAGE, critical_minimum=19,
+    )
+
+
+WARDEN_TRAMPLE = qualified(ADVERSARY, "Trample (Centaur Warden)")
+
+
+@action(WARDEN_TRAMPLE)
+def warden_trample(adversary, target, fight: Fight):
+    """The straight-line path is a Close sweep of PCs, not the travel distance."""
+    caught = targets_in_area(Range.CLOSE, fight.conscious_party)
+    if not caught or not fight.spend_fear(1):
+        return None
+    saves = {id(pc): _reaction_roll(pc, "agility", adversary.difficulty, fight) for pc in caught}
+    damage = roll_damage(dice_groups=[DiceGroup(1, 6)], modifier=2)
+
+    def amount_for(pool, pc):
+        return pool.total * (1 if saves[id(pc)].is_success else 2)
+
+    affected = [pc for pc in caught if not saves[id(pc)].is_critical]
+    damage = force_adversary_damage_reroll(
+        adversary, damage, affected, fight, DamageType.PHYSICAL, amount_for=amount_for,
+    )
+    for pc in affected:
+        DamageOffer(pc, amount_for(damage, pc), DamageType.PHYSICAL, source=adversary).apply(fight)
+        if not saves[id(pc)].is_success:
+            pc.mark_stress(1, fight)
+    fight.note(f"{adversary.name} tramples {len(caught)} PC(s)")
+    return AttackResult(None, None)
+
+
+movement_effect(WARDEN_TRAMPLE,
+                "The straight-line gallop, repositioning, and incidental hits on allies are not tracked.",
+                effect="Gallop")
+
+LEVITATION = qualified(ADVERSARY, "Levitation")
+WARDS = qualified(ADVERSARY, "Wards")
+MAGIC_BURST = qualified(ADVERSARY, "Magic Burst")
+SIPHON_MAGIC = qualified(ADVERSARY, "Siphon Magic")
+_MAGIC_BURST = _ObjectAttack((DiceGroup(2, 6),), 4, stress=1, area=Range.CLOSE)
+
+
+@condition_refusal(LEVITATION)
+def levitation(adversary, condition, fight: Fight = None):
+    return libre(adversary, condition, fight)
+
+
+movement_effect(LEVITATION, "Height above the ground is not tracked.", effect="Elevation")
+
+
+@damage_resistance(WARDS)
+def wards(adversary, damage_type, fight: Fight = None):
+    return arcane_form(adversary, damage_type, fight)
+
+
+@_MAGIC_BURST.action(MAGIC_BURST)
+def magic_burst(adversary, target, fight: Fight):
+    caught = _MAGIC_BURST.area_targets(adversary, target, fight)
+    if not caught or not adversary.will_spend_stress(_MAGIC_BURST.stress):
+        return None
+    adversary.spend_stress(_MAGIC_BURST.stress, fight)
+    result, _ = adversary.area_attack(
+        caught, fight=fight, **_MAGIC_BURST.damage, damage_type=DamageType.MAGIC,
+        defer_miss_reactions=True, magical=True,
+    )
+    return result
+
+
+@action(SIPHON_MAGIC, attack_target="creature")
+def siphon_magic(adversary, target, fight: Fight):
+    from combat.policy import adversary_attack_advantage
+
+    if fight.fear < 1:
+        return None
+    reached = _pcs_in_range(Range.VERY_CLOSE, exposed_pcs(fight))
+    eligible = [pc for pc in reached if pc.spellcast_trait]
+    if not eligible or not fight.spend_fear(1):
+        return None
+    prey = target if any(pc is target for pc in eligible) else random.choice(eligible)
+    result = adversary.attack(prey, adversary_attack_advantage(adversary, prey, fight), fight)
+    if result.hit:
+        before = prey.stress_marked
+        prey.mark_stress(random.randint(1, 4), fight)
+        cleared = min(adversary.stress_marked, prey.stress_marked - before)
+        adversary.clear_stress(cleared)
+        fight.note(f"{adversary.name} siphons magic from {prey.name} (clears {cleared} Stress)")
+        fight.grant_immediate_activation(adversary)
+    return result
+
+
+HUT_DOUBLE_STRIKE = qualified(ADVERSARY, "Double Strike (Chicken-Foot Hut)")
+PIN = qualified(ADVERSARY, "Pin")
+FAST = qualified(ADVERSARY, "Fast")
+
+movement_effect(FAST, "The extra movement on a Spotlight is not tracked.")
+
+
+def _preview_hut_double_strike(adversary, target, fight):
+    if adversary.will_spend_stress(1):
+        dice, modifier = _scaled_attack_damage(adversary, 2)
+        return AttackPreview(mean_damage(dice, modifier), stress=1)
+
+
+@action(HUT_DOUBLE_STRIKE, attack_target="object_allowed", preview=_preview_hut_double_strike)
+def hut_double_strike(adversary, target, fight: Fight):
+    """Roll two standard attacks independently; combine their surviving damage."""
+    from combat.policy import adversary_attack_advantage
+
+    if not adversary.will_spend_stress(1):
+        return None
+    adversary.spend_stress(1, fight)
+    if fight.attack_targeting_is_blocked(target):
+        return AttackResult(None, None)
+
+    incoming = IncomingAttack(adversary, (target,))
+    kind = adversary.type_of_damage()
+    armor = fight.take_intercepted_attack_armor(adversary, target)
+    object_target = isinstance(target, AttackObject)
+    hits, misses = [], []
+    if object_target:
+        hits = [None, None] if target.intact else []
+    else:
+        for _ in range(2):
+            blow = adversary.roll_attack_against(
+                target, adversary_attack_advantage(adversary, target, fight), fight,
+            )
+            if blow is not None and blow.is_success:
+                hits.append(blow)
+            else:
+                misses.append(AreaMiss(target, blow, kind))
+
+    def failed():
+        return AttackResult(
+            misses[0].roll if misses else None, None, area_misses=tuple(misses),
+            incoming_hit=False, incoming_attack=incoming,
+        )
+
+    if not hits:
+        return failed()
+
+    # Keep one group of each printed die per swing. The shared reroll preserves
+    # the fixed bonus, while removing or halving a swing uses its own share.
+    printed = adversary.damage_dice
+    maximum = sum(die.count * die.sides for die in printed)
+    fixed = [
+        adversary.damage_modifier + (maximum if blow is not None and blow.is_critical else 0)
+        for blow in hits
+    ]
+    damage = roll_damage(dice_groups=printed * len(hits), modifier=sum(fixed))
+    multiplier = incoming_damage_multiplier(target, adversary, fight)
+
+    def contribution(pool, index):
+        start = index * len(printed)
+        rolled = sum(sum(group) for group in pool.die_results[start:start + len(printed)])
+        return rolled + fixed[index]
+
+    def amount_for(pool, indexes, *, halved=False):
+        first, *rest = (contribution(pool, index) for index in indexes)
+        if halved:
+            return int(first * multiplier / 2) + int(sum(rest) * multiplier)
+        return int((first + sum(rest)) * multiplier)
+
+    remaining = list(range(len(hits)))
+    preview_halved = incoming_attack_halved(adversary, fight, preview=True)
+    damage = force_adversary_damage_reroll(
+        adversary, damage, [target], fight, kind,
+        amount_for=lambda pool, _: amount_for(pool, remaining, halved=preview_halved),
+    )
+    threat = None if object_target else DamageThreat.against(
+        target, amount_for(damage, remaining), kind, fight,
+    )
+    if threat is not None:
+        if adversary.attack_is_magical(None) and MagicalEffect(adversary).interrupted(fight, (threat,)):
+            return AttackResult(hits[0], None, interrupted=True, incoming_attack=incoming)
+        if threat.prevents_hit(fight):
+            misses.append(AreaMiss(target, hits[remaining.pop(0)], kind))
+            if not remaining:
+                return failed()
+
+    dealt = amount_for(damage, remaining, halved=incoming_attack_halved(adversary, fight))
+    marked = target.take_damage(dealt) if object_target else threat.deal(
+        incoming, fight, amount=dealt, direct=deals_direct_damage(adversary, fight), armor_for_hit=armor,
+    )
+    fight.note(f"{adversary.name} lands {len(remaining)} Double Strike hit(s) on {target.name} for {dealt}")
+    return AttackResult(
+        hits[remaining[0]], damage, marked, area_misses=tuple(misses), automatic_hit=object_target,
+        incoming_hit=True, incoming_attack=incoming, standard=True,
+    )
+
+
+@on_hit(PIN)
+@adversary_reaction
+def pin(adversary, target, result, fight: Fight):
+    if (
+        not result.standard or not target.is_conscious or fight.has_condition(target, RESTRAINED)
+        or is_immune_to(target, RESTRAINED, fight) or not adversary.spend_stress(1, fight)
+    ):
+        return
+    fight.apply_condition(target, Condition(RESTRAINED, source=adversary))
+
+
+movement_effect(PIN, "The Hut dragging a Restrained target is not tracked.", effect="Dragging")
 
 
 # --- Tier 2: Archer Squadron through Banshee ---------------------------------

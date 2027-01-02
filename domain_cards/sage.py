@@ -88,6 +88,7 @@ from content.registry import (
     ally_roll_bonus,
     assess,
     condition_refusal,
+    immunity,
     damage_bonus,
     extra_damage,
     free,
@@ -232,24 +233,16 @@ def force_of_nature_absorbs(attacker: Holder, target, result, fight: Fight) -> N
     fight.note(f"{attacker.name} absorbs {target.name} and mends their armor")
 
 
+@immunity(FORCE_OF_NATURE)
+def force_of_nature_is_immune(holder: Holder, condition: str, fight: Fight = None) -> bool:
+    """A standing immunity, which also lets Pin avoid spending Stress on it."""
+    return condition == RESTRAINED and fight is not None and fight.has_condition(holder, TRANSFORMED)
+
+
 @condition_refusal(FORCE_OF_NATURE)
-def force_of_nature_cannot_be_held(
-    holder: Holder, condition, fight: Fight = None
-) -> bool:
-    """"You can't be *Restrained*" - refused at the moment it would land.
-
-    On `condition_refusal` rather than `immunity`, deliberately. That hook is a
-    *standing* answer read wherever a condition's effect is consulted, and nothing
-    consults Restrained's - it is recorded and inert here - so an immunity would be
-    dead code. This one is asked at `apply_condition`, which does fire, so the hold
-    never lands at all.
-
-    Unlike Bold Presence, which is the hook's other registrant, this costs nothing
-    and has no limit: it is a fact about the form rather than a use of anything.
-    """
-    if fight is None or not fight.has_condition(holder, TRANSFORMED):
-        return False
-    return condition.name == RESTRAINED
+def force_of_nature_cannot_be_held(holder: Holder, condition, fight: Fight = None) -> bool:
+    """Prevent application as well as bypassing the effects of the condition."""
+    return force_of_nature_is_immune(holder, condition.name, fight)
 
 
 # --- Tempest ---------------------------------------------------------------------

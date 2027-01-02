@@ -8,8 +8,9 @@ blocks. This ledger tracks which ones are in [srd.json](srd.json).
 **Tier 1 is complete.** Of the 86 indexed stat blocks, 82 are ported and four are
 Socials skipped by rule: Courtier, Petty Noble, Merchant, and Yufo. The catalogue
 has one extra entry, Enraged Mountain Troll, an Evolution that is not listed in
-the index. [Tier 2 batch 1](#tier-2-batch-1) and [batch 2](#tier-2-batch-2) are
-ported; later Tier 2 batches and Tiers 3–4 are [outstanding](#outstanding).
+the index. Tier 2 [batch 1](#tier-2-batch-1), [batch 2](#tier-2-batch-2), and
+[batch 3](#tier-2-batch-3) are ported; later Tier 2 batches and Tiers 3–4 are
+[outstanding](#outstanding).
 
 The batch notes below record what was checked or decided at the time. For
 current effect coverage use the [four glossary states](../GLOSSARY.md#simulation-scope);
@@ -733,6 +734,21 @@ four stat blocks verified against SRD 2.0 p. 115, in print order.
 See [Tier 2 batch 2 rulings](../SIMULATION-RULES.md#tier-2-batch-2-rulings)
 for the approved policies and code pointers.
 
+## Tier 2 batch 3
+
+[#99](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/99):
+four stat blocks verified against SRD 2.0 pp. 115–116, in print order.
+
+| Adversary | Type | Feature Coverage |
+|---|---|---|
+| Centaur Warden | Ranged | **Modelled:** Flanking Maneuver, Eye of the Sage, Quick Volley, and Trample's Close path proxy. **Movement:** Trample's travel, positioning, and incidental hits on allies. |
+| Chaos Skull | Ranged | **Modelled:** Levitation's immunity to Restrained, Wards, Magic Burst, and Siphon Magic (including its paid immediate Spotlight). **Movement:** Levitation's elevation. |
+| Chicken-Foot Hut | Bruiser | **Modelled:** Double Strike and Pin's source-bound Restrained. **Movement:** Fast and Pin's dragging. |
+| Conscript | Minion | **Modelled:** Minion (6) with the standing same-stat-block proxy, and Group Attack with flat 6 physical per participant. **Movement:** Group Attack's move into Melee. |
+
+See [Tier 2 batch 3 rulings](../SIMULATION-RULES.md#tier-2-batch-3-rulings)
+for the approved policies and code pointers.
+
 ## Outstanding
 
 Counts for tiers 2–4 come from the SRD 2.0 **Adversaries by Tier** index
@@ -745,9 +761,9 @@ Counts for tiers 2–4 come from the SRD 2.0 **Adversaries by Tier** index
 | 4 | 8-10 | 45 | p. 96 col. 3 |
 
 [#91](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/91) tracks
-Tiers 2–4. The next Tier 2 entry in print order is **Centaur Warden**
-(p. 115). [#95](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/95)
-tracks the remaining Tier 2 work.
+Tiers 2–4. The remaining Tier 2 work follows **Conscript** in print order
+(p. 116) and is tracked in
+[#95](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/95).
 
 ---
 

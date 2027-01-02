@@ -224,6 +224,7 @@ class Fight(Protocol):
 
     # Paid grants follow the usual Fear cost and GM turn cap; free grants bypass both.
     def grant_activation(self, holder) -> None: ...
+    def grant_immediate_activation(self, holder) -> None: ...
     def grant_free_activation(self, holder) -> None: ...
     def can_buy_another_activation(self, holder) -> bool: ...
     def add_spotlight_hazard(self, targets, on_entry: Callable, *, ends_on_roll: Callable) -> None: ...
@@ -340,6 +341,8 @@ _activation_limits: dict[str, Callable] = {}
 _direct_damage: dict[str, Callable] = {}
 _spotlight_costs: dict[str, Callable] = {}
 _attack_areas: dict[str, Callable] = {}
+_standard_attack_expansions: dict[str, Callable] = {}
+_standard_attack_target_modifiers: dict[str, Callable] = {}
 _on_damaged: dict[str, Callable] = {}
 _difficulty_bonuses: dict[str, Callable] = {}
 _standard_damage: dict[str, Callable] = {}
@@ -1708,6 +1711,16 @@ def attack_area(name: str, unmodelled: Iterable[str] = ()):
     """
 
     return _register_hook(_attack_areas, name, unmodelled)
+
+
+def expand_standard_attack(name: str):
+    """Register a pre-roll Reaction that adds targets to a standard attack."""
+    return _register_hook(_standard_attack_expansions, name, ())
+
+
+def modify_standard_attack_targets(name: str):
+    """Register per-target d20 bonuses, sampled once for the whole attack."""
+    return _register_hook(_standard_attack_target_modifiers, name, ())
 
 
 def on_attacked(name: str, unmodelled: Iterable[str] = ()):
@@ -4942,6 +4955,22 @@ def standard_attack_area(holder, fight=None):
             if band is not None:
                 return band
     return None
+
+
+def expanded_standard_attack_targets(holder, targets, fight):
+    _discover()
+    for expand in _available_hooks(_standard_attack_expansions, holder, fight):
+        targets = expand(holder, targets, fight)
+    return targets
+
+
+def standard_attack_target_modifiers(holder, targets, fight):
+    _discover()
+    bonuses = {}
+    for modify in _available_hooks(_standard_attack_target_modifiers, holder, fight):
+        for key, amount in modify(holder, targets, fight).items():
+            bonuses[key] = bonuses.get(key, 0) + amount
+    return bonuses
 
 
 def apply_on_damaged(
