@@ -84,7 +84,12 @@ from content.conditions import AFTER_PC_ACTION, BEFORE_AN_ACTION_ROLL, VULNERABL
 from content.help import help_with_roll
 from content.incoming import finish_adversary_attack
 from content.names import canonical
-from content.registry import attack_target_kind, preview_object_attack
+from content.registry import (
+    attack_target_kind,
+    expanded_standard_attack_targets,
+    preview_object_attack,
+    standard_attack_target_modifiers,
+)
 from content.spellcast import action_disadvantage, target_disadvantage
 from content.pc_resolution import compared, finish_pc_action
 from content.rolls import (
@@ -578,7 +583,8 @@ def _make_the_roll(
 
 
 def adversary_attack_advantage(
-    adversary: Adversary, target: PlayerCharacter | AttackObject, state: FightState
+    adversary: Adversary, target: PlayerCharacter | AttackObject, state: FightState,
+    *, shared_grant: AdvantageState | None = None, extra: AdvantageState = AdvantageState.NONE,
 ) -> AdvantageState:
     """The state an adversary's attack on `target` is rolled in.
 
@@ -618,11 +624,52 @@ def adversary_attack_advantage(
         else AdvantageState.NONE,
         # Concealment is applied per recipient by the attack itself, including
         # when this policy supplies the base state of a shared area attack.
-        granted_attack_advantage(adversary, target, state),
+        granted_attack_advantage(adversary, target, state) if shared_grant is None else shared_grant,
         # And party content hobbling this adversary's swing - Goad Them On.
         AdvantageState.DISADVANTAGE
         if adversary_attack_is_hobbled(adversary, target, state)
         else AdvantageState.NONE,
+        extra,
+    )
+
+
+def standard_attack(attacker, target, fight, *, advantage=AdvantageState.NONE, critical_minimum=20):
+    """Resolve the printed attack, including any pre-roll target expansion."""
+    band = standard_attack_area(attacker, fight)
+    caught = (
+        adversary_area_targets(band, fight, target, include_cloaked=False)
+        if band is not None else [target]
+    )
+    original_count = len(caught)
+    caught = expanded_standard_attack_targets(attacker, caught, fight)
+    bonuses = standard_attack_target_modifiers(attacker, caught, fight)
+    if band is not None or len(caught) > 1:
+        compare_at = (
+            next((pc for pc in caught if not isinstance(pc, AttackObject)), target)
+            if isinstance(target, AttackObject) else target
+        )
+        expanded = len(caught) > original_count
+        per_target = {}
+        if expanded:
+            grant = granted_attack_advantage(attacker, compare_at, fight)
+            per_target = {
+                id(pc): adversary_attack_advantage(attacker, pc, fight, shared_grant=grant, extra=advantage)
+                for pc in caught if not isinstance(pc, AttackObject)
+            }
+        base = (
+            AdvantageState.NONE if expanded
+            else adversary_attack_advantage(attacker, compare_at, fight, extra=advantage)
+        )
+        result, _ = attacker.area_attack(
+            caught, base, fight, defer_miss_reactions=True, target_bonuses=bonuses,
+            target_advantages=per_target, intercepted_target=target if band is None else None,
+            critical_minimum=critical_minimum, standard=True,
+        )
+        return result
+    return attacker.attack(
+        target, adversary_attack_advantage(attacker, target, fight, extra=advantage),
+        fight, attack_modifier=attacker.attack_modifier + bonuses.get(id(target), 0),
+        standard=True, critical_minimum=critical_minimum,
     )
 
 
@@ -705,36 +752,6 @@ def _resolve_adversary_action(
             if pc is not None:
                 effect_target = _shield(pc, state, attack=False)
         return effect_target
-
-    def standard_attack(attacker, at, fight):
-        """The stat block's printed attack - what an adversary does by default.
-
-        Whether it rolls with Advantage is `adversary_attack_advantage`'s answer,
-        which folds the target being Vulnerable together with anything the
-        attacker carries that grants it.
-
-        Never declines, exactly like the PC's weapon swing, so a spotlight always
-        resolves into something.
-        """
-        # A passive can turn the printed attack into an area one - the Cave
-        # Ogre's Ramp Up. Asked here rather than being an action option, because
-        # it changes what the standard attack *is* rather than replacing it.
-        band = standard_attack_area(attacker, fight)
-        if band is not None:
-            # The same list the single-target rule draws from, so a cloaked PC is
-            # out of reach of a sweep as well as of a swing.
-            caught = adversary_area_targets(band, fight, at, include_cloaked=False)
-            compare_at = (
-                next((pc for pc in caught if not isinstance(pc, AttackObject)), at)
-                if isinstance(at, AttackObject) else at
-            )
-            advantage = adversary_attack_advantage(attacker, compare_at, fight)
-            result, _ = attacker.area_attack(
-                caught, advantage, fight, defer_miss_reactions=True
-            )
-            return result
-
-        return attacker.attack(at, adversary_attack_advantage(attacker, at, fight), fight, standard=True)
 
     if isinstance(attack_target, AttackObject):
         return _resolve_object_attack(adversary, attack_target, state, standard_attack), attack_target

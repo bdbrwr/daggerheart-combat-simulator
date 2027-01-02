@@ -154,6 +154,7 @@ class FightState:
     # Cleared at the start of each one - "take the spotlight again" means this
     # turn, not a credit carried forward.
     granted: dict[int, int] = field(default_factory=dict)
+    immediate_activation: Adversary | None = None
 
     # Extra spotlights that cost the GM **nothing** - no Fear, and not counted
     # against the turn's cap. Kept apart from `granted` rather than merged with a
@@ -402,6 +403,21 @@ class FightState:
         """
         self.granted[id(holder)] = self.granted_activations(holder) + 1
 
+    def grant_immediate_activation(self, holder: Adversary) -> None:
+        """Offer one paid follow-up before the GM next chooses an adversary."""
+        self.immediate_activation = holder
+
+    def take_immediate_activation(self) -> Adversary | None:
+        holder, self.immediate_activation = self.immediate_activation, None
+        if (
+            holder is not None and any(actor is holder for actor in self.living_adversaries)
+            and self.regular_activation_room
+            and self.fear >= self.regular_activation_cost(holder, follow_up=True)
+        ):
+            self.grant_activation(holder)
+            return holder
+        return None
+
     @property
     def regular_activation_room(self) -> bool:
         return (
@@ -409,8 +425,8 @@ class FightState:
             and self.paid_activations_this_turn < self.max_activations_per_gm_turn
         )
 
-    def regular_activation_cost(self, holder) -> int:
-        return int(self.paid_activations_this_turn > 0) + extra_spotlight_cost(holder, self)
+    def regular_activation_cost(self, holder, *, follow_up=False) -> int:
+        return int(follow_up or self.paid_activations_this_turn > 0) + extra_spotlight_cost(holder, self)
 
     def can_buy_another_activation(self, holder) -> bool:
         return self.regular_activation_room and self.fear >= self.regular_activation_cost(holder)

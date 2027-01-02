@@ -101,6 +101,7 @@ class AttackResult:
     resolution_dispatched: bool = False
     damage_roll_targets: tuple[object, ...] | None = None
     action_effects_applied: bool = False
+    standard: bool = False  # A printed adversary attack, not just its damage formula.
 
     @property
     def copyable_hit(self) -> AttackDamage | None:

@@ -347,6 +347,7 @@ def _take_gm_turn(state: FightState) -> None:
     """
     state.gm_turns += 1
     state.granted.clear()
+    state.immediate_activation = None
     state.consumed.clear()
     state.free_granted.clear()
     state.free_used.clear()
@@ -366,11 +367,12 @@ def _take_gm_turn(state: FightState) -> None:
         # it can't, the loop keeps going for *free* ones only rather than
         # stopping - a rallied ally's spotlight was bought by the feature that
         # granted it, not by this turn's budget.
-        adversary = _next_adversary(state, taken, paid_allowed=state.regular_activation_room)
+        immediate = state.take_immediate_activation()
+        adversary = immediate or _next_adversary(state, taken, paid_allowed=state.regular_activation_room)
         if adversary is None:
             break
 
-        free = state.take_free_activation(adversary)
+        free = immediate is None and state.take_free_activation(adversary)
         # Whether Fear actually changed hands for this spotlight. Not the same as
         # "not free": the turn's first paid activation costs nothing, and content
         # keyed on the GM *spending* Fear has to be able to tell the two apart.
@@ -380,7 +382,7 @@ def _take_gm_turn(state: FightState) -> None:
             # a Fear. Some adversaries cost extra on top, even for the first -
             # the Cave Ogre's Ramp Up. Asked generically; nothing here knows the
             # feature.
-            owed = state.regular_activation_cost(adversary)
+            owed = state.regular_activation_cost(adversary, follow_up=immediate is not None)
             if owed and not state.spend_fear(owed):
                 # Can't afford this one, so not any other paid one either - but
                 # a free spotlight elsewhere on the field is still owed.

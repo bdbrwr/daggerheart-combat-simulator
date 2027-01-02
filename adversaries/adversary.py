@@ -496,6 +496,11 @@ class Adversary:
         *,
         defer_miss_reactions: bool = False,
         magical: bool | None = None,
+        target_bonuses: dict[int, int] | None = None,
+        target_advantages: dict[int, AdvantageState] | None = None,
+        intercepted_target: Target | None = None,
+        critical_minimum: int = 20,
+        standard: bool = False,
     ) -> tuple[AttackResult, list]:
         """One attack roll measured against every target's Evasion.
 
@@ -516,7 +521,10 @@ class Adversary:
         A spotlight action defers miss reactions to the turn policy so the
         feature and the turn's on-hit effects can finish resolving first.
         """
+        armor_for_hit = None
         if fight is not None:
+            if intercepted_target is not None:
+                armor_for_hit = fight.take_intercepted_attack_armor(self, intercepted_target)
             fight.discard_attack_interception(self)
         objects = list({
             id(target): target for target in targets
@@ -538,7 +546,10 @@ class Adversary:
         prevented = {id(target) for target in targets if prevents_incoming_attack(target, fight)}
         compared_targets = [target for target in targets if id(target) not in prevented]
         attack_roll, struck, rolled_misses, comparisons = (
-            self._roll_against_area(compared_targets, evasions, advantage_state, fight)
+            self._roll_against_area(
+                compared_targets, evasions, advantage_state, fight,
+                target_bonuses or {}, target_advantages or {}, critical_minimum,
+            )
             if compared_targets else (None, [], (), {})
         )
         misses = list(rolled_misses)
@@ -593,7 +604,10 @@ class Adversary:
             for target in struck:
                 threat = threats[id(target)]
                 dealt = threat.amount // divisor
-                pc_marked += threat.deal(incoming, fight, amount=dealt, direct=direct)
+                pc_marked += threat.deal(
+                    incoming, fight, amount=dealt, direct=direct,
+                    armor_for_hit=armor_for_hit if target is intercepted_target else None,
+                )
                 if fight is not None:
                     fight.note(
                         f"{self.name} hits {target.name} for {dealt} "
@@ -616,9 +630,13 @@ class Adversary:
             area_pc_hits=tuple(struck), area_pc_hp_marked=pc_marked,
             incoming_hit=bool(objects or struck),
             incoming_attack=incoming,
+            standard=standard,
         ), [*objects, *struck]
 
-    def _roll_against_area(self, targets, evasions, advantage_state, fight):
+    def _roll_against_area(
+        self, targets, evasions, advantage_state, fight, target_bonuses, target_advantages,
+        critical_minimum,
+    ):
         """Resolve the shared d20 and its reroll offers against PCs only."""
         # The same passive bonus a single-target swing gets; see `attack_roll_bonus`.
         # Asked about the first target, since the hook's registrants key on the
@@ -630,7 +648,10 @@ class Adversary:
         # Draw an extra d20 if any comparison needs one. Unaffected PCs still
         # compare the first die alone.
         advantages = {
-            id(target): combined(advantage_state, target_disadvantage(target, fight, attack=True))
+            id(target): combined(
+                target_advantages.get(id(target), advantage_state),
+                target_disadvantage(target, fight, attack=True),
+            )
             for target in targets
         }
         rolled_with = next(
@@ -641,12 +662,14 @@ class Adversary:
         def compared(roll, target):
             return replace(
                 roll, evasion=evasions[id(target)], advantage_state=advantages[id(target)],
+                modifier=sweeps_at + target_bonuses.get(id(target), 0),
             )
 
         def swing():
             return roll_d20(
                 modifier=sweeps_at,
                 advantage_state=rolled_with,
+                critical_minimum=critical_minimum,
             )
 
         initial = swing()
@@ -682,6 +705,34 @@ class Adversary:
             fight.note(f"{self.name} misses {miss.target.name} ({miss.roll})")
             apply_attack_missed(miss.target, self, miss.roll, fight, area_miss=miss)
 
+    def roll_attack_against(
+        self, target: Target, advantage_state: AdvantageState, fight,
+        *, attack_modifier=None, critical_minimum: int = 20,
+    ):
+        """Resolve one incoming Attack Roll, without rolling or dealing damage."""
+        # Snapshot these once: asking again on a forced reroll could spend a
+        # one-attack modifier such as Ferocity twice.
+        evasion = target.evasion + total_evasion_bonus(target, self, fight)
+        if prevents_incoming_attack(target, fight):
+            return None
+        swings_at = (
+            self.attack_modifier if attack_modifier is None else attack_modifier
+        ) + total_attack_roll_bonus(self, target, fight)
+        advantage_state = combined(
+            advantage_state, target_disadvantage(target, fight, attack=True),
+        )
+
+        def swing():
+            return roll_d20(
+                modifier=swings_at, evasion=evasion, advantage_state=advantage_state,
+                critical_minimum=critical_minimum,
+            )
+
+        roll = force_adversary_reroll(self, target, swing(), swing, fight)
+        if not roll.is_success:
+            apply_attack_failed(self, target, roll, fight)
+        return roll
+
     def attack(
         self,
         target: Target | AttackObject,
@@ -699,6 +750,7 @@ class Adversary:
         action_actor=None,
         fixed_damage: int | None = None,
         standard: bool = False,
+        critical_minimum: int = 20,
     ) -> AttackResult:
         """Standard attack: d20 + attack_modifier against the target's Evasion.
 
@@ -756,57 +808,19 @@ class Adversary:
             if fight is not None and uses_action_target else None
         )
 
-        # Worked out once, and *outside* the closure below, for the reason
-        # `items/weapons.py` computes its roll modifier outside its own: asking
-        # content for an Evasion bonus is the commitment, and the Bone card
-        # Ferocity's bonus lasts only "until after the next attack made against
-        # you". Asking again inside a forced reroll would spend it twice on one
-        # attack. Nothing here knows what content answers.
-        evasion = target.evasion + total_evasion_bonus(target, self, fight)
-        if prevents_incoming_attack(target, fight):
-            return AttackResult(None, None, incoming_hit=False, incoming_attack=incoming)
-
-        # Content this adversary carries that moves its own attack roll - the
-        # Panther's Shadow Stalker while it is still in cover. Added on top of
-        # whatever a feature stated, since the two are different things: the
-        # override says what this attack swings at, and this is a passive that
-        # applies to whatever it swings at. Asked once and outside the closure, so
-        # a forced reroll never charges content twice. Nothing here knows what
-        # answers.
-        swings_at = (
-            self.attack_modifier if attack_modifier is None else attack_modifier
-        ) + total_attack_roll_bonus(self, target, fight)
-        advantage_state = combined(
-            advantage_state, target_disadvantage(target, fight, attack=True),
+        attack_roll = self.roll_attack_against(
+            target, advantage_state, fight, attack_modifier=attack_modifier,
+            critical_minimum=critical_minimum,
         )
-
-        def swing():
-            return roll_d20(
-                modifier=swings_at,
-                evasion=evasion,
-                advantage_state=advantage_state,
-            )
-
-        # Asked before anything reads the roll, so a forced reroll is
-        # indistinguishable from the adversary having rolled that way first.
-        attack_roll = force_adversary_reroll(self, target, swing(), swing, fight)
-
+        if attack_roll is None:
+            return AttackResult(None, None, incoming_hit=False, incoming_attack=incoming)
         if not attack_roll.is_success:
-            # Content this adversary carries that answers its **own** swing coming
-            # up short - the Mechanorb's Adaptive Tactics, which learns something
-            # from every miss. `attack_failed` has always meant "the attacker's own
-            # content answers an attack that failed", and it was announced only
-            # from `items/weapons.py`, so it could only ever hear about a PC
-            # missing. This is its second call site, exactly as `attack_missed` was
-            # opened to the party's side: one hook, both sides of the table, and
-            # dispatch scans the attacker's own features so neither reaches the
-            # other's content.
-            apply_attack_failed(self, target, attack_roll, fight)
             return AttackResult(attack_roll, None, incoming_hit=False, incoming_attack=incoming)
 
         if not deals_damage:
             incoming_attack_halved(self, fight)  # A successful condition-only attack spends it.
-            return AttackResult(attack_roll, None, incoming_hit=True, incoming_attack=incoming)
+            return AttackResult(attack_roll, None, incoming_hit=True, incoming_attack=incoming,
+                                standard=standard)
 
         replacement = None
         if standard:
@@ -851,6 +865,7 @@ class Adversary:
         return AttackResult(
             attack_roll=attack_roll, damage_roll=damage_roll, hp_marked=marked,
             incoming_attack=incoming,
+            standard=standard,
         )
 
     def attack_is_magical(self, magical, stated_damage_type=None) -> bool:

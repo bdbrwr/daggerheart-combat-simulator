@@ -20,6 +20,7 @@ class D20RollResult:
     modifier: int
     advantage_state: AdvantageState
     evasion: int | None = None  # typically the target's Evasion
+    critical_minimum: int = 20
 
     @property
     def die_result(self) -> int:
@@ -37,9 +38,8 @@ class D20RollResult:
 
     @property
     def is_critical(self) -> bool:
-        """True on a natural 20.
-        """
-        return self.die_result == 20
+        """True if the selected natural die is in the critical range."""
+        return self.die_result >= self.critical_minimum
 
     @property
     def is_success(self) -> bool | None:
@@ -70,6 +70,8 @@ def roll_d20(
     modifier: int = 0,
     evasion: int | None = None,
     advantage_state: AdvantageState = AdvantageState.NONE,
+    *,
+    critical_minimum: int = 20,
 ) -> D20RollResult:
     """Roll one d20 (or two, under Advantage/Disadvantage) and resolve it.
 
@@ -91,6 +93,7 @@ def roll_d20(
         modifier=modifier,
         advantage_state=advantage_state,
         evasion=evasion,
+        critical_minimum=critical_minimum,
     )
 
 
