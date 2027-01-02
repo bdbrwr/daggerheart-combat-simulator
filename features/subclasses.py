@@ -284,9 +284,9 @@ def rousing_speech(wordsmith: Holder, fight: Fight) -> bool:
 IRON_WILL_WORTH_A_SLOT = 2
 
 
-@severity_response("Stalwart")
+@severity_response("Stalwart", uses_armor_cost=True)
 def iron_will(
-    guardian: Holder, amount: int, hp_to_mark: int, fight=None, damage_type=None
+    guardian: Holder, amount: int, hp_to_mark: int, fight=None, damage_type=None, *, armor_cost=1,
 ) -> int:
     """Stalwart's *Iron Will*. Returns the HP the hit should now mark.
 
@@ -311,14 +311,14 @@ def iron_will(
         return hp_to_mark
     if hp_to_mark <= 0:
         return hp_to_mark
-    if not guardian.armor_spendable:
+    if armor_cost is None or guardian.armor_spendable < armor_cost:
         return hp_to_mark
 
     drops_them = hp_to_mark >= guardian.hp_unmarked
     if not drops_them and hp_to_mark < IRON_WILL_WORTH_A_SLOT:
         return hp_to_mark
 
-    guardian.mark_armor_slot(1)
+    guardian.mark_armor_slot(armor_cost)
     return hp_to_mark - 1
 
 

@@ -339,6 +339,10 @@ _damage_proficiency: dict[str, Callable] = {}
 _extra_damage: dict[str, Callable] = {}
 _on_hits: dict[str, Callable] = {}
 _severity_responses: dict[str, Callable] = {}
+_armor_surcharges: dict[str, Callable] = {}
+_adversary_miss_rerolls: dict[str, Callable] = {}
+_attack_decoys: dict[str, Callable] = {}
+_damage_interceptors: dict[str, Callable] = {}
 _severity_increases: dict[str, Callable] = {}
 _guards: dict[str, Callable] = {}
 _immunities: dict[str, Callable] = {}
@@ -526,7 +530,51 @@ _discovering = False
 # --- Declaring ---------------------------------------------------------------
 
 
-def severity_response(name: str, unmodelled: Iterable[str] = (), *, passive=False):
+def armor_surcharge(name: str):
+    """Register extra slots required for each armor-based severity reduction."""
+    return _register_hook(_armor_surcharges, name, ())
+
+
+def attack_decoy(name: str):
+    """Resolve a target's decoy once, after the final attack comparison."""
+    return _register_hook(_attack_decoys, name, ())
+
+
+def decoy_deflects(target, attacker, hit, fight) -> bool:
+    _discover()
+    return any(decoy(target, attacker, hit, fight) for decoy in _available_hooks(
+        _attack_decoys, target, fight,
+    ))
+
+
+def damage_interceptor(name: str):
+    """Offer to receive another adversary's pending hit or damage instance."""
+    return _register_hook(_damage_interceptors, name, ())
+
+
+def damage_recipient(target, fight):
+    _discover()
+    if fight is None or not any(foe is target for foe in fight.living_adversaries):
+        return target
+    for protector, offer in _gm_offers(fight, _damage_interceptors):
+        if protector is not target and not protector.is_defeated and offer(protector, target, fight):
+            return protector
+    return target
+
+
+def armor_reduction_cost(source, fight) -> int:
+    if source is None:
+        return 1
+    _discover()
+    return 1 + sum(surcharge(source, fight) for surcharge in _available_hooks(
+        _armor_surcharges, source, fight,
+    ))
+
+
+def severity_response(
+    name: str, unmodelled: Iterable[str] = (), *, passive=False, attack_only=False,
+    uses_armor_cost=False,
+):
     """Register content that changes the HP an incoming hit marks.
 
     Signature: `(holder, amount, hp_to_mark, fight, damage_type) -> int` - the HP
@@ -553,6 +601,8 @@ def severity_response(name: str, unmodelled: Iterable[str] = (), *, passive=Fals
 
     def decorate(respond):
         respond.passive = passive
+        respond.attack_only = attack_only
+        respond.uses_armor_cost = uses_armor_cost
         return _register_hook(_severity_responses, name, unmodelled)(respond)
 
     return decorate
@@ -1452,7 +1502,10 @@ def damage_proficiency_bonus(holder, fight, *, hits=(), legacy=False):
     )
 
 
-def extra_damage(name: str, unmodelled: Iterable[str] = (), *, legacy_proficiency=False):
+def extra_damage(
+    name: str, unmodelled: Iterable[str] = (), *, legacy_proficiency=False, standard_only=False,
+    on_landed=None,
+):
     """Register content that adds dice to a damage roll that is about to happen.
 
     Signature: `(holder, target, roll, fight) -> list[DiceGroup]` - the extra
@@ -1472,12 +1525,16 @@ def extra_damage(name: str, unmodelled: Iterable[str] = (), *, legacy_proficienc
     `damage_bonus`; this is for dice conditional on the outcome.
 
     `fight` may be None, as with `severity_response`.
+    `on_landed(holder, target, fight)` commits a provisional contribution only
+    when at least one recipient survives late hit defenses.
     """
 
     register = _register_hook(_extra_damage, name, unmodelled)
 
     def decorate(handler):
         handler.legacy_proficiency = legacy_proficiency
+        handler.standard_only = standard_only
+        handler.on_landed = on_landed
         return register(handler)
 
     return decorate
@@ -4164,8 +4221,13 @@ def available_move_rescind(roller: Holder, fight: Fight):
     return offer
 
 
+def adversary_miss_reroll(name: str):
+    """Offer an adversary a replacement for a missed standard Attack Roll."""
+    return _register_hook(_adversary_miss_rerolls, name, ())
+
+
 def force_adversary_reroll(
-    attacker, target, roll, remake: Callable, fight: Fight = None
+    attacker, target, roll, remake: Callable, fight: Fight = None, *, remake_miss=None,
 ):
     """Give the party a chance to make an adversary re-make the roll it just made.
 
@@ -4185,6 +4247,11 @@ def force_adversary_reroll(
         replacement = offer(holder, attacker, target, roll, remake, fight)
         if replacement is not None:
             return replacement
+    if remake_miss is not None and not roll.is_success:
+        for offer in _available_hooks(_adversary_miss_rerolls, attacker, fight):
+            replacement = offer(attacker, target, remake_miss, fight)
+            if replacement is not None:
+                return replacement
     return roll
 
 
@@ -4272,7 +4339,10 @@ def preview_adversary_damage_bonuses(
     return total, spent
 
 
-def total_extra_damage(holder: Holder, target, roll, fight=None, *, proficiency_in_pool=False) -> list:
+def total_extra_damage(
+    holder: Holder, target, roll, fight=None, *, proficiency_in_pool=False, standard=False,
+    landed_costs=None,
+) -> list:
     """Every extra damage die this holder's content adds to the roll just made.
 
     Consulted between the attack roll and the damage roll, with the attack roll
@@ -4286,10 +4356,18 @@ def total_extra_damage(holder: Holder, target, roll, fight=None, *, proficiency_
     _discover()
     groups: list = []
     for contribute in _available_hooks(_extra_damage, holder, fight):
+        if getattr(contribute, "standard_only", False) and not standard:
+            continue
         if not (
             proficiency_in_pool and getattr(contribute, "legacy_proficiency", False)
         ):
-            groups.extend(contribute(holder, target, roll, fight))
+            commit = getattr(contribute, "on_landed", None)
+            if commit is not None and landed_costs is None:
+                continue
+            added = contribute(holder, target, roll, fight)
+            groups.extend(added)
+            if added and commit is not None:
+                landed_costs.append(commit)
     return groups
 
 
@@ -4465,6 +4543,24 @@ def extra_armor_slots(
         if contribute is not None:
             total += contribute(holder, amount, hp_to_mark, fight, damage_type)
     return total
+
+
+def buy_surcharged_armor_reductions(holder, amount, hp_to_mark, fight, damage_type, cost):
+    """Offer each extra reduction only while another full payment fits."""
+    _discover()
+    offers = (
+        *((hook, (holder,)) for hook in _available_hooks(_extra_armor_slots, holder, fight)),
+        *((hook, (owner, holder)) for owner, hook in _party_offers(fight, _ally_extra_armor_slots)),
+    )
+    for offer, recipients in offers:
+        budget = min(holder.armor_spendable // cost, hp_to_mark)
+        if budget <= 0:
+            break
+        wanted = offer(*recipients, amount, hp_to_mark, fight, damage_type)
+        bought = min(wanted, budget)
+        holder.mark_armor_slot(bought * cost)
+        hp_to_mark -= bought
+    return hp_to_mark
 
 
 def total_help_bonus(helper: Holder, roller: Holder, fight: Fight = None) -> int:
@@ -4934,7 +5030,7 @@ def apply_ally_on_damaged(target, amount: int, hp_marked: int, fight: Fight = No
 
 def soften_damage(
     character: Holder, amount: int, hp_to_mark: int, fight=None, damage_type=None,
-    *, passive_only=False,
+    *, passive_only=False, attack=False, armor_cost=1,
 ) -> int:
     """Let every damage-response this character carries soften a hit.
 
@@ -4954,7 +5050,10 @@ def soften_damage(
     for name in character.named_features:
         respond = _available_hook(_severity_responses, name, character, fight)
         if respond is not None and (not passive_only or respond.passive):
-            hp_to_mark = respond(character, amount, hp_to_mark, fight, damage_type)
+            if respond.attack_only and not attack:
+                continue
+            context = {"armor_cost": armor_cost} if respond.uses_armor_cost else {}
+            hp_to_mark = respond(character, amount, hp_to_mark, fight, damage_type, **context)
     return hp_to_mark
 
 

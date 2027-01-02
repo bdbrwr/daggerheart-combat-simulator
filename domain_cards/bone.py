@@ -60,7 +60,6 @@ from content.aoe import (
     area_difficulty,
     band_named,
     chance_within,
-    targets_beaten,
     targets_in_area,
 )
 from content.damage_types import damage_type_named
@@ -96,7 +95,7 @@ from content.registry import (
 )
 from content.rolls import EXPERIENCE_HOPE_FLOOR
 from content.pc_attacks import finish_damage_dice
-from content.registry import total_damage_bonus
+from content.registry import damage_recipient, decoy_deflects, total_damage_bonus
 from content.spellcast import trait_action_roll
 from dice.common import AdvantageState
 from dice.damage import DiceGroup, roll_damage
@@ -524,11 +523,15 @@ def redirect(
 
     holder.spend_stress(1)
     victim = nearby[0]
+    if decoy_deflects(victim, attacker, True, fight):
+        return
+    victim = damage_recipient(victim, fight)
     damage = roll_damage(
         dice_groups=attacker.damage_dice, modifier=attacker.damage_modifier
     )
     victim.take_damage(
         damage.total, fight, damage_type=attacker.type_of_damage(), source=attacker, attack=True,
+        recipient_resolved=True,
     )
     fight.note(
         f"{holder.name} redirects {attacker.name}'s attack into {victim.name} "
@@ -993,12 +996,12 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
     holder.spend_hope(SPLINTERING_STRIKE_HOPE)
     attack_roll = trait_action_roll(
         holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area),
-        opponents=area, attack=True, weapon=weapon,
+        opponents=area, attack=True, weapon=weapon, redirect_attack=True,
     )
     if attack_roll is None:
         return None
 
-    beaten = targets_beaten(attack_roll, area)
+    beaten = attack_roll.successful_targets
     if not beaten:
         fight.note(f"{holder.name}'s splintering strike finds nobody ({attack_roll})")
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
@@ -1021,6 +1024,7 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
         f"for {damage_roll.total}"
     )
 
+    target = attack_roll.hit_recipient(target)
     damage_type = dealt_damage_type(holder, target, weapon.damage_type, fight)
     damage = AreaDamage()
     for adversary, share in _splintered(damage_roll.total, beaten):
@@ -1029,7 +1033,7 @@ def splintering_strike(holder: Holder, target, fight: Fight) -> AttackResult | N
         extra = roll_damage(dice_groups=[DiceGroup(count=1, sides=weapon.damage_die)])
         damage.deal(
             adversary, share + extra.total, fight, damage_type=damage_type,
-            source=holder, attack=True, critical=attack_roll.is_critical,
+            source=holder, attack=True, critical=attack_roll.is_critical, recipient_resolved=True,
         )
         fight.note(
             f"{adversary.name} takes {share} of it, and {extra.total} more from the "
@@ -1213,12 +1217,12 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
     holder.spend_hope(DEATHRUN_HOPE)
     attack_roll = trait_action_roll(
         holder, target, fight, trait=weapon.trait, difficulty=area_difficulty(area),
-        opponents=area, attack=True, weapon=weapon,
+        opponents=area, attack=True, weapon=weapon, redirect_attack=True,
     )
     if attack_roll is None:
         return None
 
-    beaten = targets_beaten(attack_roll, area)
+    beaten = attack_roll.successful_targets
     if not beaten:
         fight.note(f"{holder.name}'s deathrun finds nobody ({attack_roll})")
         return AttackResult(attack_roll=attack_roll, damage_roll=None)
@@ -1246,6 +1250,7 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
     faces = sorted(face for group in damage_roll.die_results for face in group)
     damage = AreaDamage()
     target_damage_type = None
+    target = attack_roll.hit_recipient(target)
     # Shuffled first, so two adversaries the order cannot separate are not
     # separated by the order the encounter spawned them in.
     remaining = list(beaten)
@@ -1262,14 +1267,12 @@ def deathrun(holder: Holder, target, fight: Fight) -> AttackResult | None:
         struck = max(among, key=lambda adversary: adversary.hp_unmarked)
         # By identity: `Adversary` is a plain dataclass, so two spawned copies of
         # one stat block compare equal and a value-based removal would drop both.
-        remaining = [
-            adversary for adversary in remaining if adversary is not struck
-        ]
+        remaining.pop(next(index for index, adversary in enumerate(remaining) if adversary is struck))
 
         damage_type = dealt_damage_type(holder, struck, weapon.damage_type, fight)
         damage.deal(
             struck, bundle, fight, damage_type=damage_type, source=holder, attack=True,
-            critical=attack_roll.is_critical,
+            critical=attack_roll.is_critical, recipient_resolved=True,
         )
         if struck is target and bundle > 0:
             target_damage_type = damage_type_named(damage_type)

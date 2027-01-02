@@ -11,7 +11,9 @@ from content.damage_types import damage_type_named, types_in
 from content.offense import OffensiveOption, finish_attack
 from content.registry import apply_damage_dealt
 from content.aoe import targets_beaten
-from content.pc_resolution import begin_attack, compared, finish_pc_action
+from content.pc_resolution import (
+    begin_attack, check_attack_targets, compared, finish_pc_action, redirect_landed_hits,
+)
 from content.registry import (
     apply_final_spellcast,
     adjust_damage_pool,
@@ -147,8 +149,8 @@ def _main_offer(attack, roll, target, fight, events):
     """Advance to the damage against the main target, if there is any."""
     try:
         offer = attack.send(roll)
-        while offer.target is not target or not roll.is_success:
-            marked = offer.apply(fight, damage_events=events) if offer.target is not target else 0
+        while offer.target is not target:
+            marked = offer.apply(fight, damage_events=events)
             offer = attack.send(marked)
         return offer, None
     except StopIteration as finished:
@@ -238,21 +240,38 @@ def _resolve(initiator, partner, pair, target, fight):
                 hope_die_source=own.hope_die_source)
         for own in rolled
     )
-    resolutions = []
+    comparisons = []
     for pc, own, roll in zip(participants, rolled, rolls, strict=True):
         area = own.compared_targets or (target,)
         begin_attack(pc, (foe for foe in area if foe is not target), fight)
         hits = targets_beaten(roll, area) if len(area) > 1 else (
             area if roll.is_success else ()
         )
-        resolutions.append(compared(roll, area, hits, attack=True))
-    for pc, roll in zip(participants, rolls, strict=True):
+        comparisons.append((roll, area, hits))
+    attempted = {id(foe): foe for _, area, _ in comparisons for foe in area}
+    landed = [foe for _, _, hits in comparisons for foe in hits]
+    allowed = {
+        id(foe) for foe in check_attack_targets(
+            initiator, attempted.values(), landed, fight, checked=shared.decoy_checks,
+        )
+    }
+    primary_deflected = shared.is_success and id(target) not in allowed
+    recipients = {}
+    resolutions = []
+    for roll, area, hits in comparisons:
+        surviving = [foe for foe in hits if id(foe) in allowed]
+        roll = replace(roll, attack_deflected=primary_deflected and not surviving)
+        resolutions.append(redirect_landed_hits(
+            compared(roll, area, (), attack=True), surviving, fight, recipients=recipients,
+        ))
+    for pc, roll in zip(participants, resolutions, strict=True):
         if roll.is_spellcast:
             apply_final_spellcast(pc, roll, fight)
     damage_events = []
+    hit_target = recipients.get(id(target)) if shared.is_success and not primary_deflected else None
     pending = tuple(
-        _main_offer(attack, roll, target, fight, damage_events)
-        for attack, roll in zip(attacks, rolls, strict=True)
+        _main_offer(attack, roll, hit_target, fight, damage_events)
+        for attack, roll in zip(attacks, resolutions, strict=True)
     )
     offers = [offer for offer, _ in pending if offer is not None]
     amount = sum(offer.amount for offer in offers)
@@ -262,9 +281,9 @@ def _resolve(initiator, partner, pair, target, fight):
     damage = None
     if offers:
         kind = next(iter(kinds)) if len(kinds) == 1 else kinds or None
-        marked = target.take_damage(
+        marked = hit_target.take_damage(
             amount, fight, damage_type=kind, source=initiator, attack=True,
-            critical=shared.is_critical, damage_events=damage_events,
+            critical=shared.is_critical, damage_events=damage_events, recipient_resolved=True,
         )
         damage = DamageRollResult([], [], amount)
 
@@ -278,24 +297,37 @@ def _resolve(initiator, partner, pair, target, fight):
     successes_seen = set()
     for pc, roll, result in zip(participants, resolutions, results, strict=True):
         if result is not None and result.damage_roll is not None:
-            apply_on_hit(pc, target, result, fight)
-            apply_ally_on_hit(pc, target, result, fight)
+            rider_target = hit_target if hit_target is not None else next(iter(roll.successful_targets), target)
+            apply_on_hit(pc, rider_target, result, fight)
+            apply_ally_on_hit(pc, rider_target, result, fight)
         if result is not None:
             finish_pc_action(
                 pc, target, replace(result, attack_roll=roll), fight,
                 rolled_targets=roll.successful_targets, successes_seen=successes_seen,
             )
 
-    if not shared.is_success:
-        apply_attack_missed(target, armed[0] if armed is not None else initiator, shared, fight)
+    if primary_deflected or not shared.is_success:
+        miss = replace(shared, attack_deflected=primary_deflected)
+        apply_attack_missed(target, armed[0] if armed is not None else initiator, miss, fight)
     elif armed is not None:
         attacker, armed_with = armed
         if offers:
-            apply_on_attacked(target, attacker, armed_with, amount, marked, fight)
+            apply_on_attacked(hit_target, attacker, armed_with, amount, marked, fight)
+    if primary_deflected:
+        secondary = [result for result in results if result is not None and result.damage_roll is not None]
+        shared = replace(
+            shared, attack_deflected=not bool(allowed), missed_targets=(id(target),),
+            successful_targets=tuple(recipients.values()),
+        )
+        if secondary:
+            marked = sum(result.hp_marked for result in secondary)
+            damage = DamageRollResult([], [], sum(result.damage_roll.total for result in secondary))
     if offers:
-        fight.note(f"Tag Team hits {target.name} for {amount} ({marked} HP marked)")
+        fight.note(f"Tag Team hits {hit_target.name} for {amount} ({marked} HP marked)")
+    elif damage is not None:
+        fight.note(f"Tag Team misses {target.name} but hits other targets ({marked} HP marked)")
     elif shared.is_success:
         fight.note(f"Tag Team succeeds without dealing damage to {target.name}")
     else:
         fight.note(f"Tag Team misses {target.name} ({shared})")
-    return AttackResult(shared, damage, marked, kind, tag_team_rolls=tuple(zip(participants, rolls)))
+    return AttackResult(shared, damage, marked, kind, tag_team_rolls=tuple(zip(participants, resolutions)))

@@ -223,6 +223,7 @@ def blighting_strike(caster: Holder, target, fight: Fight) -> AttackResult | Non
     damage_roll = attack.damage(
         attack_roll, proficiency_die=sides, modifier=BLIGHTING_MODIFIER,
     )
+    target = attack.recipient(attack_roll)
     marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
 
     if not target.is_defeated:
@@ -588,6 +589,7 @@ def siphon_essence(caster: Holder, target, fight: Fight) -> AttackResult | None:
         attack_roll, proficiency_die=SIPHON_DIE, modifier=SIPHON_MODIFIER,
         extra_proficiency=int(attack_roll.outcome is DualityOutcome.FEAR),
     )
+    target = attack.recipient(attack_roll)
     marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
     caster.clear_hp(marked)
     fight.note(
@@ -1688,6 +1690,7 @@ def damnation(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage_roll = attack.damage(
         attack_roll, dice_groups=[DiceGroup(count=dice, sides=DAMNATION_DIE)],
     )
+    target = attack.recipient(attack_roll)
     marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
     fight.note(
         f"{caster.name} damns {target.name} with {dice} d20s for {damage_roll.total}"

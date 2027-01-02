@@ -141,13 +141,14 @@ class AreaDamage:
 
     def deal(
         self, target, amount: int, fight=None, *, damage_type=None, friendly=False,
-        source=None, attack=False, critical=False,
+        source=None, attack=False, critical=False, recipient_resolved=False,
     ) -> None:
         unmarked = target.hp_unmarked
         if source is not None and not friendly:
             marked = target.take_damage(
                 amount, fight, damage_type=damage_type, source=source,
                 attack=attack, critical=critical,
+                **({"recipient_resolved": True} if recipient_resolved else {}),
             )
         else:
             marked = target.take_damage(amount, fight, damage_type=damage_type)

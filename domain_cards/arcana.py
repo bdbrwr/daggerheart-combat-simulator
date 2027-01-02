@@ -300,6 +300,7 @@ def unleash_chaos(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage_roll = attack.damage(
         attack_roll, dice_groups=[DiceGroup(count=tokens, sides=CHAOS_DIE)],
     )
+    target = attack.recipient(attack_roll)
     marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
     fight.note(
         f"{caster.name} unleashes {tokens}d10 of chaos at {target.name} "
@@ -382,6 +383,7 @@ def cinder_grasp(caster: Holder, target, fight: Fight) -> AttackResult | None:
         attack_roll, dice_groups=[DiceGroup(count=1, sides=CINDER_GRASP_DIE)],
         modifier=CINDER_GRASP_MODIFIER,
     )
+    target = attack.recipient(attack_roll)
     marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
 
     if not target.is_defeated:
@@ -576,7 +578,7 @@ def preservation_blast(caster: Holder, target, fight: Fight) -> AttackResult | N
     )
     return damage.result(
         attack_roll, damage_roll,
-        damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
+        damage_type=DamageType.MAGIC if any(foe is attack.recipient(attack_roll) for foe in caught) else None,
     )
 
 
@@ -899,6 +901,7 @@ def telekinesis(caster: Holder, target, fight: Fight) -> AttackResult | None:
         throw, proficiency_die=TELEKINESIS_DIE, modifier=TELEKINESIS_MODIFIER,
     )
     damage_type = rolled_damage_type(DamageType.PHYSICAL, damage_roll)
+    target = attack.recipient(throw)
     result = attack.offer(
         target, damage_roll.total, damage_type, critical=damage_roll.is_critical,
     ).resolve_hit(
@@ -911,7 +914,9 @@ def telekinesis(caster: Holder, target, fight: Fight) -> AttackResult | None:
     )
     result = finish_pc_action(caster, target, replace(result, attack_roll=throw), fight)
     finish_pc_action(caster, lifted, AttackResult(grab, None), fight)
-    return replace(result, attack_roll=replace(grab, reroll_source=throw.reroll_source))
+    return replace(result, attack_roll=replace(
+        grab, reroll_source=throw.reroll_source, redirected_hits=throw.redirected_hits,
+    ))
 
 
 # --- Arcana-Touched --------------------------------------------------------------
@@ -1578,7 +1583,7 @@ def falling_sky(caster: Holder, target, fight: Fight) -> AttackResult | None:
     )
     return damage.result(
         attack_roll, damage_roll,
-        damage_type=DamageType.MAGIC if any(foe is target for foe in beaten) else None,
+        damage_type=DamageType.MAGIC if any(foe is attack.recipient(attack_roll) for foe in beaten) else None,
     )
 
 

@@ -9,7 +9,8 @@ blocks. This ledger tracks which ones are in [srd.json](srd.json).
 Socials skipped by rule: Courtier, Petty Noble, Merchant, and Yufo. The catalogue
 has one extra entry, Enraged Mountain Troll, an Evolution that is not listed in
 the index. Tier 2 [batch 1](#tier-2-batch-1), [batch 2](#tier-2-batch-2),
-[batch 3](#tier-2-batch-3), and [batch 4](#tier-2-batch-4) are ported; later Tier 2 batches and Tiers 3–4 are
+[batch 3](#tier-2-batch-3), [batch 4](#tier-2-batch-4), and [batch 5](#tier-2-batch-5)
+are ported; later Tier 2 batches and Tiers 3–4 are
 [outstanding](#outstanding).
 
 The batch notes below record what was checked or decided at the time. For
@@ -765,6 +766,23 @@ five stat blocks verified against SRD 2.0 pp. 116–117 and 127.
 See [Tier 2 batch 4 rulings](../SIMULATION-RULES.md#tier-2-batch-4-rulings)
 for the approved policies and code pointers.
 
+## Tier 2 batch 5
+
+[#105](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/105):
+six stat blocks verified against the August 25, 2026 SRD 2.0, pp. 117–118.
+
+| Adversary | Type | Feature Coverage |
+|---|---|---|
+| Dire Pangolati | Bruiser | **Modelled:** Armor Eater, Blade Spin, Blade Fling, Keratin Scales. |
+| Doppelhound | Skulk | **Modelled:** Blink Beast's decoy, dispel, and Fear-paid restoration; Double Strike. **Movement:** Duplicate placement, movement, and alternate attack origin. |
+| Dragon Knight | Bruiser | **Modelled:** Leaping Strike's bonus damage and forced armor mark; Comeback. **Movement:** High Ground's elevation, Leaping Strike's repositioning. |
+| Electric Eels | Horde (2/HP) | **Modelled:** Horde (2d4+1), Paralyzing Shock's sweep and Fear payout. No paralysis is printed. |
+| Elephant | Bruiser | **Modelled:** Trample's Close path proxy and Toss's extra damage die. **Movement:** Trample's travel, repositioning, incidental hits on allies, and Toss's relocation. |
+| Elite Soldier | Standard | **Modelled:** Reinforce and Vassal’s Loyalty, including transfer of the hit and its riders. **Movement:** The movements to the chosen ally. |
+
+See [Tier 2 batch 5 rulings](../SIMULATION-RULES.md#tier-2-batch-5-rulings)
+for the approved policies and code pointers.
+
 ## Outstanding
 
 Counts for tiers 2–4 come from the SRD 2.0 **Adversaries by Tier** index
@@ -777,7 +795,7 @@ Counts for tiers 2–4 come from the SRD 2.0 **Adversaries by Tier** index
 | 4 | 8-10 | 45 | p. 96 col. 3 |
 
 [#91](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/91) tracks
-Tiers 2–4. The remaining Tier 2 work resumes at **Dire Pangolati** (p. 117),
+Tiers 2–4. The remaining Tier 2 work resumes at **Entombed Cat Beast** (p. 118),
 skipping the already-ported Secret-Keeper, and is tracked in
 [#95](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/95).
 

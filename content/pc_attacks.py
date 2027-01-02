@@ -9,7 +9,7 @@ from .action_cost import reserve_action_roll
 from .aoe import targets_beaten
 from .damage_types import rolled_damage_type
 from .offense import DamageOffer
-from .pc_resolution import begin_attack, compared
+from .pc_resolution import begin_attack, check_attack_targets, compared, redirect_landed_hits
 from .registry import (
     DamagePool,
     DamageTrigger,
@@ -168,7 +168,11 @@ class PCAttack:
             is_spellcast=self.trait is None, compare=compare, secondary=self.secondary,
             domain=self.domain,
         )
-        hit_ids = {id(foe) for foe in self.hits(roll)}
+        ordinary_hits = self.hits(roll)
+        hits = check_attack_targets(actor, self.targets, ordinary_hits, fight, checked=roll.decoy_checks)
+        hit_ids = {id(foe) for foe in hits}
+        if ordinary_hits and not hits:
+            roll = replace(roll, attack_deflected=True)
         for (foe, difficulty, _), advantage_state in zip(self.comparisons, self.advantages):
             if id(foe) not in hit_ids:
                 apply_attack_missed(
@@ -178,11 +182,14 @@ class PCAttack:
         roll = replace(roll, missed_targets=tuple(id(foe) for foe in self.targets if id(foe) not in hit_ids))
         if self.secondary:
             apply_final_party_roll(actor, roll, fight)
-        return compared(
-            roll, self.targets, (foe for foe in self.targets if id(foe) in hit_ids), attack=True,
-        )
+        return redirect_landed_hits(compared(roll, self.targets, (), attack=True), hits, fight)
+
+    def recipient(self, roll):
+        return roll.hit_recipient(self.target)
 
     def hits(self, roll):
+        if roll.is_attack and roll.compared_targets:
+            return list(roll.successful_targets)
         if self.area is None:
             return [self.target] if roll.is_success else []
         if self.tag_team:
@@ -263,6 +270,7 @@ class PCAttack:
             target, amount, damage_type, single_target_attack=single_target_attack,
             source=self.actor, attack=True, critical=critical,
             bonuses_prepared=self.bonuses_prepared_for is target,
+            recipient_resolved=True,
         )
 
     def deal_now(self, target, amount, damage_type, *, tally=None, critical=False):

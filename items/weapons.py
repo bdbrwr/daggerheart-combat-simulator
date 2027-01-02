@@ -49,7 +49,9 @@ from content.action_cost import commit_action_roll
 from content.damage_types import rolled_damage_type
 from content.help import help_with_roll
 from content.offense import DamageOffer, play_attack
-from content.pc_resolution import begin_attack, compared, deflected_attack
+from content.pc_resolution import (
+    begin_attack, check_attack_targets, compared, deflected_attack, redirect_landed_hits,
+)
 from content.rolls import rescinds_weapon_miss
 from content.registry import total_instance_dice
 from content.pc_attacks import finish_damage_dice
@@ -355,9 +357,16 @@ def _weapon_attack(
     # way first. It re-makes the roll through the same closure, on identical
     # terms.
     attack_roll = yield remake_action_roll(attacker, roll(), roll, fight)
-    attack_roll = compared(
-        attack_roll, (target,), (target,) if attack_roll.is_success else (), attack=True,
-    )
+    if not tag_team:
+        hits = (target,) if attack_roll.is_success else ()
+        if not check_attack_targets(
+            attacker, (target,), hits, fight, checked=attack_roll.decoy_checks,
+        ) and hits:
+            attack_roll = deflected_attack(attack_roll, target)
+        attack_roll = redirect_landed_hits(
+            compared(attack_roll, (target,), (), attack=True),
+            (target,) if attack_roll.is_success else (), fight,
+        )
 
     if not attack_roll.is_success:
         # Content the *attacker* carries that answers their own swing coming up
@@ -376,6 +385,8 @@ def _weapon_attack(
         # from the GM turn. Dispatch scans the target's own features, so a PC's
         # Redirect and an adversary's Terrifying each fire only on their own side.
         return _weapon_miss(attacker, target, attack_roll, fight, tag_team=tag_team)
+
+    target = attack_roll.hit_recipient(target)
 
     # A counter must see what the shot carries before any effects of a Hit.
     # If the shot gets through, reuse its already-rolled weapon dice and only
@@ -492,7 +503,7 @@ def _weapon_attack(
     )
     marked = yield DamageOffer(
         target, dealt, damage_type, single_target_attack=not tag_team, source=attacker,
-        attack=True, critical=critical, bonuses_prepared=not tag_team,
+        attack=True, critical=critical, bonuses_prepared=not tag_team, recipient_resolved=True,
     )
 
     # Content the *target* carries that punishes being hit - the Glass Snake's

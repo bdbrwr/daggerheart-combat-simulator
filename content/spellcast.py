@@ -8,7 +8,7 @@ from dice.duality import roll_duality
 from .action_cost import commit_action_roll
 from .aoe import targets_beaten
 from .help import help_with_roll
-from .pc_resolution import begin_attack, compared
+from .pc_resolution import begin_attack, check_attack_targets, compared, redirect_landed_hits
 from .rolls import is_tag_team_roll
 from .registry import (
     Fight,
@@ -40,7 +40,7 @@ def spellcast(
         None if area and is_tag_team_roll(caster) else difficulty,
         is_spellcast=True, domain=domain, basic=basic,
         opposed=(difficulty is None if opposed is None else opposed) and not opponents,
-        attack=attack, opponents=opponents,
+        attack=attack, opponents=opponents, redirect_attack=attack,
     )
 
 
@@ -54,12 +54,13 @@ def trait_action_roll(
     opponents=(),
     attack=False,
     weapon=None,
+    redirect_attack=False,
 ):
     """Roll a named trait without Spellcast effects, even if the traits match."""
     return prepared_action_roll(
         actor, target, fight, trait, difficulty, is_spellcast=False,
         opposed=difficulty is None and not opponents,
-        opponents=opponents, attack=attack, weapon=weapon,
+        opponents=opponents, attack=attack, weapon=weapon, redirect_attack=redirect_attack,
     )
 
 
@@ -131,7 +132,7 @@ def pc_reaction_roll(
 def prepared_action_roll(
     actor, target, fight, trait, difficulty, *, is_spellcast, compare=None,
     secondary=False, domain=None, basic=False, opposed=False, attack=False, opponents=(),
-    weapon=None,
+    weapon=None, redirect_attack=False,
 ):
     """Prepare once; a comparison can resolve the dice against multiple targets."""
     if not trait or trait not in actor.traits:
@@ -190,11 +191,19 @@ def prepared_action_roll(
         # Spellcast-only effects on the spotlight's result.
         final = replace(final, is_spellcast=False)
     if track_attack:
+        intended = opponents or (target,)
+        ordinary_hits = (
+            targets_beaten(final, opponents) if opponents else (target,) if final.is_success else ()
+        )
+        hits = check_attack_targets(actor, intended, ordinary_hits, fight, checked=final.decoy_checks)
+        hit_ids = {id(foe) for foe in hits}
+        missed = tuple(foe for foe in intended if id(foe) not in hit_ids)
+        final = replace(
+            final, missed_targets=tuple(id(foe) for foe in missed),
+            attack_deflected=bool(ordinary_hits and not hits),
+        )
         if opponents:
-            hit_ids = {id(foe) for foe in targets_beaten(final, opponents)}
             states = dict(final.opposed_advantages)
-            missed = [foe for foe in opponents if id(foe) not in hit_ids]
-            final = replace(final, missed_targets=tuple(id(foe) for foe in missed))
             for foe in missed:
                 apply_attack_missed(
                     foe, actor, replace(final, difficulty=foe.difficulty, advantage_state=states[id(foe)]),
@@ -202,6 +211,8 @@ def prepared_action_roll(
                 )
         elif final.is_success is False:
             apply_attack_missed(target, actor, final, fight)
+        final = compared(final, intended, hits, attack=True)
+        return redirect_landed_hits(final, hits, fight) if redirect_attack else final
     if opponents:
         return compared(final, opponents, targets_beaten(final, opponents), attack=attack)
     if attack or opposed:

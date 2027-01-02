@@ -555,6 +555,7 @@ def bolt_beacon(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage_roll = attack.damage(
         attack_roll, proficiency_die=BOLT_BEACON_DIE, modifier=BOLT_BEACON_MODIFIER,
     )
+    target = attack.recipient(attack_roll)
     marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
 
     if not target.is_defeated:
@@ -1617,7 +1618,7 @@ def stunning_sunlight(caster: Holder, target, fight: Fight) -> AttackResult | No
     )
     return damage.result(
         attack_roll, struck,
-        damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
+        damage_type=DamageType.MAGIC if any(foe is attack.recipient(attack_roll) for foe in caught) else None,
     )
 
 

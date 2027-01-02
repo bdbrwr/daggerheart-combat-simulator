@@ -222,7 +222,7 @@ def rain_of_blades(caster: Holder, target, fight: Fight) -> AttackResult | None:
     )
     return damage.result(
         attack_roll, damage_roll,
-        damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
+        damage_type=DamageType.MAGIC if any(foe is attack.recipient(attack_roll) for foe in caught) else None,
     )
 
 
@@ -289,6 +289,7 @@ def midnight_spirit(caster: Holder, target, fight: Fight) -> AttackResult | None
     damage_roll = attack.damage(
         attack_roll, dice_groups=[DiceGroup(count=dice, sides=SPIRIT_DIE)],
     )
+    target = attack.recipient(attack_roll)
     marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
     fight.note(
         f"{caster.name}'s spirit strikes {target.name} for {damage_roll.total}"
