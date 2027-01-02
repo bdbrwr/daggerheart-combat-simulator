@@ -162,6 +162,7 @@ def power_push(caster: Holder, target, fight: Fight) -> AttackResult | None:
     damage_roll = attack.damage(
         attack_roll, proficiency_die=POWER_PUSH_DIE, modifier=POWER_PUSH_MODIFIER,
     )
+    target = attack.recipient(attack_roll)
     marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
     fight.note(f"{caster.name} casts Power Push at {target.name}")
     return AttackResult(
@@ -203,6 +204,7 @@ def ice_spike(caster: Holder, target, fight: Fight) -> AttackResult | None:
     # Physical, unusually for a Codex spell - the card says so, and it is the one
     # place a magic-resistant adversary would notice the difference between the
     # Book of Ava's two attack spells.
+    target = attack.recipient(attack_roll)
     marked = yield from attack.deal_rolled(target, damage_roll, DamageType.PHYSICAL)
     fight.note(f"{caster.name} strikes {target.name} with an Ice Spike")
     return AttackResult(
@@ -395,7 +397,7 @@ def wild_flame(caster: Holder, target, fight: Fight) -> AttackResult | None:
     )
     return damage.result(
         attack_roll, damage_roll,
-        damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
+        damage_type=DamageType.MAGIC if any(foe is attack.recipient(attack_roll) for foe in caught) else None,
     )
 
 
@@ -778,18 +780,20 @@ def fireball(caster: Holder, target, fight: Fight) -> AttackResult | None:
         shared=True,
     )
 
-    caught = [target] + _splashed(caster, target, fight)
+    recipient = attack.recipient(attack_roll)
+    caught = [(recipient, True), *((foe, False) for foe in _splashed(caster, target, fight))]
     damage = AreaDamage()
     adversaries = {id(foe) for foe in fight.living_adversaries}
     hit_target = False
-    for creature in caught:
-        rolled = attack.damage_against(creature, damage_roll) if creature is target else damage_roll
+    for creature, primary in caught:
+        rolled = attack.damage_against(creature, damage_roll) if primary else damage_roll
         taken = yield from _fireball_lands_on(
             creature, rolled.total, fight, damage,
             friendly=id(creature) not in adversaries,
-            attack=attack if creature is target else None,
+            attack=attack if primary else None,
+            save_target=target if primary else None,
         )
-        if creature is target:
+        if primary:
             hit_target = taken > 0
 
     fight.note(
@@ -827,6 +831,7 @@ def _splashed(caster: Holder, target, fight: Fight) -> list:
 
 def _fireball_lands_on(
     creature, amount: int, fight: Fight, damage: AreaDamage, *, friendly: bool, attack=None,
+    save_target=None,
 ):
     """Resolve one creature's save and damage; return the damage dealt.
 
@@ -839,10 +844,11 @@ def _fireball_lands_on(
     traits tied at the top give the same number either way, so which of them the
     roll is labelled with changes nothing about the save.
     """
-    traits = getattr(creature, "traits", None)
+    saver = creature if save_target is None else save_target
+    traits = getattr(saver, "traits", None)
     if traits:
         best = max(traits, key=lambda name: traits[name])
-        save = pc_reaction_roll(creature, best, FIREBALL_DIFFICULTY, fight)
+        save = pc_reaction_roll(saver, best, FIREBALL_DIFFICULTY, fight)
     else:
         save = roll_d20(evasion=FIREBALL_DIFFICULTY)
 
@@ -1242,8 +1248,10 @@ def construct_strike(construct: Holder, target, fight: Fight):
         modifier=CONSTRUCT_MODIFIER,
         is_critical=attack_roll.is_critical,
     )
+    target = attack_roll.hit_recipient(target)
     result = DamageOffer(
         target, damage_roll.total, DamageType.PHYSICAL, source=construct, attack=True,
+        recipient_resolved=True,
     ).resolve_hit(
         attack_roll, damage_roll, fight,
     )

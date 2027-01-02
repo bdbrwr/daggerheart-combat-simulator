@@ -89,6 +89,7 @@ from content.registry import (
 )
 from content.spellcast import spellcast, trait_action_roll
 from content.pc_resolution import finish_pc_action
+from content.registry import damage_recipient, decoy_deflects
 from dice.duality import DualityOutcome
 from dice.d20 import roll_d20
 from dice.damage import DiceGroup, roll_damage
@@ -556,10 +557,11 @@ def _lash_out(whispered, living: list, fight: Fight) -> None:
 
     victim = focus_fire_target(others)
     swing = roll_d20(modifier=whispered.attack_modifier, evasion=victim.difficulty)
-    if not swing.is_success:
+    if decoy_deflects(victim, whispered, swing.is_success, fight) or not swing.is_success:
         fight.note(f"{whispered.name} lashes out at {victim.name} and misses")
         return
 
+    victim = damage_recipient(victim, fight)
     damage = roll_damage(
         dice_groups=whispered.damage_dice,
         modifier=whispered.damage_modifier,
@@ -567,7 +569,7 @@ def _lash_out(whispered, living: list, fight: Fight) -> None:
     )
     victim.take_damage(
         damage.total, fight, damage_type=whispered.type_of_damage(),
-        source=whispered, attack=True, critical=swing.is_critical,
+        source=whispered, attack=True, critical=swing.is_critical, recipient_resolved=True,
     )
     fight.note(
         f"{whispered.name} lashes out at {victim.name} for {damage.total} "

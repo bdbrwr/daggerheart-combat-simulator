@@ -83,10 +83,16 @@ class DualityRollResult:
     opposed_advantages: tuple[tuple[int, AdvantageState], ...] = ()
     compared_targets: tuple[object, ...] = field(default=(), compare=False, repr=False)
     successful_targets: tuple[object, ...] = field(default=(), compare=False, repr=False)
+    redirected_hits: tuple[tuple[object, object], ...] = field(default=(), compare=False, repr=False)
+    decoy_checks: dict[int, bool] = field(default_factory=dict, compare=False, repr=False)
     is_attack: bool = field(default=False, compare=False)
     # A reaction can turn a successful attack comparison into a miss without
     # changing the dice or the Hope/Fear outcome.
     attack_deflected: bool = False
+
+    def hit_recipient(self, target):
+        return next((recipient for original, recipient in self.redirected_hits if original is target),
+                    target)
 
     @property
     def outcome(self) -> DualityOutcome:

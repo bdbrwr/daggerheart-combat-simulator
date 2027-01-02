@@ -38,6 +38,8 @@ from content.damage_types import damage_type_named, reduced
 from content.conditions import Condition, ConditionKey
 from content.names import CONSUMABLE, qualified
 from content.registry import (
+    armor_reduction_cost,
+    buy_surcharged_armor_reductions,
     ArmorSlotPolicy, apply_incoming_attack_hp, damage_defense, prevents_incoming_attack_damage,
 )
 from items.catalogue import Armor, Weapon
@@ -658,6 +660,7 @@ class PlayerCharacter:
         *, armor_for_hit: ArmorSlotPolicy | None = None,
         incoming_attack=None,
         defense_for_hit=None,
+        damage_source=None,
     ) -> int:
         """Mark HP per the SRD's Damage Thresholds rule; return the HP marked.
 
@@ -733,17 +736,22 @@ class PlayerCharacter:
         # leaves slots untouched with plenty still free. Valor's *Valor-Touched*
         # triggers on exactly that absence; see `on_damaged`.
         marked_armor = False
+        source = incoming_attack.attacker if incoming_attack is not None else damage_source
+        armor_cost = armor_reduction_cost(source, fight)
 
-        if not direct and self.armor_spendable and armor_for_hit is not None:
+        if not direct and self.armor_spendable >= armor_cost and armor_for_hit is not None:
             wanted = armor_for_hit(self, hp_to_mark)
-            slots = min(max(wanted, 0), self.armor_spendable, hp_to_mark)
+            slots = min(max(wanted, 0), self.armor_spendable // armor_cost, hp_to_mark)
             if slots:
-                self.mark_armor_slot(slots)
+                self.mark_armor_slot(slots * armor_cost)
                 hp_to_mark -= slots
                 marked_armor = True
-        elif not direct and armor_for_hit is None and self.should_mark_armor_slot():
+        elif (
+            not direct and armor_for_hit is None and self.armor_spendable >= armor_cost
+            and self.should_mark_armor_slot()
+        ):
             marked_armor = True
-            self.mark_armor_slot(1)
+            self.mark_armor_slot(armor_cost)
             hp_to_mark = max(hp_to_mark - 1, 0)
 
             # And content that marks *further* slots off the back of that one -
@@ -760,15 +768,23 @@ class PlayerCharacter:
             # a slot for this one - Sage's Forest Sprites, whose sprite stands
             # beside an ally and takes a second slot with them. The two sum, and
             # both inherit the trigger this branch is: a free slot has gone in.
-            wanted = extra_armor_slots(
-                self, amount, hp_to_mark, fight, kind
-            ) + ally_extra_armor_slots(self, amount, hp_to_mark, fight, kind)
-            marked_extra = min(max(wanted, 0), self.armor_spendable)
-            if marked_extra:
-                self.mark_armor_slot(marked_extra)
-                hp_to_mark = max(hp_to_mark - marked_extra, 0)
+            if armor_cost > 1:
+                hp_to_mark = buy_surcharged_armor_reductions(
+                    self, amount, hp_to_mark, fight, kind, armor_cost,
+                )
+            elif self.armor_spendable:
+                wanted = extra_armor_slots(
+                    self, amount, hp_to_mark, fight, kind
+                ) + ally_extra_armor_slots(self, amount, hp_to_mark, fight, kind)
+                marked_extra = min(max(wanted, 0), self.armor_spendable)
+                if marked_extra:
+                    self.mark_armor_slot(marked_extra)
+                    hp_to_mark = max(hp_to_mark - marked_extra, 0)
 
-        hp_to_mark = soften_damage(self, amount, hp_to_mark, fight, kind)
+        hp_to_mark = soften_damage(
+            self, amount, hp_to_mark, fight, kind,
+            armor_cost=None if direct and armor_cost > 1 else armor_cost,
+        )
 
         # And party content that softens somebody *else's* hit in threshold bands -
         # Splendor's Shield Aura, which drops the hit an extra band when its target

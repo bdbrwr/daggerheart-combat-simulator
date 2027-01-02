@@ -9,6 +9,8 @@ from .registry import (
     apply_resolved_hit,
     apply_target_success,
     apply_weapon_attack_attempt,
+    decoy_deflects,
+    damage_recipient,
     denies_critical_bonus,
 )
 
@@ -35,12 +37,48 @@ def deflected_attack(roll, target):
     )
 
 
+def check_attack_targets(actor, targets, hits, fight, *, checked=None):
+    """Return the comparisons that survived target-specific decoys."""
+    hits = {id(target) for target in hits}
+    checked = {} if checked is None else checked
+    result = []
+    for target in targets:
+        key = id(target)
+        hit = key in hits
+        if key not in checked:
+            checked[key] = decoy_deflects(target, actor, hit, fight)
+        if hit and not checked[key]:
+            result.append(target)
+    return result
+
+
+def redirect_landed_hits(roll, hits, fight, *, recipients=None):
+    """Keep attack comparisons intact while moving each landed hit once."""
+    recipients = {} if recipients is None else recipients
+    landed, redirects = [], []
+    for target in hits:
+        key = id(target)
+        if key not in recipients:
+            recipients[key] = damage_recipient(target, fight)
+        recipient = recipients[key]
+        landed.append(recipient)
+        if recipient is not target:
+            redirects.append((target, recipient))
+    return replace(roll, successful_targets=tuple(landed), redirected_hits=tuple(redirects))
+
+
 def deal_reused_hit(actor, target, result, fight, *, damage_type, divisor=1):
     """An existing attack reached another target, not a second attack roll."""
+    if not check_attack_targets(
+        actor, (target,), (target,), fight, checked=result.attack_roll.decoy_checks,
+    ):
+        return 0
+    target = damage_recipient(target, fight)
     critical = result.attack_roll.is_critical and not denies_critical_bonus(target, actor, fight)
     damage = replace(result.damage_roll.shared_roll, is_critical=critical).total // divisor
     target.take_damage(
         damage, fight, damage_type=damage_type, source=actor, attack=True, critical=critical,
+        recipient_resolved=True,
     )
     apply_resolved_hit(actor, target, result, fight)
     apply_target_success(actor, target, result, fight)
@@ -63,6 +101,7 @@ def finish_pc_action(actor, preferred, result, fight, *, rolled_targets=None,
     if roll.is_attack:
         for target in hits:
             apply_resolved_hit(actor, target, result, fight)
+        preferred = roll.hit_recipient(preferred)
         survivor = next(
             (target for target in hits if target is preferred and not target.is_defeated),
             next((target for target in hits if not target.is_defeated), hits[0]),

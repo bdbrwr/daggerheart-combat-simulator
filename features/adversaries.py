@@ -95,7 +95,11 @@ from content.registry import (
     Fight,
     action,
     activation_limit,
+    adversary_miss_reroll,
     adversary_on_damaged,
+    armor_surcharge,
+    attack_decoy,
+    damage_interceptor,
     adversary_on_spotlight,
     adversary_reaction,
     ally_damage_bonus,
@@ -4717,6 +4721,179 @@ movement_effect(WARDEN_TRAMPLE,
                 "The straight-line gallop, repositioning, and incidental hits on allies are not tracked.",
                 effect="Gallop")
 
+ARMOR_EATER = qualified(ADVERSARY, "Armor Eater")
+BLADE_SPIN = qualified(ADVERSARY, "Blade Spin")
+BLADE_FLING = qualified(ADVERSARY, "Blade Fling")
+KERATIN_SCALES = qualified(ADVERSARY, "Keratin Scales")
+_BLADE_FLING = _ObjectAttack((DiceGroup(2, 6),), 10, stress=1)
+
+
+@armor_surcharge(ARMOR_EATER)
+def armor_eater(adversary, fight):
+    return 1
+
+
+@action(BLADE_SPIN)
+def blade_spin(adversary, target, fight: Fight):
+    caught = targets_in_area(Range.VERY_CLOSE, fight.conscious_party)
+    if not caught or not fight.spend_fear(1):
+        return None
+    failed = [
+        pc for pc in caught if not _reaction_roll(pc, "agility", adversary.difficulty, fight).is_success
+    ]
+    if not failed:
+        return AttackResult(None, None)
+    damage = roll_damage([DiceGroup(2, 8)])
+    damage = force_adversary_damage_reroll(adversary, damage, failed, fight, DamageType.PHYSICAL)
+    for pc in failed:
+        pc.take_damage(damage.total, fight, damage_type=DamageType.PHYSICAL, damage_source=adversary)
+    return AttackResult(None, damage)
+
+
+@_BLADE_FLING.action(BLADE_FLING)
+def blade_fling(adversary, target, fight: Fight):
+    if _BLADE_FLING.affordable(adversary, fight):
+        from combat.policy import adversary_attack_advantage
+
+        reached = (
+            [target] if isinstance(target, AttackObject)
+            else _sample_reach(Range.FAR, targetable_pcs(fight))
+        )
+        if not any(pc is target for pc in reached):
+            return None
+        adversary.spend_stress(1, fight)
+        return adversary.attack(target, adversary_attack_advantage(adversary, target, fight),
+                                fight, **_BLADE_FLING.damage)
+
+
+@severity_response(KERATIN_SCALES, attack_only=True)
+@adversary_reaction
+def keratin_scales(adversary, amount, hp_to_mark, fight=None, damage_type=None):
+    if hp_to_mark > 0 and adversary.spend_stress(1, fight):
+        return hp_to_mark - 1
+    return hp_to_mark
+
+
+HIGH_GROUND = qualified(ADVERSARY, "High Ground")
+LEAPING_STRIKE = qualified(ADVERSARY, "Leaping Strike")
+COMEBACK = qualified(ADVERSARY, "Comeback")
+
+movement_effect(HIGH_GROUND, "Elevation relative to the Knight is not tracked.")
+
+
+@action(LEAPING_STRIKE, attack_target="creature")
+def leaping_strike(adversary, target, fight: Fight):
+    from combat.policy import adversary_attack_advantage
+
+    if not adversary.will_spend_stress(1):
+        return None
+    if not any(pc is target for pc in _sample_reach(Range.FAR, targetable_pcs(fight))):
+        return None
+    adversary.spend_stress(1, fight)
+
+    def mark_armor(pc):
+        if pc.armor_unmarked:
+            pc.mark_armor_slot(1)
+
+    return adversary.attack(
+        target, adversary_attack_advantage(adversary, target, fight), fight,
+        damage_dice=[*adversary.damage_dice, DiceGroup(1, 12)], standard=True,
+        before_damage=mark_armor,
+    )
+
+
+movement_effect(LEAPING_STRIKE, "The leap's repositioning is not tracked.", effect="Leap")
+
+
+@adversary_miss_reroll(COMEBACK)
+@adversary_reaction
+def comeback(adversary, target, remake, fight: Fight):
+    if fight is not None and fight.spend_fear(1):
+        return remake(AdvantageState.ADVANTAGE)
+
+
+ELEPHANT_TRAMPLE = qualified(ADVERSARY, "Trample (Elephant)")
+TOSS = qualified(ADVERSARY, "Toss")
+REINFORCE = qualified(ADVERSARY, "Reinforce")
+VASSALS_LOYALTY = qualified(ADVERSARY, "Vassal’s Loyalty")
+
+
+@action(REINFORCE, attack_target="creature")
+def reinforce(adversary, target, fight: Fight):
+    from combat.policy import adversary_attack_advantage
+
+    if not adversary.will_spend_stress(1):
+        return None
+    others = [foe for foe in fight.living_adversaries if foe is not adversary]
+    allies = _sample_reach(Range.MELEE, others)
+    if not allies or not any(pc is target for pc in _sample_reach(Range.VERY_CLOSE, targetable_pcs(fight))):
+        return None
+    ally = random.choice([foe for foe in allies if foe.stress_marked] or allies)
+    adversary.spend_stress(1, fight)
+    result = adversary.attack(
+        target, adversary_attack_advantage(adversary, target, fight), fight,
+        damage_dice=[DiceGroup(2, 10)], damage_modifier=2, standard=True,
+    )
+    if result.hit:
+        ally.clear_stress(1)
+    return result
+
+
+@damage_interceptor(VASSALS_LOYALTY)
+@adversary_reaction
+def vassals_loyalty(soldier, target, fight: Fight):
+    allies = [foe for foe in fight.living_adversaries if foe is not soldier]
+    if not soldier.can_spend_stress(1) or not any(
+        foe is target for foe in _sample_reach(Range.VERY_CLOSE, allies)
+    ):
+        return False
+    if not soldier.spend_stress(1, fight):
+        return False
+    fight.note(f"{soldier.name} steps in for {target.name} (Vassal’s Loyalty)")
+    return True
+
+
+movement_effect(REINFORCE, "Moving to the chosen ally is not tracked.", effect="Repositioning")
+movement_effect(VASSALS_LOYALTY, "Moving to the protected ally is not tracked.", effect="Repositioning")
+
+
+@action(ELEPHANT_TRAMPLE)
+def elephant_trample(adversary, target, fight: Fight):
+    caught = targets_in_area(Range.CLOSE, fight.conscious_party)
+    if not _try_pay_stress_for_area_action(adversary, caught):
+        return None
+    failed = [
+        pc for pc in caught if not _reaction_roll(pc, "agility", adversary.difficulty, fight).is_success
+    ]
+    if failed:
+        damage = roll_damage([DiceGroup(2, 10)], modifier=3)
+        damage = force_adversary_damage_reroll(adversary, damage, failed, fight, DamageType.PHYSICAL)
+        for pc in failed:
+            DamageOffer(pc, damage.total, DamageType.PHYSICAL, source=adversary).apply(fight)
+        return AttackResult(None, damage)
+    return AttackResult(None, None)
+
+
+movement_effect(ELEPHANT_TRAMPLE, "The straight-line charge and repositioning are not tracked.",
+                effect="Charge")
+
+
+def _commit_toss(adversary, target, fight: Fight):
+    if fight.spend_fear(1):
+        fight.note(f"{adversary.name} tosses {target.name} (+1d12 damage)")
+
+
+@extra_damage(TOSS, standard_only=True, on_landed=_commit_toss)
+@adversary_reaction
+def toss(adversary, target, roll, fight: Fight):
+    if roll is None or fight is None or fight.fear < 1:
+        return []
+    return [DiceGroup(1, 12)]
+
+
+movement_effect(TOSS, "The target is not relocated.", effect="Relocation")
+
+
 LEVITATION = qualified(ADVERSARY, "Levitation")
 WARDS = qualified(ADVERSARY, "Wards")
 MAGIC_BURST = qualified(ADVERSARY, "Magic Burst")
@@ -4775,6 +4952,31 @@ def siphon_magic(adversary, target, fight: Fight):
 HUT_DOUBLE_STRIKE = qualified(ADVERSARY, "Double Strike (Chicken-Foot Hut)")
 PIN = qualified(ADVERSARY, "Pin")
 FAST = qualified(ADVERSARY, "Fast")
+BLINK_BEAST = qualified(ADVERSARY, "Blink Beast")
+_DUPLICATE_DISPELLED = "Blink Beast duplicate dispelled"
+
+
+@attack_decoy(BLINK_BEAST)
+def blink_beast(adversary, attacker, hit, fight: Fight):
+    if fight is None or fight.token_count(adversary, _DUPLICATE_DISPELLED):
+        return False
+    if random.randint(1, 6) % 2:
+        fight.note(f"{attacker.name} attacks {adversary.name}'s duplicate")
+        return True
+    if hit:
+        fight.set_token(adversary, _DUPLICATE_DISPELLED, 1)
+    return False
+
+
+@on_spotlight(BLINK_BEAST)
+def reconjure_duplicate(adversary, fight: Fight):
+    if fight.token_count(adversary, _DUPLICATE_DISPELLED) and fight.spend_fear(1):
+        fight.set_token(adversary, _DUPLICATE_DISPELLED, 0)
+        fight.note(f"{adversary.name} reconjures its duplicate")
+
+
+movement_effect(BLINK_BEAST, "The duplicate's placement, movement, and alternate attack origin are not tracked.",
+                effect="Duplicate positioning")
 
 movement_effect(FAST, "The extra movement on a Spotlight is not tracked.")
 
@@ -4786,6 +4988,8 @@ def _preview_hut_double_strike(adversary, target, fight):
 
 
 @action(HUT_DOUBLE_STRIKE, attack_target="object_allowed", preview=_preview_hut_double_strike)
+@action(qualified(ADVERSARY, "Double Strike (Doppelhound)"),
+        attack_target="object_allowed", preview=_preview_hut_double_strike)
 def hut_double_strike(adversary, target, fight: Fight):
     """Roll two standard attacks independently; combine their surviving damage."""
     from combat.policy import adversary_attack_advantage
@@ -8022,6 +8226,25 @@ def chop_happy(adversary, target, fight: Fight):
             gained += fight.gain_fear()
     if gained:
         fight.note(f"{adversary.name} draws blood ({gained} Fear)")
+    return result
+
+
+PARALYZING_SHOCK = qualified(ADVERSARY, "Paralyzing Shock")
+_PARALYZING_SHOCK = _ObjectAttack(stress=1, area=Range.VERY_CLOSE)
+
+
+@_PARALYZING_SHOCK.action(PARALYZING_SHOCK)
+def paralyzing_shock(adversary, target, fight: Fight):
+    caught = _PARALYZING_SHOCK.area_targets(adversary, target, fight)
+    if not caught or not _PARALYZING_SHOCK.affordable(adversary, fight):
+        return None
+    adversary.spend_stress(1, fight)
+    result, struck = adversary.area_attack(
+        caught, fight=fight, defer_miss_reactions=True, standard=True,
+    )
+    for pc in struck:
+        if result.incoming_attack.marked_hp(pc):
+            fight.gain_fear()
     return result
 
 

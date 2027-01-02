@@ -51,7 +51,6 @@ from content.aoe import (
     Range,
     area_difficulty,
     band_named,
-    targets_beaten,
     targets_in_area,
     targets_reached,
 )
@@ -1074,7 +1073,7 @@ def reapers_strike(holder: Holder, target, fight: Fight) -> AttackResult | None:
     if attack_roll is None:
         return None
 
-    beaten = targets_beaten(attack_roll, area)
+    beaten = attack_roll.successful_targets
     if not beaten:
         fight.note(f"{holder.name}'s reaping stroke finds nobody ({attack_roll})")
         return AttackResult(attack_roll=attack_roll, damage_roll=None)

@@ -52,6 +52,7 @@ class DamageOffer:
     attack: bool = False
     critical: bool = False
     bonuses_prepared: bool = False
+    recipient_resolved: bool = False
 
     def apply(self, fight, *, damage_events=None) -> int:
         return self.resolve(fight, damage_events=damage_events).hp_marked
@@ -65,6 +66,7 @@ class DamageOffer:
                 self.amount, fight, damage_type=self.damage_type,
                 source=self.source, attack=self.attack, critical=self.critical,
                 bonuses_prepared=self.bonuses_prepared,
+                recipient_resolved=self.recipient_resolved,
                 damage_events=damage_events,
             )
         resolve_damage = getattr(self.target, "resolve_damage", None)

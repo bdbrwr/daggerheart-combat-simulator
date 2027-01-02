@@ -74,6 +74,7 @@ from content.registry import (
     total_difficulty_bonus,
     total_evasion_bonus,
     total_extra_damage,
+    damage_recipient,
     total_instance_dice,
 )
 from content.spellcast import target_disadvantage
@@ -391,7 +392,9 @@ class Adversary:
             if earlier_hit < 1:
                 yield reach_chance * (1 - earlier_hit), dome, advantage
 
-    def _damage_for(self, dice, modifier, attack_roll, target, fight):
+    def _damage_for(
+        self, dice, modifier, attack_roll, target, fight, *, standard=False, landed_costs=None,
+    ):
         """Roll this attack's damage, letting content add to it first.
 
         `dice`/`modifier` default to the stat block's, so a feature that hits
@@ -431,7 +434,9 @@ class Adversary:
         return roll_damage(
             dice_groups=[
                 *(self.damage_dice if dice is None else dice),
-                *total_extra_damage(self, target, attack_roll, fight),
+                *total_extra_damage(
+                    self, target, attack_roll, fight, standard=standard, landed_costs=landed_costs,
+                ),
             ],
             modifier=(self.damage_modifier if modifier is None else modifier) + bonus,
             is_critical=attack_roll is not None and attack_roll.is_critical,
@@ -549,7 +554,7 @@ class Adversary:
         attack_roll, struck, rolled_misses, comparisons = (
             self._roll_against_area(
                 compared_targets, evasions, advantage_state, fight,
-                target_bonuses or {}, target_advantages or {}, critical_minimum,
+                target_bonuses or {}, target_advantages or {}, critical_minimum, standard=standard,
             )
             if compared_targets else (None, [], (), {})
         )
@@ -557,9 +562,10 @@ class Adversary:
         damage_roll = None
         marked = pc_marked = 0
         if struck or objects:
+            landed_costs = []
             damage_roll = self._damage_for(
                 damage_dice, damage_modifier, attack_roll,
-                struck[0] if struck else objects[0], fight,
+                struck[0] if struck else objects[0], fight, standard=standard, landed_costs=landed_costs,
             )
             if direct is None and struck:
                 direct = deals_direct_damage(self, fight)
@@ -592,6 +598,9 @@ class Adversary:
             blocked_ids = {id(target) for target in blocked}
             struck = [target for target in struck if id(target) not in blocked_ids]
             misses.extend((target, comparisons[id(target)]) for target in blocked)
+            if struck:
+                for commit in landed_costs:
+                    commit(self, struck[0], fight)
             divisor = 2 if (objects or struck) and incoming_attack_halved(self, fight) else 1
             for target in objects:
                 damage = replace(damage_roll, is_critical=False)
@@ -636,7 +645,7 @@ class Adversary:
 
     def _roll_against_area(
         self, targets, evasions, advantage_state, fight, target_bonuses, target_advantages,
-        critical_minimum,
+        critical_minimum, *, standard=False,
     ):
         """Resolve the shared d20 and its reroll offers against PCs only."""
         # The same passive bonus a single-target swing gets; see `attack_roll_bonus`.
@@ -655,18 +664,21 @@ class Adversary:
             )
             for target in targets
         }
-        rolled_with = next(
-            (state for state in advantages.values() if state is not AdvantageState.NONE),
-            AdvantageState.NONE,
-        )
+        extra_advantage = AdvantageState.NONE
 
         def compared(roll, target):
             return replace(
-                roll, evasion=evasions[id(target)], advantage_state=advantages[id(target)],
+                roll, evasion=evasions[id(target)],
+                advantage_state=combined(advantages[id(target)], extra_advantage),
                 modifier=sweeps_at + target_bonuses.get(id(target), 0),
             )
 
         def swing():
+            rolled_with = next(
+                (state for value in advantages.values()
+                 if (state := combined(value, extra_advantage)) is not AdvantageState.NONE),
+                AdvantageState.NONE,
+            )
             return roll_d20(
                 modifier=sweeps_at,
                 advantage_state=rolled_with,
@@ -678,6 +690,11 @@ class Adversary:
             [target for target in targets if compared(initial, target).is_success] or targets,
             key=lambda target: target.hp_unmarked,
         )
+
+        def remake_miss(advantage):
+            nonlocal extra_advantage
+            extra_advantage = advantage
+            return compared(swing(), threatened)
         # Reroll content sees the comparison for the PC it is protecting.
         # The result returned to the area attack still succeeds on any hit.
         attack_roll = force_adversary_reroll(
@@ -686,6 +703,7 @@ class Adversary:
             compared(initial, threatened),
             lambda: compared(swing(), threatened),
             fight,
+            remake_miss=remake_miss if standard else None,
         )
         comparisons = [(target, compared(attack_roll, target)) for target in targets]
         struck = [target for target, roll in comparisons if roll.is_success]
@@ -708,7 +726,7 @@ class Adversary:
 
     def roll_attack_against(
         self, target: Target, advantage_state: AdvantageState, fight,
-        *, attack_modifier=None, critical_minimum: int = 20,
+        *, attack_modifier=None, critical_minimum: int = 20, standard=False,
     ):
         """Resolve one incoming Attack Roll, without rolling or dealing damage."""
         # Snapshot these once: asking again on a forced reroll could spend a
@@ -723,13 +741,15 @@ class Adversary:
             advantage_state, target_disadvantage(target, fight, attack=True),
         )
 
-        def swing():
+        def swing(extra=AdvantageState.NONE):
             return roll_d20(
-                modifier=swings_at, evasion=evasion, advantage_state=advantage_state,
+                modifier=swings_at, evasion=evasion, advantage_state=combined(advantage_state, extra),
                 critical_minimum=critical_minimum,
             )
 
-        roll = force_adversary_reroll(self, target, swing(), swing, fight)
+        roll = force_adversary_reroll(
+            self, target, swing(), swing, fight, remake_miss=swing if standard else None,
+        )
         if not roll.is_success:
             apply_attack_failed(self, target, roll, fight)
         return roll
@@ -752,6 +772,7 @@ class Adversary:
         fixed_damage: int | None = None,
         standard: bool = False,
         critical_minimum: int = 20,
+        before_damage=None,
     ) -> AttackResult:
         """Standard attack: d20 + attack_modifier against the target's Evasion.
 
@@ -786,10 +807,15 @@ class Adversary:
         `standard` identifies the printed attack, rather than a feature attack
         that happens to use the printed damage dice.
         """
+        landed_costs = []
+
         def attack_damage(roll):
             if fixed_damage is not None:
                 return DamageRollResult([], [], fixed_damage)
-            return self._damage_for(damage_dice, damage_modifier, roll, target, fight)
+            return self._damage_for(
+                damage_dice, damage_modifier, roll, target, fight, standard=standard,
+                landed_costs=landed_costs,
+            )
 
         if isinstance(target, AttackObject):
             if not target.intact:
@@ -813,7 +839,7 @@ class Adversary:
 
         attack_roll = self.roll_attack_against(
             target, advantage_state, fight, attack_modifier=attack_modifier,
-            critical_minimum=critical_minimum,
+            critical_minimum=critical_minimum, standard=standard,
         )
         if attack_roll is None:
             return AttackResult(None, None, incoming_hit=False, incoming_attack=incoming)
@@ -858,10 +884,14 @@ class Adversary:
             return AttackResult(attack_roll, None, interrupted=True, incoming_attack=incoming)
         if threat.prevents_hit(fight):
             return AttackResult(attack_roll, None, incoming_hit=False, incoming_attack=incoming)
+        for commit in landed_costs:
+            commit(self, target, fight)
         if replacement is not None:
             replacement.commit(incoming)
         if incoming_attack_halved(self, fight):
             amount //= 2
+        if before_damage is not None:
+            before_damage(target)
         marked = threat.deal(
             incoming, fight, amount=amount, direct=direct, armor_for_hit=armor_for_hit,
         )
@@ -1098,19 +1128,20 @@ class Adversary:
     def take_damage(
         self, amount: int, fight=None, direct: bool = False, damage_type=None,
         *, source=None, attack=False, critical=False, bonuses_prepared=False,
-        damage_events: list[DamageDealt] | None = None,
+        damage_events: list[DamageDealt] | None = None, recipient_resolved=False,
     ) -> int:
         """Resolve the hit and return only the HP marked."""
         return self.resolve_damage(
             amount, fight, direct, damage_type, source=source, attack=attack,
             critical=critical, bonuses_prepared=bonuses_prepared,
             damage_events=damage_events,
+            recipient_resolved=recipient_resolved,
         ).hp_marked
 
     def resolve_damage(
         self, amount: int, fight=None, direct: bool = False, damage_type=None,
         *, source=None, attack=False, critical=False, bonuses_prepared=False,
-        damage_events: list[DamageDealt] | None = None,
+        damage_events: list[DamageDealt] | None = None, recipient_resolved=False,
     ) -> DamageImpact:
         """Resolve one damage instance, tracking mitigation separately from HP.
 
@@ -1152,6 +1183,13 @@ class Adversary:
             dice = total_instance_dice(source, self, fight, attack=attack)
             if dice:
                 amount += roll_damage(dice, is_critical=critical).total
+        if amount > 0 and not recipient_resolved:
+            recipient = damage_recipient(self, fight)
+            if recipient is not self:
+                return recipient.resolve_damage(
+                    amount, fight, direct, kind, source=source, attack=attack, critical=critical,
+                    bonuses_prepared=True, damage_events=damage_events, recipient_resolved=True,
+                )
         rolled_amount = amount
         amount = reduced(amount, resistance_to(self, kind, fight), round_up=True)
         if amount <= 0:
@@ -1163,7 +1201,7 @@ class Adversary:
         else:
             hp_to_mark = 1
 
-        hp_to_mark = soften_damage(self, amount, hp_to_mark, fight, kind)
+        hp_to_mark = soften_damage(self, amount, hp_to_mark, fight, kind, attack=attack)
         hp_to_mark = harden_damage(self, amount, hp_to_mark, fight, kind)
         got_through = hp_to_mark > 0
 

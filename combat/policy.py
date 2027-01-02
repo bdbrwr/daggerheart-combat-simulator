@@ -579,6 +579,8 @@ def _choose_rolled_action(pc, target, state):
         return result
     result = finish_pc_action(pc, target, result, state)
     if result.damage_roll is not None:
+        recipient = getattr(result.attack_roll, "hit_recipient", None)
+        target = recipient(target) if recipient is not None else target
         apply_on_hit(pc, target, result, state)
         # And content another PC put *on* this one, which the holder-scoped call
         # above can't reach - the Book of Sitil's Parallela hangs on an ally and

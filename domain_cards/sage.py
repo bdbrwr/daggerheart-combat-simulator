@@ -360,7 +360,7 @@ def tempest(caster: Holder, target, fight: Fight) -> AttackResult | None:
     )
     return damage.result(
         attack_roll, damage_roll,
-        damage_type=DamageType.MAGIC if any(foe is target for foe in beaten) else None,
+        damage_type=DamageType.MAGIC if any(foe is attack.recipient(attack_roll) for foe in beaten) else None,
     )
 
 
@@ -586,6 +586,7 @@ def vicious_entangle(caster: Holder, target, fight: Fight) -> AttackResult | Non
     damage_roll = attack.damage(
         attack_roll, dice_groups=[DiceGroup(count=1, sides=8)], modifier=1,
     )
+    target = attack.recipient(attack_roll)
     marked = yield from attack.deal_rolled(
         target, damage_roll, DamageType.PHYSICAL,
     )
@@ -771,7 +772,7 @@ def fire_flies(caster: Holder, target, fight: Fight) -> AttackResult | None:
     )
     return damage.result(
         attack_roll, damage_roll,
-        damage_type=DamageType.MAGIC if any(foe is target for foe in caught) else None,
+        damage_type=DamageType.MAGIC if any(foe is attack.recipient(attack_roll) for foe in caught) else None,
     )
 
 
@@ -907,6 +908,7 @@ def corrosive_projectile(caster: Holder, target, fight: Fight) -> AttackResult |
     damage_roll = attack.damage(
         attack_roll, proficiency_die=CORROSIVE_DIE, modifier=CORROSIVE_MODIFIER,
     )
+    target = attack.recipient(attack_roll)
     marked = yield from attack.deal_rolled(target, damage_roll, DamageType.MAGIC)
     fight.note(
         f"{caster.name} hits {target.name} with a corrosive projectile "
