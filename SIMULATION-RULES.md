@@ -324,6 +324,23 @@ The four stat blocks were verified against SRD 2.0 pp. 115–116. See the
 | **Double Strike (Chicken-Foot Hut)** | Pay 1 Stress under the Action policy for two standard Attack Rolls against the chosen target. Critical bonus applies only to the critical swing. If both survive defenses, combine damage as one instance; a single surviving hit still deals damage. Bone-Touched removes the first successful swing; Blighting Strike halves only the first surviving swing. The Giant Scorpion keeps its separate area attack. | `hut_double_strike` |
 | **Pin** | After a successful standard attack (including a surviving Double Strike swing), use the Reaction Stress policy: a free slot is sufficient, with no HP gate and no reserve for Double Strike. Skip a PC who is down, immune, or already Restrained by any source. Record the Hut as the source; its exit ends its hold. Dragging is Movement. | `pin`, [`combat/state.py`](combat/state.py) → `release_conditions_from` |
 
+### Tier 2 batch 4 rulings
+
+See the [porting ledger](adversaries/PORTED.md#tier-2-batch-4) for Coverage and
+[`features/adversaries.py`](features/adversaries.py) for the feature definitions.
+
+| Feature | Resolution and policy | Code |
+|---|---|---|
+| **Enervating Blast** | Spend 1 Fear for the printed Far standard attack. An actual Hit forces 1 Stress even if it marks no HP. Misses, Hit negation and applicable interruptions cancel the rider. | `enervating_blast` |
+| **Shroud of the Fallen** | Sample Close reach over other living adversaries, then choose a random reached ally without Protection. One ally is enough; if none qualifies, spend no Stress. Protection applies ordinary resistance to both typed damage types and ends on the Adept's actual last HP mark before any revival. Removal alone does not end it. | `shroud_of_the_fallen`, `shroud_ends`, [`content/registry.py`](content/registry.py) → `damage_defense` |
+| **Shadow Shackles** | Sample the Close sweep around the point before filtering: the Far placement is not the sweep size. Chains can coexist with an unrelated Restrained application but cannot stack or refresh each other. Only the chains add 1 Hope to each committed Action Roll, even for secondary and off-turn rolls. Each Tag Team participant pays separately. Rerolls, roll-free abilities, and Reaction Rolls are not charged; an erased move restores its payment. A shackled PC attempts a free Reaction Roll with their better Strength or Instinct at the end of their own Spotlight, even at 0 Hope. The Adept leaving does not end the chains. | `shadow_shackles`, [`content/action_cost.py`](content/action_cost.py), [`combat/tag_team.py`](combat/tag_team.py) → `try_tag_team` |
+| **Fear Is Fuel** | Up to twice per Scene per Adept, clear a marked Stress on a final failed PC Action Roll with Fear. No use is consumed without a mark to clear. A Tag Team result counts once, and saves, successes with Fear, erased moves, and Fear gain alone do not trigger it. | `fear_is_fuel`, [`content/registry.py`](content/registry.py) → `apply_final_party_roll` |
+| **Pick Off the Straggler** | Sample Melee reach for the non-attack Action. On an Instinct Reaction Roll at the Fang's Difficulty, a critical avoids the effect, an ordinary success marks 1 Stress, and a failure marks 2 Stress and applies Fight-long Vulnerable. The Fang's defeat does not end it. Stress still matters on a target already Vulnerable; displacement is Movement. | `pick_off_the_straggler` |
+| **Dreadhowl** | Apply the usual 1-Stress Action policy and Very Close sweep. Each reached target loses 1 Hope, or marks 2 Stress if unable. There is no Attack Roll or save. | `dreadhowl` |
+| **Seize Your Moment** | Spend 2 Fear as an Action to grant up to `1d4` distinct random living allies an activation outside the usual cost and cap. It is eligible with one ally and declines without spending Fear if alone. Halve attacks made during those specific activations before thresholds. | `seize_your_moment`, [`combat/state.py`](combat/state.py) → `grant_free_activation` |
+| **Our Master’s Will** | Roll Far reach for each ally Spotlight, ordinary or granted, including each Group Attack participant. A qualifying Reaction pays 1 Stress to gain 1 Fear if the pool can gain it. The Secret-Keeper's own Spotlight never qualifies. | `our_masters_will`, [`combat/state.py`](combat/state.py) → `consume_activation` |
+| **Summoning Ritual / Fallen Hounds** | Arm the one-shot six-tick ritual the first time the Secret-Keeper is spotlighted; tick on actual HP marks. A single event marking at least 2 actual HP can trigger the Hounds once per Scene for 1 Stress. The last HP can trigger both summons before victory is checked. Only the Pack gets an immediate free activation: after the triggering action, without a GM turn, before the normal Spotlight resumes. | `tick_summoning_ritual`, `fallen_hounds`, [`adversaries/adversary.py`](adversaries/adversary.py) → `_mark_hp`, [`combat/fight.py`](combat/fight.py) → `_take_queued_free_activations` |
+
 ### Adversary desperation — when Stress gets spent
 
 An adversary's Stress is a small, fixed pool, and nothing in the SRD says when
@@ -698,11 +715,10 @@ budget per spotlight is therefore:
 So at most one action roll per spotlight, which is the actual rule, and at most
 two other things around it, which is the simplification.
 
-A PC who spends their budget without making an action roll doesn't pass the
-spotlight — correctly, since only a roll can. Play moves to the next PC who
-hasn't acted this pass. That can't stall a fight in practice because free
-abilities cost Hope, Stress or a per-rest use and run out, but it is why the
-action cap in section 4 exists.
+A PC who spends their budget without making an Action Roll doesn't pass the
+Spotlight. Play moves to the next PC who hasn't acted this pass. A Spotlight
+without a roll because of an unaffordable mandatory cost also stays with the
+party and counts toward the safety cap, not the reported PC action count.
 
 **Help an Ally is not part of that budget**, and deliberately so. It is a
 reaction to somebody *else's* roll rather than something a PC spends their own
@@ -1240,7 +1256,7 @@ the right one.
 
 Not game rules at all — machinery that exists because this is software.
 
-- **Action cap**: a fight is abandoned as `UNRESOLVED` after 500 PC actions, so an unwinnable matchup reports instead of hanging — `combat/fight.py` → `MAX_PC_ACTIONS`
+- **Action cap**: a fight is abandoned as `UNRESOLVED` after 500 PC actions or Spotlights where a mandatory Action Roll cost could not be paid. An unaffordable Spotlight still belongs to the party and does not increase the reported PC action count. This keeps unwinnable matchups from hanging — `combat/fight.py` → `MAX_PC_ACTIONS`
 - **Unresolved fights are excluded** from every distribution, since the cap is not a fight length — `simulation/summary.py` → `SimulationSummary.resolved`
 - **"Near death" means 2 or fewer unmarked HP** on whoever came closest. Not a game concept — `characters/player_character.py` → `NEAR_DEATH_HP_UNMARKED`, `is_near_death`. It began as a reporting threshold and is now a trigger content keys on too (Not This Time), which is why it lives on the character rather than in `simulation/`: a report that called a fight a near thing on a different number from the one the party plays to would be describing two different edges
 - **One seed per command** seeds every encounter in it, so variations face the same dice — `simulation/cli.py`

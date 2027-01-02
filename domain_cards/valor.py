@@ -256,7 +256,7 @@ def forceful_push(attacker: Holder, target, fight: Fight) -> AttackResult | None
     finally:
         fight.set_token(attacker, PUSHING, 0)
 
-    if result.damage_roll is None:
+    if result is None or result.damage_roll is None:
         return result
 
     fight.note(f"{attacker.name} shoves {target.name} back")

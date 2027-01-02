@@ -45,6 +45,7 @@ from content import (
     total_live_difficulty_bonus,
     total_roll_bonus,
 )
+from content.action_cost import commit_action_roll
 from content.damage_types import rolled_damage_type
 from content.help import help_with_roll
 from content.offense import DamageOffer, play_attack
@@ -150,7 +151,7 @@ def attack_with_holder_preparation(
     *,
     fight,
     bonus: int = 0,
-) -> AttackResult:
+) -> AttackResult | None:
     """Make a weapon attack with holder-wide roll, damage, and Hope Die hooks.
 
     Add the caller's flat `bonus` (such as an Experience) on top of the holder's
@@ -166,6 +167,8 @@ def staged_weapon_attack(
     attacker, weapon, target, advantage_state=AdvantageState.NONE, *,
     fight, bonus=0, tag_team=False,
 ):
+    if not commit_action_roll(attacker, fight):
+        return iter(())
     bonus += total_roll_bonus(attacker, target, fight, trait=weapon.trait)
     damage_bonus = total_damage_bonus(
         attacker, target, fight, exclude_triggers=() if tag_team else _LANDED_BONUS_TRIGGERS,
@@ -194,7 +197,7 @@ def attack_with(
     damage_bonus: int = 0,
     hope_die: int = 12,
     fight=None,
-) -> AttackResult:
+) -> AttackResult | None:
     """Attack `target` with `weapon`, rolling and applying damage on a hit.
 
     `bonus` and `damage_bonus` are flat additions supplied by the caller, as is
@@ -205,6 +208,8 @@ def attack_with(
     can change how many HP a hit marks and not just the number printed. So is
     everything the two dispatch calls below contribute, for the same reason.
     """
+    if not commit_action_roll(attacker, fight):
+        return None
     return play_attack(_weapon_attack(
         attacker, weapon, target, advantage_state, bonus, damage_bonus, hope_die, fight,
     ), fight)

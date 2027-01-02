@@ -42,6 +42,7 @@ from content import (
     spotlights_while_defeated,
 )
 from content.conditions import (
+    AFTER_OWN_SPOTLIGHT,
     AFTER_PARTY_VICTORY,
     ON_A_GM_TURN,
     ON_ROLL_WITH_HOPE,
@@ -52,7 +53,7 @@ from dice.duality import DualityOutcome
 
 # Safety net for a matchup that can't resolve - PCs who can't beat a
 # Difficulty, adversaries who can't beat an Evasion. Such a fight would
-# otherwise loop forever; capping it turns a hang into a reported
+# otherwise loop forever; capping actions and blocked attempts turns a hang into a reported
 # FightOutcome.UNRESOLVED that a Monte Carlo run can count and exclude.
 MAX_PC_ACTIONS = 500
 
@@ -120,7 +121,7 @@ def _resolve(state: FightState) -> FightOutcome:
         if finished is not None:
             return finished
 
-        if state.pc_actions >= MAX_PC_ACTIONS:
+        if state.pc_actions + state.unaffordable_pc_spotlights >= MAX_PC_ACTIONS:
             return FightOutcome.UNRESOLVED
 
         if state.spotlight is Side.PCS:
@@ -156,6 +157,11 @@ def _check_finished(state: FightState) -> FightOutcome | None:
 
 
 def _take_pc_spotlight(state: FightState) -> None:
+    _resolve_pc_spotlight(state)
+    _take_queued_free_activations(state)
+
+
+def _resolve_pc_spotlight(state: FightState) -> None:
     """One PC acts, then the spotlight either stays with the party or moves."""
     pc = _next_pc(state)
     if pc is None:
@@ -215,8 +221,9 @@ def _take_pc_spotlight(state: FightState) -> None:
     # still Vulnerable for the action that gets them back up - which is the whole
     # point of having been knocked over.
     state.expire_conditions(pc, WHEN_THEY_ACT, narrate=True)
+    state.expire_conditions(pc, AFTER_OWN_SPOTLIGHT, narrate=True)
 
-    if result is None:  # nothing left to attack; the loop will call it
+    if result is None:
         return
 
     state.pc_actions += 1
@@ -372,12 +379,12 @@ def _take_gm_turn(state: FightState) -> None:
         if adversary is None:
             break
 
-        free = immediate is None and state.take_free_activation(adversary)
+        free_multiplier = state.take_free_activation(adversary) if immediate is None else None
         # Whether Fear actually changed hands for this spotlight. Not the same as
         # "not free": the turn's first paid activation costs nothing, and content
         # keyed on the GM *spending* Fear has to be able to tell the two apart.
         bought = False
-        if not free:
+        if free_multiplier is None:
             # One paid activation a turn is free of Fear; every one after costs
             # a Fear. Some adversaries cost extra on top, even for the first -
             # the Cave Ogre's Ramp Up. Asked generically; nothing here knows the
@@ -392,56 +399,35 @@ def _take_gm_turn(state: FightState) -> None:
             state.paid_activations_this_turn += 1
 
         taken[id(adversary)] = taken.get(id(adversary), 0) + 1
-        state.adversary_activations += 1
-
-        # Content scoped to "while spotlighted this way" - the Young Dryad's
-        # Voice of the Forest - has no other way to tell this activation from one
-        # the adversary would have had anyway. Cleared in a `finally` so a
-        # feature that raises can't leave the field permanently flagged.
-        state.acting_free = adversary if free else None
-        # And who is up at all, free or paid. Content on the receiving end of an
-        # attack has no other way to find out what is hitting it - see
-        # `FightState.spotlighted`. Cleared in the same `finally`, so a feature
-        # that raises can't leave the field pointing at an adversary that isn't
-        # acting.
-        state.spotlighted = adversary
-        try:
-            was_defeated = adversary.is_defeated
-            state.enter_spotlight_hazards(adversary)
-            if not was_defeated and adversary.is_defeated:
-                continue
-            # Party content that answers the GM *buying* a spotlight - Dread's
-            # Avatar of Terror feeds on it. Asked before the activation resolves,
-            # and told whether Fear was actually spent, so the turn's free
-            # activation and a rallied ally's spotlight correctly pay nothing.
-            # Nothing here knows what any of that content is.
-            apply_ally_on_spotlight(adversary, state, bought)
-            # And the same moment on the GM's own side of the table, for content
-            # that answers the *field* moving rather than its own holder acting -
-            # the Harpy's Toxic Aura redraws who is standing in its stench. The
-            # holder-scoped `on_spotlight` inside `take_adversary_turn` cannot
-            # say it; see `adversary_on_spotlight`. Asked before the activation
-            # resolves, so an aura is current for whatever the adversary then
-            # does.
-            apply_adversary_on_spotlight(adversary, state, bought)
-            take_adversary_turn(adversary, state)
-        finally:
-            state.acting_free = None
-            state.spotlighted = None
-
-        # The same moment the party side announces, on the GM's side of the
-        # table. Until On Fire existed nothing needed it - every condition an
-        # adversary could carry either did nothing by itself or ended on a GM
-        # turn - so this is where the asymmetry gets closed rather than a rule of
-        # its own. Effects before expiry, for the reason `_take_pc_spotlight`
-        # gives.
-        state.apply_condition_effects(adversary, WHEN_THEY_ACT)
-        state.expire_conditions(adversary, WHEN_THEY_ACT, narrate=True)
+        _activate_adversary(state, adversary, bought=bought, free_multiplier=free_multiplier)
+        _take_queued_free_activations(state)
 
         if state.party_is_defeated:
             break
 
     state.spotlight = Side.PCS
+
+
+def _activate_adversary(state, adversary, *, bought=False, free_multiplier=None):
+    """Resolve one Spotlight, including grants that don't start a GM turn."""
+    state.adversary_activations += 1
+    with state.spotlighting_adversary(adversary, free_multiplier=free_multiplier):
+        was_defeated = adversary.is_defeated
+        state.enter_spotlight_hazards(adversary)
+        if not was_defeated and adversary.is_defeated:
+            return
+        apply_ally_on_spotlight(adversary, state, bought)
+        apply_adversary_on_spotlight(adversary, state, bought)
+        take_adversary_turn(adversary, state)
+    state.apply_condition_effects(adversary, WHEN_THEY_ACT)
+    state.expire_conditions(adversary, WHEN_THEY_ACT, narrate=True)
+
+
+def _take_queued_free_activations(state):
+    while state.queued_free_activations and not state.party_is_defeated:
+        adversary = state.queued_free_activations.pop(0)
+        if any(foe is adversary for foe in state.living_adversaries):
+            _activate_adversary(state, adversary, free_multiplier=1)
 
 
 def _spotlightable_adversaries(state: FightState):
@@ -500,8 +486,8 @@ def _next_adversary(state: FightState, taken: dict[int, int], paid_allowed: bool
     available = [
         adversary
         for adversary in _spotlightable_adversaries(state)
-        if spent(adversary) < allowance(adversary)
-        and (paid_allowed or state.has_free_activation(adversary))
+        if state.has_free_activation(adversary)
+        or (paid_allowed and spent(adversary) < allowance(adversary))
     ]
     if not available:
         return None

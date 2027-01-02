@@ -8,8 +8,8 @@ blocks. This ledger tracks which ones are in [srd.json](srd.json).
 **Tier 1 is complete.** Of the 86 indexed stat blocks, 82 are ported and four are
 Socials skipped by rule: Courtier, Petty Noble, Merchant, and Yufo. The catalogue
 has one extra entry, Enraged Mountain Troll, an Evolution that is not listed in
-the index. Tier 2 [batch 1](#tier-2-batch-1), [batch 2](#tier-2-batch-2), and
-[batch 3](#tier-2-batch-3) are ported; later Tier 2 batches and Tiers 3–4 are
+the index. Tier 2 [batch 1](#tier-2-batch-1), [batch 2](#tier-2-batch-2),
+[batch 3](#tier-2-batch-3), and [batch 4](#tier-2-batch-4) are ported; later Tier 2 batches and Tiers 3–4 are
 [outstanding](#outstanding).
 
 The batch notes below record what was checked or decided at the time. For
@@ -749,6 +749,22 @@ four stat blocks verified against SRD 2.0 pp. 115–116, in print order.
 See [Tier 2 batch 3 rulings](../SIMULATION-RULES.md#tier-2-batch-3-rulings)
 for the approved policies and code pointers.
 
+## Tier 2 batch 4
+
+[#103](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/103):
+five stat blocks verified against SRD 2.0 pp. 116–117 and 127.
+
+| Adversary | Type | Feature Coverage |
+|---|---|---|
+| Cult Adept | Support | **Modelled:** Enervating Blast, Shroud of the Fallen, Shadow Shackles' Hope cost and escape, Fear Is Fuel. **Movement:** Shadow Shackles' movement restriction. |
+| Cult Fang | Skulk | **Modelled:** Pick Off the Straggler's save, forced Stress and Vulnerable. **Movement:** Shadow’s Embrace and Pick Off the Straggler's relocation. |
+| Cult Initiate | Minion | **Modelled:** Minion (6) with the standing same-stat-block proxy, and Group Attack with flat 5 physical per participant. **Movement:** Group Attack's move into Melee. |
+| Demonic Hound Pack | Horde | **Modelled:** Horde (2d4+1), Dreadhowl, Momentum. |
+| Secret-Keeper | Leader | **Modelled:** Seize Your Moment, Our Master’s Will, Summoning Ritual, Fallen Hounds. **Movement:** The two summons' placement within Close range. |
+
+See [Tier 2 batch 4 rulings](../SIMULATION-RULES.md#tier-2-batch-4-rulings)
+for the approved policies and code pointers.
+
 ## Outstanding
 
 Counts for tiers 2–4 come from the SRD 2.0 **Adversaries by Tier** index
@@ -761,8 +777,8 @@ Counts for tiers 2–4 come from the SRD 2.0 **Adversaries by Tier** index
 | 4 | 8-10 | 45 | p. 96 col. 3 |
 
 [#91](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/91) tracks
-Tiers 2–4. The remaining Tier 2 work follows **Conscript** in print order
-(p. 116) and is tracked in
+Tiers 2–4. The remaining Tier 2 work resumes at **Dire Pangolati** (p. 117),
+skipping the already-ported Secret-Keeper, and is tracked in
 [#95](https://github.com/bdbrwr/daggerheart-combat-simulator/issues/95).
 
 ---

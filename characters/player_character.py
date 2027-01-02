@@ -407,6 +407,20 @@ class PlayerCharacter:
         self.hope_marked -= spent
         self.hope_spent += spent
 
+    def reserve_hope(self, amount: int):
+        """Set Hope aside; the returned callback either commits or releases it."""
+        if not self.can_spend_hope(amount):
+            return None
+        self.hope_marked -= amount
+
+        def settle(*, spent: bool):
+            if spent:
+                self.hope_spent += amount
+            else:
+                self.hope_marked += amount
+
+        return settle
+
     @property
     def equipped_primary_weapon(self) -> Weapon | None:
         """The primary weapon with this sheet's overrides, if any."""

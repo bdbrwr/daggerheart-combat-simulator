@@ -41,6 +41,7 @@ not ruled on and not implemented stays `unimplemented`.
 from dataclasses import replace
 
 from combat.results import AttackResult
+from content.action_cost import commit_action_roll
 from content.aoe import Range, targets_in_area
 from content.conditions import AFTER_PC_ACTION, VULNERABLE, Condition, when_the_gm_pays
 from content.damage_types import DamageType, includes
@@ -432,6 +433,8 @@ def companion(ranger: Holder, target, fight: Fight) -> AttackResult | None:
     """
     trait = getattr(ranger, "spellcast_trait", "")
     if not trait or trait not in ranger.traits:
+        return None
+    if not commit_action_roll(ranger, fight):
         return None
 
     # Asked only once the command is going ahead, so nothing is spent toward a

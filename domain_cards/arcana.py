@@ -887,6 +887,8 @@ def telekinesis(caster: Holder, target, fight: Fight) -> AttackResult | None:
     # The throw gets attack hooks but does not recommit general Spellcast hooks.
     attack = PCAttack(caster, target, fight, secondary=True)
     throw = attack.roll()
+    if throw is None:
+        return AttackResult(attack_roll=grab, damage_roll=None)
     if not throw.is_success:
         fight.note(
             f"{caster.name} hurls {lifted.name} at {target.name} and misses ({throw})"
