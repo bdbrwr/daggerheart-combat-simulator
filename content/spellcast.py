@@ -5,6 +5,7 @@ from dataclasses import replace
 from dice.common import AdvantageState, combined
 from dice.duality import roll_duality
 
+from .action_cost import commit_action_roll
 from .aoe import targets_beaten
 from .help import help_with_roll
 from .pc_resolution import begin_attack, compared
@@ -134,6 +135,8 @@ def prepared_action_roll(
 ):
     """Prepare once; a comparison can resolve the dice against multiple targets."""
     if not trait or trait not in actor.traits:
+        return None
+    if not commit_action_roll(actor, fight):
         return None
     if opponents:
         compare = _area_comparison(opponents, fight, attack=attack)

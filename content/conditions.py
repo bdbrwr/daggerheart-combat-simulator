@@ -406,6 +406,7 @@ BEFORE_AN_ACTION_ROLL = "before an action roll"
 # breaks on the one spent swinging - and nothing else in the loop could tell the
 # two apart from inside a condition.
 WHEN_THEY_ATTACK = "when they attack"
+AFTER_OWN_SPOTLIGHT = "after their own spotlight"
 
 
 @dataclass(frozen=True)
@@ -475,6 +476,8 @@ class Condition:
     name: str
     end: Callable[..., bool] | None = None
     effect: Callable | None = None
+    damage_resistance: float = 1
+    action_roll_hope_cost: int = 0
 
     # What to undo when this condition comes off, as `(holder, fight) -> None`.
     # Called by `FightState.clear_condition`, which is the one choke point every

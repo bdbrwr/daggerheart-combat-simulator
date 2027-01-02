@@ -6188,8 +6188,8 @@ def test_an_ally_on_the_dryads_free_spotlight_deals_half_damage():
     with patch("features.adversaries.random.randint", return_value=1):
         voice_of_the_forest(dryad, fight.party[0], fight)
 
-    fight.acting_free = ally
-    assert incoming_damage_multiplier(fight.party[0], ally, fight) == 0.5
+    with fight.spotlighting_adversary(ally, free_multiplier=fight.take_free_activation(ally)):
+        assert incoming_damage_multiplier(fight.party[0], ally, fight) == 0.5
 
 
 def test_the_halving_does_not_reach_the_allys_own_spotlight():
@@ -6204,8 +6204,8 @@ def test_the_halving_does_not_reach_the_allys_own_spotlight():
     with patch("features.adversaries.random.randint", return_value=1):
         voice_of_the_forest(dryad, fight.party[0], fight)
 
-    fight.acting_free = None
-    assert incoming_damage_multiplier(fight.party[0], ally, fight) == 1
+    with fight.spotlighting_adversary(ally):
+        assert incoming_damage_multiplier(fight.party[0], ally, fight) == 1
 
 
 def test_the_halving_lands_before_the_targets_thresholds():
@@ -6221,8 +6221,8 @@ def test_the_halving_lands_before_the_targets_thresholds():
     with patch("features.adversaries.random.randint", return_value=1):
         voice_of_the_forest(dryad, target, fight)
 
-    fight.acting_free = ally
-    with patch("adversaries.adversary.roll_d20", return_value=_d20(19)):
+    with (fight.spotlighting_adversary(ally, free_multiplier=fight.take_free_activation(ally)),
+          patch("adversaries.adversary.roll_d20", return_value=_d20(19))):
         ally.attack(target, fight=fight)
 
     # 10 would be Major against a threshold of 6; 5 is not.
@@ -6815,8 +6815,8 @@ def test_a_free_activation_is_tracked_apart_from_a_paid_one():
 
     assert fight.free_activations(thing) == 1
     assert fight.granted_activations(thing) == 1
-    assert fight.take_free_activation(thing) is True
-    assert fight.take_free_activation(thing) is False
+    assert fight.take_free_activation(thing) == 1
+    assert fight.take_free_activation(thing) is None
     assert fight.granted_activations(thing) == 1
 
 

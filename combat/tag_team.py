@@ -5,6 +5,7 @@ from itertools import product
 import random
 
 from combat.results import AttackResult
+from content.action_cost import action_roll_hope_cost, reserve_action_roll
 from content.conditions import BEFORE_AN_ACTION_ROLL
 from content.damage_types import damage_type_named, types_in
 from content.offense import OffensiveOption, finish_attack
@@ -75,6 +76,9 @@ def _weapon_option(pc, target, fight, available_hope, experience_bonus):
 
 
 def _options(pc, target, fight, hope, experience_bonus):
+    hope -= action_roll_hope_cost(pc, fight)
+    if hope < 0:
+        return
     weapon = _weapon_option(pc, target, fight, hope, experience_bonus)
     if weapon is not None:
         yield weapon
@@ -205,7 +209,8 @@ def try_tag_team(initiator, target, fight, experience_bonus):
     fight.use_once_per_session(initiator, TAG_TEAM)
     initiator.spend_hope(INITIATION_COST)
     fight.note(f"{initiator.name} and {partner.name} initiate a Tag Team Roll against {target.name}")
-    with participating_in_tag_team(target, initiator, partner):
+    with (reserve_action_roll(initiator, fight), reserve_action_roll(partner, fight),
+          participating_in_tag_team(target, initiator, partner)):
         return _resolve(initiator, partner, pair, target, fight)
 
 

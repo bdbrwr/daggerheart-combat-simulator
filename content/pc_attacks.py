@@ -5,6 +5,7 @@ from dataclasses import replace
 from dice.common import AdvantageState, combined
 from dice.damage import DiceGroup, roll_damage
 
+from .action_cost import reserve_action_roll
 from .aoe import targets_beaten
 from .damage_types import rolled_damage_type
 from .offense import DamageOffer
@@ -96,6 +97,10 @@ class PCAttack:
         self.bonuses_prepared_for = None
 
     def roll(self):
+        with reserve_action_roll(self.actor, self.fight) as allowed:
+            return self._roll() if allowed else None
+
+    def _roll(self):
         if self.tag_team:
             roll = spellcast(
                 self.actor, self.target, self.fight, area=self.area is not None,

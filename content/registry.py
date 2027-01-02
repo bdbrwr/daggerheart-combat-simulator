@@ -221,11 +221,14 @@ class Fight(Protocol):
     def note(self, message: str) -> None: ...
     def acting_freely(self, combatant) -> bool: ...
     def gain_fear(self) -> int: ...
+    def can_gain_fear(self) -> bool: ...
 
     # Paid grants follow the usual Fear cost and GM turn cap; free grants bypass both.
     def grant_activation(self, holder) -> None: ...
     def grant_immediate_activation(self, holder) -> None: ...
-    def grant_free_activation(self, holder) -> None: ...
+    def grant_free_activation(self, holder, *, attack_multiplier: float = 1) -> None: ...
+    def queue_free_activation(self, holder) -> None: ...
+    def spotlight_attack_multiplier(self, holder) -> float: ...
     def can_buy_another_activation(self, holder) -> bool: ...
     def add_spotlight_hazard(self, targets, on_entry: Callable, *, ends_on_roll: Callable) -> None: ...
     def observe_spotlight_hazard_roll(self, roll) -> None: ...
@@ -245,6 +248,7 @@ class Fight(Protocol):
     def summon_ally(self, combatant) -> None: ...
     def remove(self, adversary) -> None: ...
     def release_conditions_from(self, source) -> list: ...
+    def end_granted_conditions(self, source, name: str) -> None: ...
     def is_vulnerable(self, combatant) -> bool: ...
     def is_hidden(self, combatant, *, attack=True) -> bool: ...
 
@@ -322,6 +326,8 @@ _on_rolls: dict[str, Callable] = {}
 _rerolls: dict[str, Callable] = {}
 _final_spellcasts: dict[str, Callable] = {}
 _final_party_rolls: dict[str, Callable] = {}
+_final_party_actions: dict[str, Callable] = {}
+_on_hp_marked: dict[str, Callable] = {}
 _force_rerolls: dict[str, Callable] = {}
 _force_damage_rerolls: dict[str, Callable] = {}
 _fight_starts: dict[str, Callable] = {}
@@ -355,6 +361,7 @@ _weapon_hit_deflections: dict[str, Callable] = {}
 _on_spotlight: dict[str, Callable] = {}
 _ally_on_spotlights: dict[str, Callable] = {}
 _adversary_on_spotlights: dict[str, Callable] = {}
+_shared_adversary_spotlights: dict[str, Callable] = {}
 _ally_damage_bonuses: dict[str, Callable] = {}
 _on_stress_marked: dict[str, Callable] = {}
 _ally_defeats: dict[str, Callable] = {}
@@ -606,7 +613,7 @@ def ally_on_spotlight(name: str, unmodelled: Iterable[str] = ()):
     return _register_hook(_ally_on_spotlights, name, unmodelled)
 
 
-def adversary_on_spotlight(name: str, unmodelled: Iterable[str] = ()):
+def adversary_on_spotlight(name: str, unmodelled: Iterable[str] = (), *, include_shared=False):
     """Register GM-side content that answers **any** adversary being spotlighted.
 
     Signature: `(holder, adversary, fight, paid) -> None`, where `holder` carries
@@ -636,7 +643,8 @@ def adversary_on_spotlight(name: str, unmodelled: Iterable[str] = ()):
     a resource anybody is competing for.
     """
 
-    return _register_hook(_adversary_on_spotlights, name, unmodelled)
+    table = _shared_adversary_spotlights if include_shared else _adversary_on_spotlights
+    return _register_hook(table, name, unmodelled)
 
 
 def on_stress_marked(name: str, unmodelled: Iterable[str] = ()):
@@ -674,6 +682,18 @@ def on_stress_marked(name: str, unmodelled: Iterable[str] = ()):
 def on_defeated(name: str, unmodelled: Iterable[str] = ()):
     """React to the holder's defeat: `(holder, defeat, fight)`."""
     return _register_hook(_own_defeats, name, unmodelled)
+
+
+def on_hp_marked(name: str):
+    """Observe actual adversary HP marks, before any defeat or revival."""
+    return _register_hook(_on_hp_marked, name, ())
+
+
+def apply_hp_marked(holder, amount, fight):
+    if fight is not None and amount:
+        _discover()
+        for respond in _available_hooks(_on_hp_marked, holder, fight):
+            respond(holder, amount, fight)
 
 
 def on_caused_defeat(name: str, unmodelled: Iterable[str] = ()):
@@ -2837,9 +2857,9 @@ def apply_final_spellcast(caster, roll, fight):
         observe(caster, roll, fight)
 
 
-def on_final_party_roll(name: str):
+def on_final_party_roll(name: str, *, action_only=False):
     """Observe `(adversary, roller, roll, fight)` without converting the outcome."""
-    return _register_hook(_final_party_rolls, name, ())
+    return _register_hook(_final_party_actions if action_only else _final_party_rolls, name, ())
 
 
 def apply_final_party_roll(roller, roll, fight, *, reaction=False):
@@ -2852,6 +2872,9 @@ def apply_final_party_roll(roller, roll, fight, *, reaction=False):
     _discover()
     for adversary, observe in _gm_offers(fight, _final_party_rolls, shuffled=False):
         observe(adversary, roller, roll, fight)
+    if not reaction:
+        for adversary, observe in _gm_offers(fight, _final_party_actions, shuffled=False):
+            observe(adversary, roller, roll, fight)
 
 
 def move_rescind(name: str, unmodelled: Iterable[str] = (), *, available):
@@ -3939,7 +3962,7 @@ def ally_soften_damage(
     return hp_to_mark
 
 
-def incoming_damage_multiplier(target, attacker, fight: Fight = None) -> float:
+def incoming_damage_multiplier(target, attacker, fight: Fight = None, *, action_actor=None) -> float:
     """How much the GM's side multiplies this damage by before thresholds.
 
     One, unless something on the field says otherwise. Asked of the living
@@ -3950,7 +3973,7 @@ def incoming_damage_multiplier(target, attacker, fight: Fight = None) -> float:
     as well as double. The caller floors once, after everything has multiplied.
     """
     _discover()
-    multiplier: float = 1
+    multiplier = fight.spotlight_attack_multiplier(action_actor or attacker) if fight is not None else 1
     for adversary, contribute in _gm_offers(fight, _damage_multipliers):
         answer = contribute(adversary, target, attacker, fight)
         if answer:
@@ -3972,7 +3995,9 @@ def damage_defense(
         return DamageDefense()
 
     _discover()
-    factors = {kind: [] for kind in kinds}
+    standing = [condition.damage_resistance for condition in fight.conditions_on(target)
+                if condition.damage_resistance != 1] if fight is not None else []
+    factors = {kind: list(standing) for kind in kinds}
     for name in target.named_features:
         resist = _registered(_damage_resistances, name)
         if resist is None:
@@ -4658,7 +4683,7 @@ def apply_ally_on_spotlight(adversary, fight: Fight = None, paid: bool = False) 
 
 
 def apply_adversary_on_spotlight(
-    adversary, fight: Fight = None, paid: bool = False
+    adversary, fight: Fight = None, paid: bool = False, *, shared: bool = False,
 ) -> None:
     """Let GM-side content answer an adversary being spotlighted. Everyone gets a say.
 
@@ -4674,7 +4699,10 @@ def apply_adversary_on_spotlight(
     Nothing without a fight, since there is no field to scan.
     """
     _discover()
-    for holder, respond in _gm_offers(fight, _adversary_on_spotlights):
+    if not shared:
+        for holder, respond in _gm_offers(fight, _adversary_on_spotlights):
+            respond(holder, adversary, fight, paid)
+    for holder, respond in _gm_offers(fight, _shared_adversary_spotlights):
         respond(holder, adversary, fight, paid)
 
 

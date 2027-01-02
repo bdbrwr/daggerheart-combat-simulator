@@ -20,7 +20,10 @@ from combat.session import Session
 from content.attack_targets import AttackObject
 from content.conditions import HIDDEN, UNNERVED, UNSEEN, Condition, ConditionKey
 from content.names import canonical
-from content.registry import ArmorSlotPolicy, Interception, extra_spotlight_cost, refuses_condition
+from content.registry import (
+    ArmorSlotPolicy, Interception, apply_adversary_on_spotlight,
+    extra_spotlight_cost, refuses_condition,
+)
 
 # Per the SRD the GM can hold up to 12 Fear at once. Fear generated past the
 # cap is simply lost, which matters for balance: a party that rolls badly for
@@ -47,6 +50,7 @@ class FightState:
     fear: int = 0
 
     pc_actions: int = 0
+    unaffordable_pc_spotlights: int = 0
     adversary_activations: int = 0
     gm_turns: int = 0
     fear_gained: int = 0
@@ -166,7 +170,9 @@ class FightState:
     # loop has spent. Two counters rather than one that decrements, so
     # `_next_adversary` can still see the whole allowance when it works out who
     # is eligible.
-    free_granted: dict[int, int] = field(default_factory=dict)
+    free_granted: dict[int, list[float]] = field(default_factory=dict)
+    queued_free_activations: list[Adversary] = field(default_factory=list)
+    active_attack_multiplier: float = 1
     free_used: dict[int, int] = field(default_factory=dict)
 
     # Whoever is acting on a free spotlight *right now*, or None. Set by the GM
@@ -311,11 +317,14 @@ class FightState:
 
     def gain_fear(self) -> int:
         """Gain one Fear and return the amount gained (zero at the cap)."""
-        if self.fear >= MAX_FEAR:
+        if not self.can_gain_fear():
             return 0
         self.fear += 1
         self.fear_gained += 1
         return 1
+
+    def can_gain_fear(self) -> bool:
+        return self.fear < MAX_FEAR
 
     def spend_fear(self, amount: int = 1) -> bool:
         """Spend Fear if there's enough; return whether it went through."""
@@ -458,32 +467,52 @@ class FightState:
                 zone for zone in self._spotlight_hazards if not zone.ends_on_roll(roll)
             ]
 
-    def grant_free_activation(self, holder) -> None:
+    def grant_free_activation(self, holder, *, attack_multiplier: float = 1) -> None:
         """Grant `holder` one extra spotlight that bypasses Fear and the GM turn cap."""
-        self.free_granted[id(holder)] = self.free_activations(holder) + 1
+        self.free_granted.setdefault(id(holder), []).append(attack_multiplier)
+
+    def queue_free_activation(self, holder) -> None:
+        """Take a free activation after the current action, on either side's Spotlight."""
+        self.queued_free_activations.append(holder)
 
     def granted_activations(self, holder) -> int:
         return self.granted.get(id(holder), 0)
 
     def free_activations(self, holder) -> int:
         """How many free spotlights `holder` was handed this GM turn, spent or not."""
-        return self.free_granted.get(id(holder), 0)
+        return len(self.free_granted.get(id(holder), ()))
+
+    def spotlight_attack_multiplier(self, holder) -> float:
+        return self.active_attack_multiplier if self.spotlighted is holder else 1
+
+    @contextmanager
+    def spotlighting_adversary(self, holder, *, free_multiplier: float | None = None):
+        self.acting_free = holder if free_multiplier is not None else None
+        self.spotlighted = holder
+        self.active_attack_multiplier = 1 if free_multiplier is None else free_multiplier
+        try:
+            yield
+        finally:
+            self.acting_free = None
+            self.spotlighted = None
+            self.active_attack_multiplier = 1
 
     def has_free_activation(self, holder) -> bool:
         """Whether `holder` still has a free spotlight left to take."""
         return self.free_used.get(id(holder), 0) < self.free_activations(holder)
 
-    def take_free_activation(self, holder) -> bool:
-        """Spend one of `holder`'s free spotlights; return whether there was one.
+    def take_free_activation(self, holder) -> float | None:
+        """Spend one free spotlight and return its attack multiplier, if any.
 
         The GM takes a free spotlight before a paid one whenever both are
         available, which is what anybody would do - the paid one is still there
         afterwards if the turn has room for it.
         """
         if not self.has_free_activation(holder):
-            return False
-        self.free_used[id(holder)] = self.free_used.get(id(holder), 0) + 1
-        return True
+            return None
+        index = self.free_used.get(id(holder), 0)
+        self.free_used[id(holder)] = index + 1
+        return self.free_granted[id(holder)][index]
 
     def acting_freely(self, combatant) -> bool:
         """Whether `combatant` is taking a free spotlight at this very moment.
@@ -511,6 +540,8 @@ class FightState:
         """
         self.consumed[id(holder)] = self.consumed.get(id(holder), 0) + 1
         self.enter_spotlight_hazards(holder)
+        if not holder.is_defeated:
+            apply_adversary_on_spotlight(holder, self, shared=True)
 
     def consumed_activations(self, holder) -> int:
         return self.consumed.get(id(holder), 0)
@@ -640,6 +671,12 @@ class FightState:
 
     def has_condition(self, holder, name: str) -> bool:
         return self.condition_on(holder, name) is not None
+
+    def end_granted_conditions(self, source, name: str) -> None:
+        for holder in (*self.party, *self.adversaries, *self.removed):
+            for condition in self.conditions_on(holder):
+                if condition.source is source and condition.name == name:
+                    self._clear_condition_key(holder, condition.key)
 
     def condition_on(self, holder, name: str) -> Condition | None:
         """The condition record itself, for content that needs more than its name.

@@ -48,6 +48,7 @@ from content.registry import (
     apply_caused_defeat,
     apply_damage_dealt,
     apply_defeated,
+    apply_hp_marked,
     apply_on_damaged,
     apply_stress_marked,
     can_preview_area_comparisons,
@@ -462,7 +463,7 @@ class Adversary:
         overridden = standard_attack_damage_type(self)
         return self.damage_type if overridden is None else overridden
 
-    def _dealt(self, damage_roll, target, fight) -> int:
+    def _dealt(self, damage_roll, target, fight, *, action_actor=None) -> int:
         """The damage this roll actually delivers, after anything multiplies it.
 
         Separate from the roll because the roll is what was *thrown* and this is
@@ -481,7 +482,7 @@ class Adversary:
         doubling on the same attack from depending on which was applied first.
         Half rounds down, following every other halving in the codebase.
         """
-        multiplier = incoming_damage_multiplier(target, self, fight)
+        multiplier = incoming_damage_multiplier(target, self, fight, action_actor=action_actor)
         return int(damage_roll.total * multiplier)
 
     def area_attack(
@@ -795,7 +796,9 @@ class Adversary:
                 return AttackResult(None, None)
             damage = attack_damage(None)
             divisor = 2 if incoming_attack_halved(self, fight) else 1
-            marked = target.take_damage(self._dealt(damage, target, fight) // divisor)
+            marked = target.take_damage(
+                self._dealt(damage, target, fight, action_actor=action_actor) // divisor
+            )
             return AttackResult(
                 None, damage, marked, automatic_hit=True, incoming_attack=IncomingAttack(self, (target,)),
             )
@@ -840,7 +843,7 @@ class Adversary:
         if direct is None:
             direct = deals_direct_damage(self, fight)
         kind = replacement.damage_type if replacement is not None else self.type_of_damage(damage_type)
-        multiplier = incoming_damage_multiplier(target, self, fight)
+        multiplier = incoming_damage_multiplier(target, self, fight, action_actor=action_actor)
         if fixed_damage is None and replacement is None:
             preview_divisor = 2 if incoming_attack_halved(self, fight, preview=True) else 1
             damage_roll = force_adversary_damage_reroll(
@@ -905,12 +908,17 @@ class Adversary:
     def mark_hp(self, amount: int, fight=None, *, source=None, attack=False,
                 allows_revival=True) -> None:
         was_defeated = self.is_defeated
-        self.hp_marked = min(self.hp_marked + amount, self.hp_max)
+        self._mark_hp(amount, fight)
         if fight is not None and not was_defeated and self.is_defeated:
             self.revival_forbidden = not allows_revival
             defeat = self._defeat(source, attack, allows_revival)
             apply_defeated(defeat, fight)
             self._finish_defeat(defeat, fight)
+
+    def _mark_hp(self, amount: int, fight) -> None:
+        before = self.hp_marked
+        self.hp_marked = min(before + amount, self.hp_max)
+        apply_hp_marked(self, self.hp_marked - before, fight)
 
     def _finish_defeat(self, defeat, fight) -> None:
         apply_caused_defeat(defeat, fight)
@@ -970,7 +978,7 @@ class Adversary:
         was_defeated = self.is_defeated
         self._mark_available_stress(min(amount, free), fight)
         if amount > free:
-            self.mark_hp(1)
+            self._mark_hp(1, fight)
 
         # Announced after the marking has settled, so content keyed on "marks its
         # last Stress" sees a full track. Told the amount *asked for* rather than
@@ -1174,7 +1182,7 @@ class Adversary:
             self.mark_stress(converted, fight)
             hp_to_mark -= converted
 
-        self.mark_hp(hp_to_mark)
+        self._mark_hp(hp_to_mark, fight)
 
         defeat = (self._defeat(source, attack)
                   if not was_defeated and self.is_defeated else None)

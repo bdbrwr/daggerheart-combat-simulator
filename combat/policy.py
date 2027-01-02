@@ -73,6 +73,7 @@ from content import (
     use_ally_free_abilities,
     use_free_abilities,
 )
+from content.action_cost import action_roll_hope_cost, commit_action_roll, reserve_action_roll
 from content.attack_targets import (
     AttackObject,
     adversary_area_targets,
@@ -264,7 +265,10 @@ def take_pc_turn(pc: PlayerCharacter, state: FightState) -> AttackResult | None:
     Only the replacement's costs, consequences, and result stand.
     """
     target = choose_pc_target(state, pc)
-    _use_free_actions(pc, state, roll_to_follow=target is not None)
+    _use_free_actions(
+        pc, state, roll_to_follow=target is not None and
+        pc.can_spend_hope(action_roll_hope_cost(pc, state)),
+    )
     if target is None or not pc.is_conscious:
         return None
 
@@ -427,6 +431,8 @@ def _search_for_hidden(pc: PlayerCharacter, state: FightState) -> AttackResult |
         if condition is None:
             continue
 
+        if not commit_action_roll(pc, state):
+            return None
         trait, difficulty = condition.found_by
         # An ally can spend a Hope to help with this the same as with any other
         # action roll - the search is a real one, which is the whole reason it
@@ -481,13 +487,23 @@ def _make_the_roll(
     # options are offered because it's the option that chooses to pay for an
     # Experience, and only the one that takes the roll ever does.
     clear_experience_utilised(pc, state)
+    if not pc.can_spend_hope(action_roll_hope_cost(pc, state)):
+        state.unaffordable_pc_spotlights += 1
+        return None
 
     # Conditions that charge their holder for making an action roll get paid
     # first - the Giant Scorpion's Poison is "roll a d6 before you make an action
     # roll". Announced generically; nothing here knows which conditions those
     # are, or that any exist.
     state.apply_condition_effects(pc, BEFORE_AN_ACTION_ROLL)
+    with reserve_action_roll(pc, state) as allowed:
+        if not allowed:
+            state.unaffordable_pc_spotlights += 1
+            return None
+        return _choose_rolled_action(pc, target, state)
 
+
+def _choose_rolled_action(pc, target, state):
     # Something on the field may have gone to ground, and the ruling is that the
     # party spends one action roll looking for it. Asked before the options are
     # offered rather than shuffled in among them, because this is a decision

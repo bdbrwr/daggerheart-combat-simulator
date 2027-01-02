@@ -52,6 +52,7 @@ from content.attack_preview import AttackPreview
 from content.attack_targets import AttackObject, adversary_area_targets, exposed_pcs, targetable_pcs
 from content.conditions import (
     AFTER_PC_ACTION,
+    AFTER_OWN_SPOTLIGHT,
     AFTER_PARTY_VICTORY,
     BEFORE_AN_ACTION_ROLL,
     COVERED_IN_SPIDERS,
@@ -131,6 +132,7 @@ from content.registry import (
     on_defeated,
     on_hit,
     on_fight_start,
+    on_hp_marked,
     on_resolved_damage_taken,
     on_party_attack_roll,
     on_party_spotlight,
@@ -4160,6 +4162,218 @@ def deadly_shot(adversary, target, fight: Fight):
     return result
 
 
+# --- Tier 2: Cultists and Demonic Hound Pack ----------------------------------
+
+ENERVATING_BLAST = qualified(ADVERSARY, "Enervating Blast")
+PICK_OFF_THE_STRAGGLER = qualified(ADVERSARY, "Pick Off the Straggler")
+DREADHOWL = qualified(ADVERSARY, "Dreadhowl")
+SHROUD_OF_THE_FALLEN = qualified(ADVERSARY, "Shroud of the Fallen")
+SHADOW_SHACKLES = qualified(ADVERSARY, "Shadow Shackles")
+FEAR_IS_FUEL = qualified(ADVERSARY, "Fear Is Fuel")
+PROTECTION = "Protection"
+
+
+@action(ENERVATING_BLAST, attack_target="creature")
+def enervating_blast(adversary, target, fight: Fight):
+    from combat.policy import standard_attack
+
+    if not fight.spend_fear(1):
+        return None
+    result = standard_attack(adversary, target, fight)
+    if result.hit:
+        target.mark_stress(1, fight)
+    return result
+
+
+movement_effect(
+    qualified(ADVERSARY, "Shadow’s Embrace"),
+    "Neither vertical surfaces nor relocation between shadows is tracked.",
+)
+
+
+@action(PICK_OFF_THE_STRAGGLER)
+def pick_off_the_straggler(adversary, target, fight: Fight):
+    if not adversary.will_spend_stress(1):
+        return None
+    reached = _sample_reach(Range.MELEE, targetable_pcs(fight))
+    if not reached:
+        return None
+    prey = target if any(pc is target for pc in reached) else random.choice(reached)
+    adversary.spend_stress(1, fight)
+    roll = _reaction_roll(prey, "instinct", adversary.difficulty, fight, source=adversary)
+    fight.note(f"{adversary.name} singles out {prey.name} (Pick Off the Straggler: {roll})")
+    if not roll.is_critical:
+        was_vulnerable = fight.is_vulnerable(prey)
+        prey.mark_stress(1 if roll.is_success else 2, fight)
+        if not roll.is_success and not was_vulnerable:
+            fight.apply_condition(prey, Condition(VULNERABLE))
+    return AttackResult(attack_roll=None, damage_roll=None)
+
+
+movement_effect(
+    PICK_OFF_THE_STRAGGLER,
+    "The teleport's destination and change of position are not tracked.",
+    effect="Relocation",
+)
+
+
+@action(DREADHOWL)
+def dreadhowl(adversary, target, fight: Fight):
+    if not adversary.will_spend_stress(1):
+        return None
+    caught = _sample_reach(Range.VERY_CLOSE, targetable_pcs(fight))
+    if not caught:
+        return None
+    adversary.spend_stress(1, fight)
+    fight.note(f"{adversary.name} howls (Dreadhowl)")
+    for pc in caught:
+        if pc.can_spend_hope(1):
+            pc.spend_hope(1)
+        else:
+            pc.mark_stress(2, fight)
+    return AttackResult(attack_roll=None, damage_roll=None)
+
+
+@action(SHROUD_OF_THE_FALLEN)
+def shroud_of_the_fallen(adversary, target, fight: Fight):
+    if not adversary.will_spend_stress(1):
+        return None
+    allies = [ally for ally in fight.living_adversaries if ally is not adversary]
+    reached = _sample_reach(Range.CLOSE, allies)
+    eligible = [ally for ally in reached if not fight.has_condition(ally, PROTECTION)]
+    if not eligible:
+        return None
+    ally = random.choice(eligible)
+    adversary.spend_stress(1, fight)
+    fight.apply_condition(ally, Condition(
+        PROTECTION, source=adversary, release_on_source_exit=False, damage_resistance=RESISTED,
+    ))
+    fight.note(f"{adversary.name} shrouds {ally.name} in Protection")
+    return AttackResult(attack_roll=None, damage_roll=None)
+
+
+@on_hp_marked(SHROUD_OF_THE_FALLEN)
+def shroud_ends(adversary, amount, fight: Fight):
+    if adversary.is_defeated:
+        fight.end_granted_conditions(adversary, PROTECTION)
+
+
+@action(SHADOW_SHACKLES)
+def shadow_shackles(adversary, target, fight: Fight):
+    if not fight.fear:
+        return None
+    pcs = [pc for pc in targetable_pcs(fight) if is_party_pc(pc, fight)]
+    caught = _sample_reach(Range.CLOSE, pcs)
+    eligible = [
+        pc for pc in caught if not is_immune_to(pc, RESTRAINED, fight)
+        and not any(
+            isinstance(condition.key, ConditionApplication)
+            and condition.key.effect == SHADOW_SHACKLES
+            for condition in fight.conditions_on(pc)
+        )
+    ]
+    if not eligible:
+        return None
+    fight.spend_fear(1)
+    for pc in eligible:
+        trait = max(("strength", "instinct"), key=lambda name: pc.traits.get(name, 0))
+        fight.apply_condition(pc, Condition(
+            RESTRAINED, source=adversary,
+            application_key=ConditionApplication(SHADOW_SHACKLES, id(adversary)),
+            action_roll_hope_cost=1,
+            end=_escapes_on(trait, adversary.difficulty, moment=AFTER_OWN_SPOTLIGHT),
+        ))
+        fight.note(f"{adversary.name} shackles {pc.name} (Shadow Shackles)")
+    return AttackResult(attack_roll=None, damage_roll=None)
+
+
+movement_effect(
+    SHADOW_SHACKLES, "Restrained stops movement, which the Fight does not track.",
+    effect="Restrict movement",
+)
+
+
+@on_final_party_roll(FEAR_IS_FUEL, action_only=True)
+@adversary_reaction
+def fear_is_fuel(adversary, roller, roll, fight: Fight):
+    if (adversary.stress_marked and is_party_pc(roller, fight)
+        and roll.is_success is False and roll.outcome is DualityOutcome.FEAR
+        and fight.add_token(adversary, FEAR_IS_FUEL, 2)):
+        adversary.clear_stress(1)
+        fight.note(f"{adversary.name} clears a Stress (Fear Is Fuel)")
+
+
+# --- Tier 2: Secret-Keeper ---------------------------------------------------
+
+SEIZE_YOUR_MOMENT = qualified(ADVERSARY, "Seize Your Moment")
+OUR_MASTERS_WILL = qualified(ADVERSARY, "Our Master’s Will")
+SUMMONING_RITUAL = qualified(ADVERSARY, "Summoning Ritual")
+RITUAL_STARTED = "Summoning Ritual started"
+FALLEN_HOUNDS = qualified(ADVERSARY, "Fallen Hounds")
+
+
+@action(SEIZE_YOUR_MOMENT)
+def seize_your_moment(adversary, target, fight: Fight):
+    allies = [ally for ally in fight.living_adversaries if ally is not adversary]
+    if not allies or not fight.spend_fear(2):
+        return None
+    for ally in random.sample(allies, min(len(allies), random.randint(1, 4))):
+        fight.grant_free_activation(ally, attack_multiplier=0.5)
+        fight.note(f"{adversary.name} spotlights {ally.name} (Seize Your Moment)")
+    return AttackResult(attack_roll=None, damage_roll=None)
+
+
+@adversary_on_spotlight(OUR_MASTERS_WILL, include_shared=True)
+@adversary_reaction
+def our_masters_will(adversary, spotlighted, fight: Fight, paid=False):
+    if (spotlighted is adversary or not fight.can_gain_fear()
+        or not adversary.can_spend_stress(1)):
+        return
+    if random.random() < chance_within(Range.FAR, len(fight.living_adversaries) - 1):
+        adversary.spend_stress(1, fight)
+        fight.gain_fear()
+        fight.note(f"{adversary.name} marks a Stress to gain a Fear (Our Master’s Will)")
+
+
+@on_spotlight(SUMMONING_RITUAL)
+def start_summoning_ritual(adversary, fight: Fight):
+    if fight.add_token(adversary, RITUAL_STARTED, 1):
+        fight.set_token(adversary, SUMMONING_RITUAL, 6)
+        fight.note(f"{adversary.name} begins Summoning Ritual (6)")
+
+
+@on_hp_marked(SUMMONING_RITUAL)
+def tick_summoning_ritual(adversary, amount, fight: Fight):
+    remaining = fight.token_count(adversary, SUMMONING_RITUAL)
+    if not remaining:
+        return
+    fight.set_token(adversary, SUMMONING_RITUAL, max(0, remaining - amount))
+    if amount >= remaining:
+        demon = find_adversary("Minor Demon").spawn()
+        fight.summon(demon)
+        fight.note(f"{adversary.name} summons {demon.name} (Summoning Ritual)")
+
+
+@on_hp_marked(FALLEN_HOUNDS)
+@adversary_reaction
+def fallen_hounds(adversary, amount, fight: Fight):
+    if (amount < 2 or not adversary.can_spend_stress(1)
+        or not fight.add_token(adversary, FALLEN_HOUNDS, 1)):
+        return
+    adversary.spend_stress(1, fight)
+    pack = find_adversary("Demonic Hound Pack").spawn()
+    fight.summon(pack)
+    fight.queue_free_activation(pack)
+    fight.note(f"{adversary.name} summons {pack.name} (Fallen Hounds)")
+
+
+for _summon_feature in (SUMMONING_RITUAL, FALLEN_HOUNDS):
+    movement_effect(
+        _summon_feature, "Summoned adversaries join the Fight without tracked positions.",
+        effect="Placement within Close range",
+    )
+
+
 # --- Tier 2: Basilisk through Berserker Initiate -----------------------------
 
 PETRIFY = qualified(ADVERSARY, "Petrify")
@@ -4168,10 +4382,10 @@ STIFF = "Stiff"
 PETRIFIED = "Petrified"
 
 
-def _pcs_in_range(band: Range, pcs: list) -> list:
+def _sample_reach(band: Range, combatants: list) -> list:
     """Draw reach before a feature filters its eligible targets."""
-    count = targets_reached(band, len(pcs))
-    return pcs if count == len(pcs) else random.sample(pcs, count)
+    count = targets_reached(band, len(combatants))
+    return combatants if count == len(combatants) else random.sample(combatants, count)
 
 
 def _stiff_stress(holder, fight, moment):
@@ -4196,7 +4410,7 @@ def _saliva_cure(source):
 def petrify(adversary, target, fight: Fight):
     if fight is None or not fight.fear:
         return None
-    caught = [pc for pc in _pcs_in_range(Range.FAR, targetable_pcs(fight))
+    caught = [pc for pc in _sample_reach(Range.FAR, targetable_pcs(fight))
               if not fight.has_condition(pc, PETRIFIED)]
     if not caught:
         return None
@@ -4239,7 +4453,7 @@ def basilisk_defeat_ends_stiff(adversary, defeat, fight: Fight):
 def cronch(adversary, target, fight: Fight):
     if fight is None or not adversary.will_spend_stress(1):
         return None
-    prey = [pc for pc in _pcs_in_range(Range.MELEE, targetable_pcs(fight))
+    prey = [pc for pc in _sample_reach(Range.MELEE, targetable_pcs(fight))
             if fight.has_condition(pc, PETRIFIED)]
     if not prey:
         return None
@@ -4326,7 +4540,7 @@ def randomized_tactics(adversary, target, fight: Fight, *, aim_attack=None, aim_
     fight.note(f"{adversary.name} uses {move} (Randomized Tactics)")
 
     if face == 1:  # Mana Beam
-        caught = _pcs_in_range(Range.FAR, exposed_pcs(fight))
+        caught = _sample_reach(Range.FAR, exposed_pcs(fight))
         if not caught:
             return AttackResult(None, None)
         aimed = aim_attack() if aim_attack is not None else target
@@ -4432,7 +4646,7 @@ def flanking_maneuver(adversary, targets, fight: Fight):
     flanked = {
         id(pc)
         for ally in fight.living_adversaries if ally is not adversary
-        for pc in _pcs_in_range(Range.MELEE, pcs)
+        for pc in _sample_reach(Range.MELEE, pcs)
     }
     return {id(target): 2 for target in targets if id(target) in flanked}
 
@@ -4542,7 +4756,7 @@ def siphon_magic(adversary, target, fight: Fight):
 
     if fight.fear < 1:
         return None
-    reached = _pcs_in_range(Range.VERY_CLOSE, exposed_pcs(fight))
+    reached = _sample_reach(Range.VERY_CLOSE, exposed_pcs(fight))
     eligible = [pc for pc in reached if pc.spellcast_trait]
     if not eligible or not fight.spend_fear(1):
         return None
@@ -5969,7 +6183,6 @@ VOICE_OF_THE_FOREST = qualified(ADVERSARY, "Voice of the Forest")
 # Rally Guards' 2d4 and the Spitter Die are - this is neither an attack, a damage
 # roll nor a duality roll, so nothing in dice/ has a shape for it.
 VOICE_OF_THE_FOREST_DIE = 4
-VOICE_OF_THE_FOREST_TOKEN = "Voice of the Forest"
 
 # "Their attacks deal half damage", as printed.
 VOICE_OF_THE_FOREST_HALVED = 0.5
@@ -6029,12 +6242,7 @@ def voice_of_the_forest(adversary, target, fight: Fight):
 
     adversary.spend_stress(1)
     for ally in rallied:
-        fight.grant_free_activation(ally)
-        # Stamped with the turn it was granted on, so a free spotlight some other
-        # feature hands the same ally later in the fight isn't quietly halved too.
-        # Offset by one so an ally who was never rallied - whose token reads 0,
-        # the same as never having been set - can't match turn zero.
-        fight.set_token(ally, VOICE_OF_THE_FOREST_TOKEN, fight.gm_turns + 1)
+        fight.grant_free_activation(ally, attack_multiplier=VOICE_OF_THE_FOREST_HALVED)
 
     fight.note(
         f"{adversary.name} calls the forest to arms, rallying {len(rallied)} "
@@ -6043,42 +6251,6 @@ def voice_of_the_forest(adversary, target, fight: Fight):
     )
     # The spotlight is spent, but nothing rolled to hit anybody.
     return AttackResult(attack_roll=None, damage_roll=None)
-
-
-@damage_multiplier(VOICE_OF_THE_FOREST)
-def voice_of_the_forest_halves(adversary, target, attacker, fight=None) -> float | None:
-    """An ally acting on this adversary's free spotlight deals half damage.
-
-    The other half of the rally, registered against the same name so the feature
-    stays one piece of content in one place - and on the same hook as the Jagged
-    Knife Kneebreaker's `I've Got 'Em`, pointed the other way. That one doubles
-    what a third party deals; this one halves it, which is the same question
-    ("how much of this roll actually lands?") with the number moving the other
-    direction. `content/registry.py`'s `damage_multiplier` says why a fraction is
-    allowed there, and `Adversary._dealt` floors the product once at the end.
-
-    **Scoped to the granted activation**, which is what "while spotlighted this
-    way" means and what `FightState.acting_freely` exists to answer. Asking that
-    rather than spending the token on the first damage roll is what keeps an area
-    attack honest: one sweep is one attack, and every target it catches should be
-    halved, not only the first.
-
-    Halving lands **before** the target's thresholds, the same place I've Got
-    'Em's doubling does - and that is where the effect really lives, since damage
-    reaches HP through bands.
-    """
-    if fight is None or attacker is adversary:
-        return None
-    if not fight.acting_freely(attacker):
-        return None
-    if fight.token_count(attacker, VOICE_OF_THE_FOREST_TOKEN) != fight.gm_turns + 1:
-        return None
-
-    fight.note(
-        f"{attacker.name} strikes on the Dryad's call, and deals half damage "
-        f"(Voice of the Forest: {adversary.name})"
-    )
-    return VOICE_OF_THE_FOREST_HALVED
 
 
 THORNY_CAGE = qualified(ADVERSARY, "Thorny Cage")
@@ -7151,7 +7323,7 @@ def survival_instinct(
 # mostly **conditions with a printed way out**, which is the shape this family has.
 
 
-def _escapes_on(trait: str, difficulty: int, also_clear: tuple = ()):
+def _escapes_on(trait: str, difficulty: int, also_clear: tuple = (), *, moment=WHEN_THEY_ACT):
     """A condition that lifts when its holder makes the printed Reaction Roll.
 
     The standing rule for a condition the page gives an escape from: it is a
@@ -7168,8 +7340,8 @@ def _escapes_on(trait: str, difficulty: int, also_clear: tuple = ()):
     the Vulnerable behind, and nothing does that today.
     """
 
-    def ends(holder, fight, moment: str) -> bool:
-        if fight is None or moment != WHEN_THEY_ACT:
+    def ends(holder, fight, event: str) -> bool:
+        if fight is None or event != moment:
             return False
 
         roll = _reaction_roll(holder, trait, difficulty, fight)

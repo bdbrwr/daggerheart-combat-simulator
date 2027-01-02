@@ -10,7 +10,6 @@ from content.registry import Status, assess_effects
 from domain_cards.bone import BONE_TOUCHED
 from domain_cards.dread import BLIGHTED, BLIGHTING_STRIKE
 from domain_cards.sage import FORCE_OF_NATURE, TRANSFORMED
-from features.adversaries import VOICE_OF_THE_FOREST_TOKEN
 
 
 @pytest.mark.parametrize(
@@ -246,12 +245,12 @@ def test_hut_applies_incoming_multiplier_once_to_combined_damage(monkeypatch):
     dryad = find_adversary("Young Dryad").spawn()
     pc = _pc(major_threshold=7)
     state = FightState("Dryad-rallied Hut", [pc], [hut, dryad], fear=0)
-    state.acting_free = hut
-    state.set_token(hut, VOICE_OF_THE_FOREST_TOKEN, state.gm_turns + 1)
+    state.grant_free_activation(hut, attack_multiplier=0.5)
     monkeypatch.setattr("random.shuffle", lambda values: None)
     monkeypatch.setattr("random.randint", lambda low, high: 12 if high == 20 else 2)
 
-    take_adversary_turn(hut, state)
+    with state.spotlighting_adversary(hut, free_multiplier=state.take_free_activation(hut)):
+        take_adversary_turn(hut, state)
 
     assert pc.hp_marked == 2  # Each swing rolls 7; (7 + 7) / 2 reaches Major.
 
